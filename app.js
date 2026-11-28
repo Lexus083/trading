@@ -974,6 +974,10 @@ function saveLocalDrawings() {
 
   all[getStorageKey()] = Array.from(merged.values());
 
+  INTERVALS.forEach((interval) => {
+  delete all[`${currentSymbol}_${interval}`];
+});
+  
   localStorage.setItem(
     DRAWINGS_KEY,
     JSON.stringify(all)
@@ -1022,37 +1026,76 @@ async function saveDrawings(showMessage = true) {
 }
 
 
-  async function loadDrawings() {
-    const all = readLocalDrawings();
 
-    drawings = Array.isArray(all[getStorageKey()])
-      ? all[getStorageKey()]
-      : [];
+async function loadDrawings() {
+  const all = readLocalDrawings();
+  const merged = new Map();
 
-    if (supabaseClient && currentUser) {
-      try {
-        const { data, error } = await supabaseClient
-          .from("chart_drawings")
-          .select("drawings")
-          .eq("user_id", currentUser.id)
-          .eq("symbol", currentSymbol)
-          .eq("interval", currentInterval)
-          .maybeSingle();
+  // Загружаем старые локальные рисунки всех таймфреймов.
+  INTERVALS.forEach((interval) => {
+    const oldKey = `${currentSymbol}_${interval}`;
+    const oldDrawings = all[oldKey];
 
-        if (error) throw error;
-
-        if (data && Array.isArray(data.drawings)) {
-          drawings = data.drawings;
-          saveLocalDrawings();
+    if (Array.isArray(oldDrawings)) {
+      oldDrawings.forEach((drawing) => {
+        if (drawing && drawing.id) {
+          merged.set(drawing.id, drawing);
         }
-
-      } catch (error) {
-        console.error("Ошибка загрузки рисунков:", error);
-      }
+      });
     }
+  });
 
-    renderDrawings();
+  // Загружаем общий локальный набор.
+  const sharedDrawings = all[getStorageKey()];
+
+  if (Array.isArray(sharedDrawings)) {
+    sharedDrawings.forEach((drawing) => {
+      if (drawing && drawing.id) {
+        merged.set(drawing.id, drawing);
+      }
+    });
   }
+
+  // Загружаем рисунки Supabase для этой пары со всех таймфреймов.
+  if (supabaseClient && currentUser) {
+    try {
+      const { data, error } = await supabaseClient
+        .from("chart_drawings")
+        .select("drawings, interval")
+        .eq("user_id", currentUser.id)
+        .eq("symbol", currentSymbol);
+
+      if (error) throw error;
+
+      if (Array.isArray(data)) {
+        data.forEach((row) => {
+          if (Array.isArray(row.drawings)) {
+            row.drawings.forEach((drawing) => {
+              if (drawing && drawing.id) {
+                merged.set(drawing.id, drawing);
+              }
+            });
+          }
+        });
+      }
+    } catch (error) {
+      console.error("Ошибка загрузки рисунков Supabase:", error);
+    }
+  }
+
+  drawings = Array.from(merged.values());
+
+  // Сохраняем объединённый набор локально.
+  all[getStorageKey()] = drawings;
+
+  localStorage.setItem(
+    DRAWINGS_KEY,
+    JSON.stringify(all)
+  );
+
+  renderDrawings();
+}
+
 
   async function clearAllDrawings() {
     if (!drawings.length) {
