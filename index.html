@@ -1,106 +1,138 @@
-<!doctype html>
+
+<!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>CryptoChart — криптовалютные графики</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CryptoChart — Binance Futures</title>
   <link rel="stylesheet" href="styles.css">
+
   <script src="https://unpkg.com/lightweight-charts@5.0.8/dist/lightweight-charts.standalone.production.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
-<body>
+<body class="dark-theme">
   <header class="topbar">
-    <a class="brand" href="#"><span class="brand-mark">C</span> CryptoChart</a>
-    <div class="market">
-      <strong id="symbolTitle">BTCUSDT</strong>
-      <span class="muted">BINANCE · Spot</span>
-      <span id="lastPrice" class="price">Загрузка…</span>
-      <span id="priceChange" class="muted"></span>
+    <div class="brand">
+      <span class="brand-icon">₿</span>
+      <span>CryptoChart</span>
+      <span class="market-label">BINANCE FUTURES</span>
     </div>
-    <div class="top-actions">
-      <span id="connectionStatus" class="status">Подключение…</span>
-      <button id="authOpen" class="btn btn-outline">Войти</button>
-      <button id="saveButton" class="btn btn-primary">Сохранить рисунки</button>
+
+    <div class="topbar-actions">
+      <span id="connectionStatus" class="status">
+        <span class="status-dot"></span>
+        Подключение...
+      </span>
+      <button id="themeToggle" class="secondary-button">☀ Светлая тема</button>
+      <button id="authOpen" class="primary-button">Войти</button>
     </div>
   </header>
 
-  <nav class="toolbar">
-    <label class="symbol-select">
-      <span>Инструмент</span>
-      <select id="symbolSelect">
-        <option>BTCUSDT</option><option>ETHUSDT</option><option>BNBUSDT</option>
-        <option>SOLUSDT</option><option>XRPUSDT</option><option>DOGEUSDT</option>
-        <option>ADAUSDT</option><option>LINKUSDT</option>
-      </select>
-    </label>
-    <div class="divider"></div>
-    <div class="timeframes" id="timeframes">
-      <button data-interval="1m">1м</button><button data-interval="5m">5м</button>
-      <button data-interval="15m">15м</button><button data-interval="1h">1ч</button>
-      <button data-interval="4h">4ч</button><button class="active" data-interval="1d">1Д</button>
-    </div>
-    <div class="divider"></div>
-    <button id="fitButton" class="tool-button" title="Показать весь график">⤢ Масштаб</button>
-    <button id="clearButton" class="tool-button" title="Удалить все рисунки">⌫ Очистить рисунки</button>
-    <span class="toolbar-hint">Выберите инструмент слева, затем укажите точки на графике</span>
-  </nav>
-
-  <main class="workspace">
-    <aside class="drawing-tools" aria-label="Инструменты рисования">
-      <button class="draw-tool active" data-tool="cursor" title="Курсор">↖</button>
-      <button class="draw-tool" data-tool="horizontal" title="Горизонтальная линия">━</button>
-      <button class="draw-tool" data-tool="trend" title="Трендовая линия">／</button>
-      <button class="draw-tool" data-tool="ray" title="Луч">➤</button>
-      <button class="draw-tool" data-tool="rectangle" title="Прямоугольная зона">▱</button>
-      <div class="tool-separator"></div>
-      <label class="color-picker" title="Цвет рисунка"><input id="drawColor" type="color" value="#f0b90b"></label>
-      <button id="undoButton" class="draw-tool" title="Отменить последний рисунок">↶</button>
-    </aside>
-
-    <section class="chart-panel">
-      <div class="chart-heading">
-        <div><strong id="chartSymbol">Bitcoin / TetherUS</strong><span class="muted"> · </span><span id="chartInterval">1Д</span></div>
-        <div class="ohlc" id="ohlc">Откройте график</div>
+  <main class="app">
+    <section class="toolbar">
+      <div class="market-select">
+        <label for="symbolSearch">Торговая пара</label>
+        <input id="symbolSearch" type="text" placeholder="Поиск пары, например BTCUSDT">
+        <select id="symbolSelect">
+          <option value="BTCUSDT">BTCUSDT</option>
+        </select>
       </div>
-      <div id="chartWrap">
-        <div id="chart"></div>
-        <canvas id="drawingCanvas"></canvas>
-        <div id="chartLoading" class="loading">Загружаем рыночные данные…</div>
+
+      <div class="timeframe-block">
+        <span class="toolbar-label">Таймфрейм</span>
+        <div class="timeframes" id="timeframes">
+          <button data-interval="1m">1м</button>
+          <button data-interval="5m">5м</button>
+          <button data-interval="15m">15м</button>
+          <button data-interval="1h" class="active">1ч</button>
+          <button data-interval="4h">4ч</button>
+          <button data-interval="1d">1Д</button>
+        </div>
       </div>
-      <div class="chart-footer">
-        <span>Данные: Binance public market API</span>
-        <span id="drawingCount">Рисунков: 0</span>
-        <span>CryptoChart demo</span>
+
+      <div class="market-info">
+        <span class="toolbar-label">Последняя цена</span>
+        <strong id="lastPrice">—</strong>
       </div>
     </section>
-    <aside class="right-panel">
-      <div class="panel-title">Объектный список</div>
-      <div id="drawingList" class="drawing-list"><p class="muted small">Пока нет рисунков</p></div>
-      <div class="panel-note">
-        <strong>Подсказка</strong>
-        <p>Рисунки привязаны к времени и цене, поэтому остаются на своих местах при изменении масштаба графика.</p>
+
+    <section class="chart-heading">
+      <div>
+        <h1 id="chartSymbol">BTCUSDT</h1>
+        <span id="chartInterval">1 час · Бессрочный фьючерс</span>
       </div>
-    </aside>
+      <div class="ohlc" id="ohlc">Откр. — Макс. — Мин. — Закр. —</div>
+    </section>
+
+    <section class="chart-layout">
+      <aside class="drawing-toolbar">
+        <button class="tool-button active" data-tool="cursor" title="Курсор">↖</button>
+        <button class="tool-button" data-tool="horizontal" title="Горизонтальная линия">━</button>
+        <button class="tool-button" data-tool="trend" title="Линия тренда">／</button>
+        <button class="tool-button" data-tool="ray" title="Луч">➤</button>
+        <button class="tool-button" data-tool="delete" title="Удалить рисунок">⌫</button>
+
+        <div class="tool-separator"></div>
+
+        <label class="color-label" title="Цвет линий">
+          <input id="drawColor" type="color" value="#f0b90b">
+        </label>
+      </aside>
+
+      <div class="chart-container">
+        <div id="chart"></div>
+        <div id="chartLoading" class="chart-loading">Загрузка рыночных данных...</div>
+      </div>
+    </section>
+
+    <section class="bottom-panel">
+      <div class="panel-header">
+        <div>
+          <h2>Мои линии</h2>
+          <span id="drawingCount">0 объектов</span>
+        </div>
+        <div class="panel-actions">
+          <button id="undoButton" class="secondary-button">Отменить</button>
+          <button id="clearButton" class="danger-button">Удалить все</button>
+          <button id="fitButton" class="secondary-button">По размеру</button>
+          <button id="saveButton" class="primary-button">Сохранить</button>
+        </div>
+      </div>
+      <div id="drawingList" class="drawing-list">
+        <span class="empty-message">Пока нет нарисованных линий</span>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>Данные: Binance USDⓈ-M Futures</span>
+      <span id="lastUpdate">Ожидание данных...</span>
+      <span>График не выполняет торговые операции</span>
+    </footer>
   </main>
 
-  <div id="authModal" class="modal hidden">
-    <div class="modal-card">
-      <button id="authClose" class="modal-close">×</button>
-      <h2>Аккаунт CryptoChart</h2>
-      <p class="muted">Войдите, чтобы синхронизировать рисунки через Supabase.</p>
-      <label>Email<input id="emailInput" type="email" placeholder="you@example.com" autocomplete="email"></label>
-      <label>Пароль<input id="passwordInput" type="password" placeholder="Минимум 6 символов" autocomplete="current-password"></label>
-      <div class="modal-actions">
-        <button id="loginButton" class="btn btn-primary">Войти</button>
-        <button id="signupButton" class="btn btn-outline">Регистрация</button>
-      </div>
-      <p id="authMessage" class="small muted"></p>
-    </div>
-  </div>
   <div id="toast" class="toast"></div>
 
-  <script src="https://unpkg.com/lightweight-charts@5.0.0/dist/lightweight-charts.standalone.production.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <div id="authModal" class="modal hidden">
+    <div class="modal-content">
+      <button id="authClose" class="modal-close">×</button>
+      <h2>Аккаунт CryptoChart</h2>
+      <p>Войдите, чтобы синхронизировать линии между устройствами.</p>
+
+      <label for="emailInput">Электронная почта</label>
+      <input id="emailInput" type="email" placeholder="name@example.com">
+
+      <label for="passwordInput">Пароль</label>
+      <input id="passwordInput" type="password" placeholder="Пароль">
+
+      <div id="authMessage" class="auth-message"></div>
+
+      <div class="auth-buttons">
+        <button id="loginButton" class="primary-button">Войти</button>
+        <button id="signupButton" class="secondary-button">Регистрация</button>
+      </div>
+    </div>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>
