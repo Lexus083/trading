@@ -148,7 +148,7 @@
   }
 
   function getStorageKey() {
-    return `${currentSymbol}_${currentInterval}`;
+    return `${currentSymbol}_ALL`;
   }
 
   function safeJSONParse(value, fallback) {
@@ -935,16 +935,51 @@
     return all && typeof all === "object" ? all : {};
   }
 
-  function saveLocalDrawings() {
-    const all = readLocalDrawings();
 
-    all[getStorageKey()] = drawings;
+function saveLocalDrawings() {
+  const all = readLocalDrawings();
+  const merged = new Map();
 
-    localStorage.setItem(
-      DRAWINGS_KEY,
-      JSON.stringify(all)
-    );
+  // Переносим старые рисунки, сохранённые отдельно по таймфреймам.
+  INTERVALS.forEach((interval) => {
+    const oldKey = `${currentSymbol}_${interval}`;
+    const oldDrawings = all[oldKey];
+
+    if (Array.isArray(oldDrawings)) {
+      oldDrawings.forEach((drawing) => {
+        if (drawing && drawing.id) {
+          merged.set(drawing.id, drawing);
+        }
+      });
+    }
+  });
+
+  // Добавляем общий набор рисунков.
+  const currentDrawings = all[getStorageKey()];
+
+  if (Array.isArray(currentDrawings)) {
+    currentDrawings.forEach((drawing) => {
+      if (drawing && drawing.id) {
+        merged.set(drawing.id, drawing);
+      }
+    });
   }
+
+  // Текущие изменения имеют приоритет.
+  drawings.forEach((drawing) => {
+    if (drawing && drawing.id) {
+      merged.set(drawing.id, drawing);
+    }
+  });
+
+  all[getStorageKey()] = Array.from(merged.values());
+
+  localStorage.setItem(
+    DRAWINGS_KEY,
+    JSON.stringify(all)
+  );
+}
+
 
   async function saveDrawings(showMessage = true) {
     saveLocalDrawings();
