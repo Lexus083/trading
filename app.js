@@ -1837,96 +1837,96 @@ async function saveDrawings(showMessage = true) {
   // 26. ОБНОВЛЕНИЕ ПОСЛЕДНИХ СВЕЧЕЙ
   // =========================================================
 
-  async function refreshMarket() {
-    if (
-      isChangingMarket ||
-      !candles.length
-    ) {
+
+async function refreshMarket() {
+  if (
+    isChangingMarket ||
+    !candles.length ||
+    !candleSeries
+  ) {
+    return;
+  }
+
+  try {
+    const params = new URLSearchParams({
+      symbol: currentSymbol,
+      interval: currentInterval,
+      limit: "2"
+    });
+
+    const data = await fetchFromFutures(
+      "/fapi/v1/klines?" + params.toString()
+    );
+
+    if (!Array.isArray(data) || !data.length) {
       return;
     }
 
-    try {
-      const params = new URLSearchParams({
-        symbol: currentSymbol,
-        interval: currentInterval,
-        limit: "2"
-      });
+    // Берём только последнюю свечу.
+    // Это предотвращает попытку обновить старую свечу.
+    const item = data[data.length - 1];
 
-      const data = await fetchFromFutures(
-        "/fapi/v1/klines?" + params.toString()
-      );
+    const candle = {
+      time: Math.floor(Number(item[0]) / 1000),
+      open: Number(item[1]),
+      high: Number(item[2]),
+      low: Number(item[3]),
+      close: Number(item[4]),
+      volume: Number(item[5])
+    };
 
-      if (
-        !Array.isArray(data) ||
-        !data.length
-      ) {
-        return;
-      }
+    const lastIndex = candles.length - 1;
+    const lastCandle = candles[lastIndex];
 
-      const theme = THEMES[currentTheme];
-
-      data.forEach((item) => {
-        const candle = {
-          time: Math.floor(Number(item[0]) / 1000),
-
-          open: Number(item[1]),
-          high: Number(item[2]),
-          low: Number(item[3]),
-          close: Number(item[4]),
-          volume: Number(item[5])
-        };
-
-        candleSeries.update({
-          time: candle.time,
-          open: candle.open,
-          high: candle.high,
-          low: candle.low,
-          close: candle.close
-        });
-
-        volumeSeries.update({
-          time: candle.time,
-          value: candle.volume,
-
-          color:
-            candle.close >= candle.open
-              ? theme.volumeUp
-              : theme.volumeDown
-        });
-
-        const existingIndex = candles.findIndex(
-          (item) => item.time === candle.time
-        );
-
-        if (existingIndex >= 0) {
-          candles[existingIndex] = candle;
-
-        } else {
-          candles.push(candle);
-        }
-      });
-
-      candles.sort(
-        (a, b) => a.time - b.time
-      );
-
-      updateMarketHeader();
-
-      // Обновляем лучи, чтобы они продолжались
-      // до последней доступной свечи.
-      if (
-        drawings.some((drawing) => drawing.type === "ray")
-      ) {
-        renderDrawings();
-      }
-
-    } catch (error) {
-      console.warn(
-        "Не удалось обновить последнюю свечу:",
-        error
-      );
+    // Не передаём в Lightweight Charts время,
+    // которое старше последней свечи.
+    if (candle.time < lastCandle.time) {
+      return;
     }
+
+    const theme = THEMES[currentTheme];
+
+    candleSeries.update({
+      time: candle.time,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close
+    });
+
+    volumeSeries.update({
+      time: candle.time,
+      value: candle.volume,
+      color:
+        candle.close >= candle.open
+          ? theme.volumeUp
+          : theme.volumeDown
+    });
+
+    if (candle.time === lastCandle.time) {
+      candles[lastIndex] = candle;
+    } else {
+      candles.push(candle);
+    }
+
+    updateMarketHeader();
+
+    // Перерисовываем лучи при появлении новой свечи.
+    if (
+      drawings.some(drawing => drawing.type === "ray") &&
+      candle.time > lastCandle.time
+    ) {
+      renderDrawings();
+    }
+
+  } catch (error) {
+    console.warn(
+      "Ошибка обновления последней свечи:",
+      error
+    );
   }
+}
+
 
   function startAutoRefresh() {
     clearInterval(refreshTimer);
