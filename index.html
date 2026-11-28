@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CryptoChart — криптовалютные графики</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://unpkg.com/lightweight-charts@5.0.8/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#"><span class="brand-mark">C</span> CryptoChart</a>
+    <div class="market">
+      <strong id="symbolTitle">BTCUSDT</strong>
+      <span class="muted">BINANCE · Spot</span>
+      <span id="lastPrice" class="price">Загрузка…</span>
+      <span id="priceChange" class="muted"></span>
+    </div>
+    <div class="top-actions">
+      <span id="connectionStatus" class="status">Подключение…</span>
+      <button id="authOpen" class="btn btn-outline">Войти</button>
+      <button id="saveButton" class="btn btn-primary">Сохранить рисунки</button>
+    </div>
+  </header>
+
+  <nav class="toolbar">
+    <label class="symbol-select">
+      <span>Инструмент</span>
+      <select id="symbolSelect">
+        <option>BTCUSDT</option><option>ETHUSDT</option><option>BNBUSDT</option>
+        <option>SOLUSDT</option><option>XRPUSDT</option><option>DOGEUSDT</option>
+        <option>ADAUSDT</option><option>LINKUSDT</option>
+      </select>
+    </label>
+    <div class="divider"></div>
+    <div class="timeframes" id="timeframes">
+      <button data-interval="1m">1м</button><button data-interval="5m">5м</button>
+      <button data-interval="15m">15м</button><button data-interval="1h">1ч</button>
+      <button data-interval="4h">4ч</button><button class="active" data-interval="1d">1Д</button>
+    </div>
+    <div class="divider"></div>
+    <button id="fitButton" class="tool-button" title="Показать весь график">⤢ Масштаб</button>
+    <button id="clearButton" class="tool-button" title="Удалить все рисунки">⌫ Очистить рисунки</button>
+    <span class="toolbar-hint">Выберите инструмент слева, затем укажите точки на графике</span>
+  </nav>
+
+  <main class="workspace">
+    <aside class="drawing-tools" aria-label="Инструменты рисования">
+      <button class="draw-tool active" data-tool="cursor" title="Курсор">↖</button>
+      <button class="draw-tool" data-tool="horizontal" title="Горизонтальная линия">━</button>
+      <button class="draw-tool" data-tool="trend" title="Трендовая линия">／</button>
+      <button class="draw-tool" data-tool="ray" title="Луч">➤</button>
+      <button class="draw-tool" data-tool="rectangle" title="Прямоугольная зона">▱</button>
+      <div class="tool-separator"></div>
+      <label class="color-picker" title="Цвет рисунка"><input id="drawColor" type="color" value="#f0b90b"></label>
+      <button id="undoButton" class="draw-tool" title="Отменить последний рисунок">↶</button>
+    </aside>
+
+    <section class="chart-panel">
+      <div class="chart-heading">
+        <div><strong id="chartSymbol">Bitcoin / TetherUS</strong><span class="muted"> · </span><span id="chartInterval">1Д</span></div>
+        <div class="ohlc" id="ohlc">Откройте график</div>
+      </div>
+      <div id="chartWrap">
+        <div id="chart"></div>
+        <canvas id="drawingCanvas"></canvas>
+        <div id="chartLoading" class="loading">Загружаем рыночные данные…</div>
+      </div>
+      <div class="chart-footer">
+        <span>Данные: Binance public market API</span>
+        <span id="drawingCount">Рисунков: 0</span>
+        <span>CryptoChart demo</span>
+      </div>
+    </section>
+    <aside class="right-panel">
+      <div class="panel-title">Объектный список</div>
+      <div id="drawingList" class="drawing-list"><p class="muted small">Пока нет рисунков</p></div>
+      <div class="panel-note">
+        <strong>Подсказка</strong>
+        <p>Рисунки привязаны к времени и цене, поэтому остаются на своих местах при изменении масштаба графика.</p>
+      </div>
+    </aside>
+  </main>
+
+  <div id="authModal" class="modal hidden">
+    <div class="modal-card">
+      <button id="authClose" class="modal-close">×</button>
+      <h2>Аккаунт CryptoChart</h2>
+      <p class="muted">Войдите, чтобы синхронизировать рисунки через Supabase.</p>
+      <label>Email<input id="emailInput" type="email" placeholder="you@example.com" autocomplete="email"></label>
+      <label>Пароль<input id="passwordInput" type="password" placeholder="Минимум 6 символов" autocomplete="current-password"></label>
+      <div class="modal-actions">
+        <button id="loginButton" class="btn btn-primary">Войти</button>
+        <button id="signupButton" class="btn btn-outline">Регистрация</button>
+      </div>
+      <p id="authMessage" class="small muted"></p>
+    </div>
+  </div>
+  <div id="toast" class="toast"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
