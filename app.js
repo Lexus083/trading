@@ -1,187 +1,362 @@
 
-/* =====================================================
-   CRYPTOCHART
-   TradingView-style cryptocurrency chart
-   Binance API + Supabase
-===================================================== */
+/* =========================================================
+   CRYPTO CHART — app.js
+   Lightweight Charts v5 + Binance API + Supabase
+   ========================================================= */
 
-// SUPABASE CONFIGURATION
+/* =========================
+   1. CONFIGURATION
+   ========================= */
+
 const SUPABASE_URL = "https://dgpsvbhheykvgycrprsg.supabase.co";
 
-const SUPABASE_ANON_KEY =
+const SUPABASE_KEY =
   "sb_publishable_IjDlevkVW9K06LR7-0C5rg_qfqaYYeT";
 
-// =====================================================
-// INITIALIZATION
-// =====================================================
+const BINANCE_APIS = [
+  "https://data-api.binance.vision",
+  "https://api.binance.com"
+];
+
+const DEFAULT_SYMBOL = "BTCUSDT";
+const DEFAULT_INTERVAL = "1h";
+const CANDLE_LIMIT = 500;
+const REFRESH_INTERVAL = 15000;
+
+const SUPABASE_TABLE = "chart_drawings";
+
+const SYMBOLS = [
+  "BTCUSDT",
+  "ETHUSDT",
+  "BNBUSDT",
+  "SOLUSDT",
+  "XRPUSDT",
+  "DOGEUSDT",
+  "ADAUSDT",
+  "LINKUSDT"
+];
+
+const INTERVALS = [
+  "1m",
+  "5m",
+  "15m",
+  "1h",
+  "4h",
+  "1d"
+];
+
+
+/* =========================
+   2. DOM ELEMENTS
+   ========================= */
 
 const $ = (id) => document.getElementById(id);
 
 const chartEl = $("chart");
 const canvas = $("drawingCanvas");
-const ctx = canvas.getContext("2d");
+const ctx = canvas?.getContext("2d");
 
-const supabaseConfigured =
-  SUPABASE_URL.startsWith("https://") &&
-  !SUPABASE_URL.includes("YOUR-PROJECT") &&
-  !SUPABASE_ANON_KEY.includes("YOUR_");
+const toastEl = $("toast");
+const statusEl = $("connectionStatus");
+const loadingEl = $("chartLoading");
 
-const supabase =
-  supabaseConfigured && window.supabase
-    ? window.supabase.createClient(
-        SUPABASE_URL,
-        SUPABASE_ANON_KEY
-      )
-    : null;
+const ohlcEl = $("ohlc");
+const lastPriceEl = $("lastPrice");
+const priceChangeEl = $("priceChange");
+const symbolTitleEl = $("symbolTitle");
 
-// =====================================================
-// GLOBAL VARIABLES
-// =====================================================
+const symbolSelect = $("symbolSelect");
+const chartSymbolSelect = $("chartSymbol");
+const chartIntervalSelect = $("chartInterval");
 
-let symbol = "BTCUSDT";
-let interval = "1d";
+const drawingCountEl = $("drawingCount");
+const drawingListEl = $("drawingList");
+
+const colorInput = $("drawColor");
+
+const saveButton = $("saveButton");
+const clearButton = $("clearButton");
+const undoButton = $("undoButton");
+const fitButton = $("fitButton");
+
+const authOpenButton = $("authOpen");
+const authModal = $("authModal");
+const authCloseButton = $("authClose");
+
+const emailInput = $("emailInput");
+const passwordInput = $("passwordInput");
+const authMessage = $("authMessage");
+
+const loginButton = $("loginButton");
+const signupButton = $("signupButton");
+
+
+/* =========================
+   3. APPLICATION STATE
+   ========================= */
+
+let chart = null;
+let candleSeries = null;
+let volumeSeries = null;
+
+let supabase = null;
+let currentUser = null;
+
+let currentSymbol = DEFAULT_SYMBOL;
+let currentInterval = DEFAULT_INTERVAL;
 
 let candles = [];
+
 let drawings = [];
+let undoStack = [];
 
-let activeTool = "cursor";
-let pendingPoint = null;
-let previewPoint = null;
+let activeTool = null;
+let drawingInProgress = null;
 
-let currentColor = "#f0b90b";
+let pointerDown = false;
+let isLoading = false;
 
-let user = null;
-
-let series;
-let volumeSeries;
-let chart;
-
+let refreshTimer = null;
 let saveTimer = null;
 
-const intervalLabels = {
-  "1m": "1м",
-  "5m": "5м",
-  "15m": "15м",
-  "1h": "1ч",
-  "4h": "4ч",
-  "1d": "1Д"
-};
+let lastCandleTime = null;
 
-const names = {
-  BTCUSDT: "Bitcoin / TetherUS",
-  ETHUSDT: "Ethereum / TetherUS",
-  BNBUSDT: "BNB / TetherUS",
-  SOLUSDT: "Solana / TetherUS",
-  XRPUSDT: "XRP / TetherUS",
-  DOGEUSDT: "Dogecoin / TetherUS",
-  ADAUSDT: "Cardano / TetherUS",
-  LINKUSDT: "Chainlink / TetherUS"
-};
+const LOCAL_STORAGE_KEY = "cryptoChartDrawings";
 
-// =====================================================
-// NOTIFICATIONS
-// =====================================================
 
-function toast(message) {
-  const el = $("toast");
+/* =========================
+   4. HELPERS
+   ========================= */
 
-  el.textContent = message;
-  el.classList.add("show");
+function showToast(message, duration = 3000) {
+  if (!toastEl) {
+    console.log(message);
+    return;
+  }
+
+  toastEl.textContent = message;
+  toastEl.classList.add("show");
 
   setTimeout(() => {
-    el.classList.remove("show");
-  }, 2600);
+    toastEl.classList.remove("show");
+  }, duration);
 }
 
-function setStatus(text, good = false) {
-  $("connectionStatus").textContent = text;
 
-  $("connectionStatus").style.color =
-    good ? "#0ecb81" : "#848e9c";
+function setStatus(message, connected = false) {
+  if (!statusEl) return;
+
+  statusEl.textContent = message;
+
+  statusEl.classList.toggle("connected", connected);
+  statusEl.classList.toggle("disconnected", !connected);
 }
 
-// =====================================================
-// PRICE FORMATTING
-// =====================================================
 
-function fmt(value) {
-  return Number(value).toLocaleString("en-US", {
-    minimumFractionDigits: 2,
+function setLoading(value) {
+  isLoading = value;
+
+  if (loadingEl) {
+    loadingEl.style.display = value ? "block" : "none";
+  }
+}
+
+
+function formatPrice(value) {
+  if (!Number.isFinite(value)) return "—";
+
+  if (value >= 1000) {
+    return value.toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+  }
+
+  if (value >= 1) {
+    return value.toFixed(4);
+  }
+
+  if (value >= 0.0001) {
+    return value.toFixed(6);
+  }
+
+  return value.toFixed(8);
+}
+
+
+function formatVolume(value) {
+  if (!Number.isFinite(value)) return "—";
+
+  return value.toLocaleString("en-US", {
     maximumFractionDigits: 2
   });
 }
 
-// =====================================================
-// CREATE CHART
-// =====================================================
+
+function makeId() {
+  if (typeof crypto !== "undefined" && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+
+  return (
+    Date.now().toString(36) +
+    Math.random().toString(36).slice(2)
+  );
+}
+
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+
+function getStorageKey() {
+  return `${currentSymbol}_${currentInterval}`;
+}
+
+
+function getDrawingColor() {
+  return colorInput?.value || "#2962ff";
+}
+
+
+/* =========================
+   5. SUPABASE INITIALIZATION
+   ========================= */
+
+function initSupabase() {
+  if (!window.supabase?.createClient) {
+    console.warn("Supabase library not found.");
+    return;
+  }
+
+  supabase = window.supabase.createClient(
+    SUPABASE_URL,
+    SUPABASE_KEY
+  );
+
+  supabase.auth.getSession().then(({ data, error }) => {
+    if (error) {
+      console.error("Supabase session error:", error);
+      return;
+    }
+
+    currentUser = data.session?.user || null;
+
+    updateAuthInterface();
+    loadDrawings();
+  });
+
+  supabase.auth.onAuthStateChange((event, session) => {
+    currentUser = session?.user || null;
+
+    updateAuthInterface();
+
+    if (event === "SIGNED_IN" || event === "SIGNED_OUT") {
+      loadDrawings();
+    }
+  });
+}
+
+
+function updateAuthInterface() {
+  if (authOpenButton) {
+    authOpenButton.textContent = currentUser
+      ? "Аккаунт"
+      : "Войти";
+  }
+}
+
+
+/* =========================
+   6. CHART INITIALIZATION
+   ========================= */
 
 function initChart() {
+  if (!chartEl) {
+    console.error("Chart container #chart not found.");
+    return;
+  }
+
+  if (!window.LightweightCharts) {
+    showToast("Библиотека графика не загружена.");
+    console.error("Lightweight Charts library not found.");
+    return;
+  }
+
+  if (typeof LightweightCharts.createChart !== "function") {
+    showToast("Неподдерживаемая версия Lightweight Charts.");
+    return;
+  }
+
   chart = LightweightCharts.createChart(chartEl, {
-    autoSize: true,
+    width: chartEl.clientWidth || 800,
+    height: chartEl.clientHeight || 500,
 
     layout: {
       background: {
         type: "solid",
-        color: "#0b0e11"
+        color: "#131722"
       },
-      textColor: "#aeb5c2",
-      fontSize: 11
+      textColor: "#d1d4dc"
     },
 
     grid: {
       vertLines: {
-        color: "#202630"
+        color: "#1e222d"
       },
       horzLines: {
-        color: "#202630"
+        color: "#1e222d"
       }
+    },
+
+    crosshair: {
+      mode: LightweightCharts.CrosshairMode.Normal
     },
 
     rightPriceScale: {
-      borderColor: "#303744",
-      scaleMargins: {
-        top: 0.08,
-        bottom: 0.22
-      }
+      borderColor: "#2a2e39"
     },
 
     timeScale: {
-      borderColor: "#303744",
+      borderColor: "#2a2e39",
       timeVisible: true,
       secondsVisible: false,
       rightOffset: 5
     },
 
-    crosshair: {
-      vertLine: {
-        color: "#596273",
-        width: 1,
-        style: 2
-      },
-
-      horzLine: {
-        color: "#596273",
-        width: 1,
-        style: 2
-      }
+    localization: {
+      priceFormatter: formatPrice
     },
 
-    localization: {
-      locale: "ru-RU"
+    handleScroll: {
+      mouseWheel: true,
+      pressedMouseMove: true,
+      horzTouchDrag: true,
+      vertTouchDrag: true
+    },
+
+    handleScale: {
+      axisPressedMouseMove: true,
+      mouseWheel: true,
+      pinch: true
     }
   });
 
-  series = chart.addSeries(
+  candleSeries = chart.addSeries(
     LightweightCharts.CandlestickSeries,
     {
-      upColor: "#0ecb81",
-      downColor: "#f6465d",
+      upColor: "#089981",
+      downColor: "#f23645",
 
-      borderUpColor: "#0ecb81",
-      borderDownColor: "#f6465d",
+      borderUpColor: "#089981",
+      borderDownColor: "#f23645",
 
-      wickUpColor: "#0ecb81",
-      wickDownColor: "#f6465d"
+      wickUpColor: "#089981",
+      wickDownColor: "#f23645",
+
+      priceLineVisible: true,
+      lastValueVisible: true
     }
   );
 
@@ -192,957 +367,1141 @@ function initChart() {
         type: "volume"
       },
 
-      priceScaleId: "volume",
-
-      lastValueVisible: false,
-      priceLineVisible: false
+      priceScaleId: ""
     }
   );
 
-  chart.priceScale("volume").applyOptions({
+  volumeSeries.priceScale().applyOptions({
     scaleMargins: {
       top: 0.82,
       bottom: 0
-    },
-    visible: false
-  });
-
-  chart.subscribeCrosshairMove((param) => {
-    if (
-      !param ||
-      !param.time ||
-      !param.seriesData
-    ) {
-      return;
     }
-
-    const d = param.seriesData.get(series);
-
-    if (!d) return;
-
-    $("ohlc").textContent =
-      `О ${fmt(d.open)}  ` +
-      `М ${fmt(d.high)}  ` +
-      `М ${fmt(d.low)}  ` +
-      `З ${fmt(d.close)}`;
   });
 
-  new ResizeObserver(() => {
-    resizeCanvas();
-  }).observe(chartEl);
+  if (canvas) {
+    canvas.style.position = "absolute";
+    canvas.style.inset = "0";
+    canvas.style.width = "100%";
+    canvas.style.height = "100%";
+    canvas.style.pointerEvents = "auto";
+    canvas.style.zIndex = "5";
+
+    canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("pointermove", onPointerMove);
+    canvas.addEventListener("pointerup", onPointerUp);
+    canvas.addEventListener("pointercancel", onPointerUp);
+  }
+
+  chart.timeScale().subscribeVisibleTimeRangeChange(() => {
+    drawAll();
+  });
+
+  chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+    drawAll();
+  });
+
+  const resizeObserver = new ResizeObserver(() => {
+    resizeChart();
+  });
+
+  resizeObserver.observe(chartEl);
+
+  resizeChart();
+}
+
+
+function resizeChart() {
+  if (!chart || !chartEl) return;
+
+  chart.applyOptions({
+    width: chartEl.clientWidth,
+    height: chartEl.clientHeight
+  });
 
   resizeCanvas();
 }
 
-// =====================================================
-// CANVAS RESIZE
-// =====================================================
 
 function resizeCanvas() {
-  const rect = chartEl.getBoundingClientRect();
+  if (!canvas || !ctx || !chartEl) return;
 
+  const rect = chartEl.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
 
-  canvas.width = Math.max(
-    1,
-    Math.floor(rect.width * dpr)
-  );
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
 
-  canvas.height = Math.max(
-    1,
-    Math.floor(rect.height * dpr)
-  );
-
-  canvas.style.width = rect.width + "px";
-  canvas.style.height = rect.height + "px";
+  canvas.style.width = `${rect.width}px`;
+  canvas.style.height = `${rect.height}px`;
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   drawAll();
 }
 
-// =====================================================
-// BINANCE MARKET DATA
-// =====================================================
 
-async function loadMarket() {
-  $("chartLoading").classList.remove("hidden");
+/* =========================
+   7. BINANCE MARKET DATA
+   ========================= */
 
-  try {
-    const url =
-      `https://api.binance.com/api/v3/klines` +
-      `?symbol=${symbol}` +
-      `&interval=${interval}` +
-      `&limit=500`;
+async function fetchCandles(symbol, interval) {
+  let lastError = null;
 
-    const response = await fetch(url);
+  for (const baseUrl of BINANCE_APIS) {
+    try {
+      const params = new URLSearchParams({
+        symbol,
+        interval,
+        limit: String(CANDLE_LIMIT)
+      });
 
-    if (!response.ok) {
-      throw new Error(
-        `Binance HTTP ${response.status}`
+      const url = `${baseUrl}/api/v3/klines?${params}`;
+
+      const response = await fetch(url, {
+        method: "GET",
+        cache: "no-store"
+      });
+
+      if (!response.ok) {
+        throw new Error(
+          `Binance HTTP ${response.status}`
+        );
+      }
+
+      const result = await response.json();
+
+      if (!Array.isArray(result)) {
+        throw new Error(
+          result?.msg || "Invalid Binance response"
+        );
+      }
+
+      if (!result.length) {
+        throw new Error("Binance returned no candles.");
+      }
+
+      return result.map(item => ({
+        time: Math.floor(Number(item[0]) / 1000),
+
+        open: Number(item[1]),
+        high: Number(item[2]),
+        low: Number(item[3]),
+        close: Number(item[4]),
+
+        volume: Number(item[5])
+      }));
+
+    } catch (error) {
+      lastError = error;
+
+      console.warn(
+        `Failed to load from ${baseUrl}:`,
+        error
       );
     }
+  }
 
-    const raw = await response.json();
+  throw lastError || new Error("All Binance APIs failed.");
+}
 
-    candles = raw.map((k) => ({
-      time: Math.floor(k[0] / 1000),
-      open: +k[1],
-      high: +k[2],
-      low: +k[3],
-      close: +k[4],
-      volume: +k[5]
-    }));
 
-    series.setData(candles);
+async function loadMarket() {
+  if (isLoading) return;
 
-    volumeSeries.setData(
-      candles.map((c) => ({
-        time: c.time,
-        value: c.volume,
+  if (!candleSeries || !volumeSeries) {
+    console.error("Chart series are not initialized.");
+    return;
+  }
 
-        color:
-          c.close >= c.open
-            ? "#0ecb8155"
-            : "#f6465d55"
+  setLoading(true);
+  setStatus("Загрузка данных...");
+
+  try {
+    const data = await fetchCandles(
+      currentSymbol,
+      currentInterval
+    );
+
+    candles = data;
+
+    candleSeries.setData(
+      data.map(candle => ({
+        time: candle.time,
+        open: candle.open,
+        high: candle.high,
+        low: candle.low,
+        close: candle.close
       }))
     );
 
+    volumeSeries.setData(
+      data.map(candle => ({
+        time: candle.time,
+        value: candle.volume,
+
+        color:
+          candle.close >= candle.open
+            ? "rgba(8,153,129,0.45)"
+            : "rgba(242,54,69,0.45)"
+      }))
+    );
+
+    lastCandleTime = data[data.length - 1].time;
+
+    updateMarketInfo();
+
     chart.timeScale().fitContent();
 
-    const last = candles[candles.length - 1];
-    const first = candles[0];
+    setStatus("Binance подключен", true);
 
-    $("lastPrice").textContent = fmt(last.close);
-
-    const change =
-      ((last.close - first.open) / first.open) * 100;
-
-    $("priceChange").textContent =
-      `${change >= 0 ? "+" : ""}${change.toFixed(2)}%`;
-
-    $("priceChange").style.color =
-      change >= 0 ? "#0ecb81" : "#f6465d";
-
-    $("symbolTitle").textContent = symbol;
-
-    $("chartSymbol").textContent =
-      names[symbol] || symbol;
-
-    $("chartInterval").textContent =
-      intervalLabels[interval];
-
-    $("ohlc").textContent =
-      `О ${fmt(last.open)}  ` +
-      `М ${fmt(last.high)}  ` +
-      `М ${fmt(last.low)}  ` +
-      `З ${fmt(last.close)}`;
-
-    setStatus("Binance подключён", true);
+    drawAll();
 
   } catch (error) {
-    console.error(error);
+    console.error("Market loading error:", error);
 
-    setStatus("Ошибка загрузки данных");
+    setStatus("Ошибка загрузки");
 
-    toast(
-      "Не удалось получить данные Binance. Проверьте соединение или доступность API."
+    showToast(
+      "Не удалось загрузить данные Binance: " +
+      error.message,
+      6000
     );
 
   } finally {
-    $("chartLoading").classList.add("hidden");
-
-    drawAll();
+    setLoading(false);
   }
 }
 
-// =====================================================
-// CHART COORDINATES
-// =====================================================
+
+/* =========================
+   8. LIVE MARKET UPDATES
+   ========================= */
+
+async function refreshMarket() {
+  if (!candles.length || !candleSeries) return;
+
+  try {
+    const data = await fetchCandles(
+      currentSymbol,
+      currentInterval
+    );
+
+    if (!data.length) return;
+
+    const latest = data[data.length - 1];
+
+    const last = candles[candles.length - 1];
+
+    if (!last || latest.time > last.time) {
+      candles.push(latest);
+
+      if (candles.length > CANDLE_LIMIT) {
+        candles.shift();
+      }
+
+    } else {
+      candles[candles.length - 1] = latest;
+    }
+
+    candleSeries.update({
+      time: latest.time,
+      open: latest.open,
+      high: latest.high,
+      low: latest.low,
+      close: latest.close
+    });
+
+    volumeSeries.update({
+      time: latest.time,
+      value: latest.volume,
+
+      color:
+        latest.close >= latest.open
+          ? "rgba(8,153,129,0.45)"
+          : "rgba(242,54,69,0.45)"
+    });
+
+    lastCandleTime = latest.time;
+
+    updateMarketInfo();
+
+    setStatus("Binance подключен", true);
+
+  } catch (error) {
+    console.warn("Live update failed:", error);
+    setStatus("Ожидание соединения");
+  }
+}
+
+
+function startLiveUpdates() {
+  stopLiveUpdates();
+
+  refreshTimer = setInterval(
+    refreshMarket,
+    REFRESH_INTERVAL
+  );
+}
+
+
+function stopLiveUpdates() {
+  if (refreshTimer) {
+    clearInterval(refreshTimer);
+    refreshTimer = null;
+  }
+}
+
+
+/* =========================
+   9. MARKET INFORMATION
+   ========================= */
+
+function updateMarketInfo() {
+  if (!candles.length) return;
+
+  const current = candles[candles.length - 1];
+  const previous = candles.length > 1
+    ? candles[candles.length - 2]
+    : current;
+
+  const change = previous.close
+    ? ((current.close - previous.close) / previous.close) * 100
+    : 0;
+
+  if (lastPriceEl) {
+    lastPriceEl.textContent = formatPrice(current.close);
+  }
+
+  if (priceChangeEl) {
+    priceChangeEl.textContent =
+      `${change >= 0 ? "+" : ""}${change.toFixed(2)}%`;
+
+    priceChangeEl.style.color =
+      change >= 0 ? "#089981" : "#f23645";
+  }
+
+  if (ohlcEl) {
+    ohlcEl.textContent =
+      `O ${formatPrice(current.open)}  ` +
+      `H ${formatPrice(current.high)}  ` +
+      `L ${formatPrice(current.low)}  ` +
+      `C ${formatPrice(current.close)}  ` +
+      `V ${formatVolume(current.volume)}`;
+  }
+
+  if (symbolTitleEl) {
+    symbolTitleEl.textContent = currentSymbol;
+  }
+}
+
+
+/* =========================
+   10. SWITCH SYMBOL / TIMEFRAME
+   ========================= */
+
+async function changeMarket(symbol, interval) {
+  if (!SYMBOLS.includes(symbol)) {
+    symbol = DEFAULT_SYMBOL;
+  }
+
+  if (!INTERVALS.includes(interval)) {
+    interval = DEFAULT_INTERVAL;
+  }
+
+  currentSymbol = symbol;
+  currentInterval = interval;
+
+  candles = [];
+  lastCandleTime = null;
+
+  if (symbolSelect) {
+    symbolSelect.value = symbol;
+  }
+
+  if (chartSymbolSelect) {
+    chartSymbolSelect.value = symbol;
+  }
+
+  if (chartIntervalSelect) {
+    chartIntervalSelect.value = interval;
+  }
+
+  document.querySelectorAll("[data-interval]").forEach(button => {
+    button.classList.toggle(
+      "active",
+      button.dataset.interval === interval
+    );
+  });
+
+  await loadMarket();
+
+  await loadDrawings();
+}
+
+
+/* =========================
+   11. DRAWING COORDINATES
+   ========================= */
 
 function pointFromEvent(event) {
+  if (!canvas || !chart || !candleSeries) return null;
+
   const rect = canvas.getBoundingClientRect();
 
   const x = event.clientX - rect.left;
   const y = event.clientY - rect.top;
 
   const time = chart.timeScale().coordinateToTime(x);
-  const price = series.coordinateToPrice(y);
+  const price = candleSeries.coordinateToPrice(y);
 
-  if (time == null || price == null) {
+  if (time === null || price === null) {
+    return null;
+  }
+
+  if (typeof time !== "number") {
     return null;
   }
 
   return {
-    time:
-      typeof time === "number"
-        ? time
-        : time.timestamp ?? time,
-
+    time,
     price
   };
 }
 
-function xy(point) {
-  if (!point) return null;
 
-  const x = chart.timeScale().timeToCoordinate(
-    point.time
-  );
+function pointToCoordinate(point) {
+  if (!chart || !candleSeries || !point) return null;
 
-  const y = series.priceToCoordinate(
-    point.price
-  );
+  const x = chart.timeScale().timeToCoordinate(point.time);
+  const y = candleSeries.priceToCoordinate(point.price);
 
-  if (x == null || y == null) {
+  if (x === null || y === null) {
     return null;
   }
 
   return { x, y };
 }
 
-// =====================================================
-// DRAWING FUNCTIONS
-// =====================================================
 
-function drawLine(a, b, color, width = 2, dash = []) {
-  const A = xy(a);
-  const B = xy(b);
+/* =========================
+   12. DRAWING TOOL SELECTION
+   ========================= */
 
-  if (!A || !B) return;
-
-  ctx.save();
-
-  ctx.strokeStyle = color;
-  ctx.lineWidth = width;
-  ctx.setLineDash(dash);
-
-  ctx.beginPath();
-
-  ctx.moveTo(A.x, A.y);
-  ctx.lineTo(B.x, B.y);
-
-  ctx.stroke();
-
-  ctx.restore();
-}
-
-function drawOne(d) {
-  const color = d.color || "#f0b90b";
-
-  ctx.save();
-
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-
-  // HORIZONTAL LINE
-
-  if (d.type === "horizontal") {
-    const y = series.priceToCoordinate(
-      d.a.price
-    );
-
-    if (y !== null) {
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([6, 4]);
-
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(canvas.clientWidth, y);
-      ctx.stroke();
-
-      ctx.setLineDash([]);
-
-      ctx.font = "11px Arial";
-
-      ctx.fillText(
-        d.a.price.toFixed(2),
-        8,
-        y - 5
-      );
-    }
-  }
-
-  // TREND LINE
-
-  else if (d.type === "trend") {
-    drawLine(d.a, d.b, color, 2);
-  }
-
-  // RAY
-
-  else if (d.type === "ray") {
-    drawLine(d.a, d.b, color, 2, [5, 4]);
-  }
-
-  // RECTANGLE
-
-  else if (d.type === "rectangle") {
-    const A = xy(d.a);
-    const B = xy(d.b);
-
-    if (A && B) {
-      ctx.globalAlpha = 0.13;
-
-      ctx.fillRect(
-        A.x,
-        A.y,
-        B.x - A.x,
-        B.y - A.y
-      );
-
-      ctx.globalAlpha = 1;
-
-      ctx.lineWidth = 1.5;
-
-      ctx.strokeRect(
-        A.x,
-        A.y,
-        B.x - A.x,
-        B.y - A.y
-      );
-    }
-  }
-
-  ctx.restore();
-}
-
-// =====================================================
-// RENDER ALL DRAWINGS
-// =====================================================
-
-function drawAll() {
-  if (!ctx || !chart) return;
-
-  ctx.clearRect(
-    0,
-    0,
-    canvas.clientWidth,
-    canvas.clientHeight
-  );
-
-  drawings.forEach((drawing) => {
-    drawOne(drawing);
-  });
-
-  // PREVIEW
-
-  if (pendingPoint && previewPoint) {
-    const preview = {
-      type: activeTool,
-      a: pendingPoint,
-      b: previewPoint,
-      color: currentColor
-    };
-
-    if (activeTool === "horizontal") {
-      drawOne({
-        type: "horizontal",
-        a: pendingPoint,
-        color: currentColor
-      });
-    } else {
-      drawOne(preview);
-    }
-  }
-}
-
-// =====================================================
-// DRAWING TOOL SELECTION
-// =====================================================
-
-function setTool(tool) {
+function setActiveTool(tool) {
   activeTool = tool;
 
-  pendingPoint = null;
-  previewPoint = null;
+  document.querySelectorAll("[data-tool]").forEach(button => {
+    button.classList.toggle(
+      "active",
+      button.dataset.tool === tool
+    );
+  });
 
-  document
-    .querySelectorAll(".draw-tool[data-tool]")
-    .forEach((button) => {
-      button.classList.toggle(
-        "active",
-        button.dataset.tool === tool
-      );
-    });
-
-  canvas.style.pointerEvents =
-    tool === "cursor" ? "none" : "auto";
-
-  canvas.style.cursor =
-    tool === "cursor" ? "default" : "crosshair";
-
-  drawAll();
+  if (canvas) {
+    canvas.style.cursor = tool ? "crosshair" : "default";
+  }
 }
 
-// =====================================================
-// CANVAS EVENTS
-// =====================================================
 
-canvas.addEventListener("pointermove", (event) => {
-  if (!pendingPoint) return;
-
-  previewPoint = pointFromEvent(event);
-
-  drawAll();
+document.querySelectorAll("[data-tool]").forEach(button => {
+  button.addEventListener("click", () => {
+    setActiveTool(button.dataset.tool);
+  });
 });
 
-canvas.addEventListener("pointerdown", (event) => {
-  if (activeTool === "cursor") return;
+
+/* =========================
+   13. DRAWING EVENTS
+   ========================= */
+
+function onPointerDown(event) {
+  if (!activeTool || !canvas) return;
 
   const point = pointFromEvent(event);
 
   if (!point) return;
 
-  // HORIZONTAL LINE
+  event.preventDefault();
 
-  if (activeTool === "horizontal") {
-    drawings.push({
-      id: crypto.randomUUID(),
-      type: "horizontal",
-      a: point,
-      color: currentColor
-    });
+  pointerDown = true;
 
-    finishDrawing();
+  canvas.setPointerCapture?.(event.pointerId);
 
-    return;
-  }
-
-  // FIRST POINT
-
-  if (!pendingPoint) {
-    pendingPoint = point;
-    previewPoint = point;
-
-    drawAll();
-
-    return;
-  }
-
-  // SECOND POINT
-
-  drawings.push({
-    id: crypto.randomUUID(),
+  drawingInProgress = {
+    id: makeId(),
     type: activeTool,
-    a: pendingPoint,
+    a: point,
     b: point,
-    color: currentColor
-  });
+    color: getDrawingColor()
+  };
 
-  finishDrawing();
-});
+  drawAll();
+}
 
-// =====================================================
-// FINISH DRAWING
-// =====================================================
 
-function finishDrawing() {
-  pendingPoint = null;
-  previewPoint = null;
+function onPointerMove(event) {
+  if (!pointerDown || !drawingInProgress) return;
+
+  const point = pointFromEvent(event);
+
+  if (!point) return;
+
+  drawingInProgress.b = point;
+
+  drawAll();
+}
+
+
+function onPointerUp() {
+  if (!pointerDown || !drawingInProgress) return;
+
+  pointerDown = false;
+
+  undoStack.push(clone(drawings));
+
+  drawings.push(drawingInProgress);
+
+  drawingInProgress = null;
 
   drawAll();
 
-  renderDrawingList();
+  updateDrawingList();
 
   scheduleSave();
 }
 
-// =====================================================
-// DRAWING OBJECT LIST
-// =====================================================
 
-function renderDrawingList() {
-  $("drawingCount").textContent =
-    `Рисунков: ${drawings.length}`;
+/* =========================
+   14. DRAWING RENDERING
+   ========================= */
 
-  const list = $("drawingList");
+function drawAll() {
+  if (!canvas || !ctx || !chartEl) return;
 
-  list.innerHTML = "";
+  const rect = canvas.getBoundingClientRect();
 
-  if (!drawings.length) {
-    list.innerHTML =
-      '<p class="muted small">Пока нет рисунков</p>';
+  ctx.clearRect(0, 0, rect.width, rect.height);
 
+  drawings.forEach(drawing => {
+    drawOne(drawing);
+  });
+
+  if (drawingInProgress) {
+    drawOne(drawingInProgress);
+  }
+}
+
+
+function drawOne(drawing) {
+  if (!drawing || !drawing.a || !drawing.b) return;
+
+  const a = pointToCoordinate(drawing.a);
+  const b = pointToCoordinate(drawing.b);
+
+  if (!a || !b) return;
+
+  ctx.save();
+
+  ctx.strokeStyle = drawing.color || "#2962ff";
+  ctx.fillStyle = drawing.color || "#2962ff";
+
+  ctx.lineWidth = 2;
+
+  if (drawing.type === "horizontal") {
+    ctx.beginPath();
+
+    ctx.moveTo(0, a.y);
+    ctx.lineTo(canvas.clientWidth, a.y);
+
+    ctx.stroke();
+  }
+
+  if (drawing.type === "trend") {
+    drawLine(a, b);
+  }
+
+  if (drawing.type === "ray") {
+    drawRay(a, b);
+  }
+
+  if (drawing.type === "rectangle") {
+    drawRectangle(a, b);
+  }
+
+  ctx.restore();
+}
+
+
+function drawLine(a, b) {
+  ctx.beginPath();
+
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+
+  ctx.stroke();
+}
+
+
+function drawRay(a, b) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+
+  if (Math.abs(dx) < 0.001) {
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(a.x, dy >= 0 ? canvas.clientHeight : 0);
+    ctx.stroke();
     return;
   }
 
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+
+  const slope = dy / dx;
+
+  const candidates = [];
+
+  const addCandidate = (x, y) => {
+    if (
+      x >= 0 && x <= width &&
+      y >= 0 && y <= height
+    ) {
+      candidates.push({ x, y });
+    }
+  };
+
+  addCandidate(0, a.y - a.x * slope);
+  addCandidate(width, a.y + (width - a.x) * slope);
+
+  if (Math.abs(slope) > 0.000001) {
+    addCandidate(
+      a.x + (0 - a.y) / slope,
+      0
+    );
+
+    addCandidate(
+      a.x + (height - a.y) / slope,
+      height
+    );
+  }
+
+  const forward = candidates
+    .filter(point => {
+      const projection =
+        (point.x - a.x) * dx +
+        (point.y - a.y) * dy;
+
+      return projection >= 0;
+    })
+    .sort((p1, p2) => {
+      const d1 = Math.hypot(p1.x - a.x, p1.y - a.y);
+      const d2 = Math.hypot(p2.x - a.x, p2.y - a.y);
+
+      return d2 - d1;
+    });
+
+  const end = forward[0] || b;
+
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(end.x, end.y);
+  ctx.stroke();
+}
+
+
+function drawRectangle(a, b) {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+
+  const width = Math.abs(b.x - a.x);
+  const height = Math.abs(b.y - a.y);
+
+  ctx.globalAlpha = 0.15;
+  ctx.fillRect(x, y, width, height);
+
+  ctx.globalAlpha = 1;
+  ctx.strokeRect(x, y, width, height);
+}
+
+
+/* =========================
+   15. DRAWING LIST
+   ========================= */
+
+function updateDrawingList() {
+  if (drawingCountEl) {
+    drawingCountEl.textContent = drawings.length;
+  }
+
+  if (!drawingListEl) return;
+
+  drawingListEl.innerHTML = "";
+
   drawings.forEach((drawing, index) => {
-    const row = document.createElement("div");
+    const item = document.createElement("div");
 
-    row.className = "drawing-item";
-
-    const swatch = document.createElement("span");
-
-    swatch.className = "drawing-swatch";
-    swatch.style.background = drawing.color;
+    item.className = "drawing-item";
 
     const name = document.createElement("span");
 
-    name.className = "drawing-name";
-
-    const labels = {
-      horizontal: "Горизонтальная",
-      trend: "Трендовая",
+    const names = {
+      horizontal: "Горизонтальная линия",
+      trend: "Трендовая линия",
       ray: "Луч",
-      rectangle: "Зона"
+      rectangle: "Прямоугольник"
     };
 
-    name.textContent =
-      `${index + 1}. ${labels[drawing.type] || drawing.type}`;
+    name.textContent = names[drawing.type] || drawing.type;
 
-    const del = document.createElement("button");
+    const deleteButton = document.createElement("button");
 
-    del.className = "drawing-delete";
-    del.textContent = "×";
-    del.title = "Удалить";
+    deleteButton.textContent = "×";
+    deleteButton.type = "button";
 
-    del.onclick = () => {
-      drawings = drawings.filter(
-        (item) => item.id !== drawing.id
-      );
+    deleteButton.addEventListener("click", () => {
+      undoStack.push(clone(drawings));
 
-      renderDrawingList();
+      drawings.splice(index, 1);
 
       drawAll();
-
+      updateDrawingList();
       scheduleSave();
-    };
+    });
 
-    row.append(swatch, name, del);
+    item.appendChild(name);
+    item.appendChild(deleteButton);
 
-    list.append(row);
+    drawingListEl.appendChild(item);
   });
 }
 
-// =====================================================
-// AUTOSAVE
-// =====================================================
+
+/* =========================
+   16. UNDO / CLEAR
+   ========================= */
+
+function undoDrawing() {
+  if (!undoStack.length) return;
+
+  drawings = undoStack.pop();
+
+  drawAll();
+  updateDrawingList();
+
+  scheduleSave();
+}
+
+
+function clearDrawings() {
+  if (!drawings.length) return;
+
+  undoStack.push(clone(drawings));
+
+  drawings = [];
+
+  drawAll();
+  updateDrawingList();
+
+  scheduleSave();
+}
+
+
+if (undoButton) {
+  undoButton.addEventListener("click", undoDrawing);
+}
+
+if (clearButton) {
+  clearButton.addEventListener("click", clearDrawings);
+}
+
+if (fitButton) {
+  fitButton.addEventListener("click", () => {
+    chart?.timeScale().fitContent();
+    drawAll();
+  });
+}
+
+
+/* =========================
+   17. LOCAL STORAGE
+   ========================= */
+
+function saveLocalDrawings() {
+  try {
+    const all = JSON.parse(
+      localStorage.getItem(LOCAL_STORAGE_KEY) || "{}"
+    );
+
+    all[getStorageKey()] = drawings;
+
+    localStorage.setItem(
+      LOCAL_STORAGE_KEY,
+      JSON.stringify(all)
+    );
+
+  } catch (error) {
+    console.error("Local storage save error:", error);
+  }
+}
+
+
+function loadLocalDrawings() {
+  try {
+    const all = JSON.parse(
+      localStorage.getItem(LOCAL_STORAGE_KEY) || "{}"
+    );
+
+    drawings = all[getStorageKey()] || [];
+
+  } catch (error) {
+    console.error("Local storage load error:", error);
+    drawings = [];
+  }
+
+  drawAll();
+  updateDrawingList();
+}
+
+
+/* =========================
+   18. SUPABASE DRAWINGS
+   ========================= */
+
+async function loadDrawings() {
+  if (!currentUser || !supabase) {
+    loadLocalDrawings();
+    return;
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from(SUPABASE_TABLE)
+      .select("drawings")
+      .eq("user_id", currentUser.id)
+      .eq("symbol", currentSymbol)
+      .eq("interval", currentInterval)
+      .maybeSingle();
+
+    if (error) throw error;
+
+    drawings = data?.drawings || [];
+
+    undoStack = [];
+
+    drawAll();
+    updateDrawingList();
+
+  } catch (error) {
+    console.error("Supabase load drawings error:", error);
+
+    loadLocalDrawings();
+
+    showToast(
+      "Не удалось загрузить рисунки из облака."
+    );
+  }
+}
+
+
+async function saveDrawings(showMessage = true) {
+  saveLocalDrawings();
+
+  if (!currentUser || !supabase) {
+    if (showMessage) {
+      showToast("Рисунки сохранены на этом устройстве.");
+    }
+
+    return;
+  }
+
+  try {
+    const payload = {
+      user_id: currentUser.id,
+      symbol: currentSymbol,
+      interval: currentInterval,
+      drawings: drawings,
+      updated_at: new Date().toISOString()
+    };
+
+    const { error } = await supabase
+      .from(SUPABASE_TABLE)
+      .upsert(payload, {
+        onConflict: "user_id,symbol,interval"
+      });
+
+    if (error) throw error;
+
+    if (showMessage) {
+      showToast("Рисунки сохранены в облаке.");
+    }
+
+  } catch (error) {
+    console.error("Supabase save drawings error:", error);
+
+    if (showMessage) {
+      showToast("Ошибка сохранения рисунков.");
+    }
+  }
+}
+
 
 function scheduleSave() {
-  clearTimeout(saveTimer);
+  saveLocalDrawings();
+
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+  }
 
   saveTimer = setTimeout(() => {
     saveDrawings(false);
-  }, 900);
+  }, 800);
 }
 
-// =====================================================
-// LOCAL STORAGE KEY
-// =====================================================
 
-function localKey() {
-  return (
-    `cryptochart:${symbol}:${interval}:` +
-    `${user?.id || "guest"}`
-  );
-}
-
-// =====================================================
-// LOAD DRAWINGS
-// =====================================================
-
-async function loadDrawings() {
-  drawings = [];
-
-  if (supabase && user) {
-    const { data, error } = await supabase
-      .from("chart_drawings")
-      .select("drawings")
-      .eq("user_id", user.id)
-      .eq("symbol", symbol)
-      .eq("interval", interval)
-      .maybeSingle();
-
-    if (error) {
-      console.error(error);
-
-      toast(
-        "Не удалось загрузить рисунки из Supabase"
-      );
-
-    } else if (data?.drawings) {
-      drawings = data.drawings;
-    }
-
-  } else {
-    try {
-      drawings = JSON.parse(
-        localStorage.getItem(localKey()) || "[]"
-      );
-
-    } catch {
-      drawings = [];
-    }
-  }
-
-  renderDrawingList();
-
-  drawAll();
-}
-
-// =====================================================
-// SAVE DRAWINGS
-// =====================================================
-
-async function saveDrawings(showMessage = true) {
-  if (supabase && user) {
-    const { error } = await supabase
-      .from("chart_drawings")
-      .upsert(
-        {
-          user_id: user.id,
-          symbol,
-          interval,
-          drawings,
-          updated_at: new Date().toISOString()
-        },
-        {
-          onConflict: "user_id,symbol,interval"
-        }
-      );
-
-    if (error) {
-      console.error(error);
-
-      toast(
-        "Ошибка сохранения: " + error.message
-      );
-
-      return;
-    }
-
-    if (showMessage) {
-      toast("Рисунки сохранены в Supabase");
-    }
-
-  } else {
-    localStorage.setItem(
-      localKey(),
-      JSON.stringify(drawings)
-    );
-
-    if (showMessage) {
-      toast(
-        "Сохранено локально. Войдите в аккаунт для облачного хранения."
-      );
-    }
-  }
-}
-
-// =====================================================
-// AUTHENTICATION
-// =====================================================
-
-function openAuth() {
-  $("authModal").classList.remove("hidden");
-}
-
-function closeAuth() {
-  $("authModal").classList.add("hidden");
-}
-
-async function auth(action) {
-  if (!supabase) {
-    $("authMessage").textContent =
-      "Проверьте настройки Supabase в app.js.";
-
-    return;
-  }
-
-  const email = $("emailInput").value.trim();
-
-  const password = $("passwordInput").value;
-
-  if (!email || password.length < 6) {
-    $("authMessage").textContent =
-      "Введите email и пароль (не менее 6 символов).";
-
-    return;
-  }
-
-  const result =
-    action === "login"
-      ? await supabase.auth.signInWithPassword({
-          email,
-          password
-        })
-      : await supabase.auth.signUp({
-          email,
-          password
-        });
-
-  if (result.error) {
-    $("authMessage").textContent =
-      result.error.message;
-
-    return;
-  }
-
-  user = result.data.user;
-
-  $("authMessage").textContent =
-    action === "signup" && !result.data.session
-      ? "Проверьте почту для подтверждения регистрации."
-      : "Успешно!";
-
-  updateAuthUI();
-
-  await loadDrawings();
-
-  setTimeout(closeAuth, 700);
-}
-
-// =====================================================
-// UPDATE AUTH INTERFACE
-// =====================================================
-
-function updateAuthUI() {
-  $("authOpen").textContent =
-    user ? "Аккаунт" : "Войти";
-
-  setStatus(
-    user
-      ? `Вход: ${user.email}`
-      : "Гостевой режим",
-    !!user
-  );
-}
-
-// =====================================================
-// UI EVENT HANDLERS
-// =====================================================
-
-// SYMBOL CHANGE
-
-$("symbolSelect").addEventListener(
-  "change",
-  async (event) => {
-    symbol = event.target.value;
-
-    await loadMarket();
-
-    await loadDrawings();
-  }
-);
-
-// TIMEFRAME CHANGE
-
-$("timeframes").addEventListener(
-  "click",
-  async (event) => {
-    const button = event.target.closest(
-      "button[data-interval]"
-    );
-
-    if (!button) return;
-
-    interval = button.dataset.interval;
-
-    document
-      .querySelectorAll("#timeframes button")
-      .forEach((item) => {
-        item.classList.toggle(
-          "active",
-          item === button
-        );
-      });
-
-    await loadMarket();
-
-    await loadDrawings();
-  }
-);
-
-// DRAWING TOOLS
-
-document
-  .querySelectorAll(".draw-tool[data-tool]")
-  .forEach((button) => {
-    button.addEventListener("click", () => {
-      setTool(button.dataset.tool);
-    });
+if (saveButton) {
+  saveButton.addEventListener("click", () => {
+    saveDrawings(true);
   });
+}
 
-// COLOR PICKER
 
-$("drawColor").addEventListener(
-  "input",
-  (event) => {
-    currentColor = event.target.value;
+/* =========================
+   19. AUTHENTICATION
+   ========================= */
+
+function openAuthModal() {
+  if (authModal) {
+    authModal.style.display = "flex";
   }
-);
+}
 
-// SAVE
 
-$("saveButton").onclick = () => {
-  saveDrawings(true);
-};
+function closeAuthModal() {
+  if (authModal) {
+    authModal.style.display = "none";
+  }
+}
 
-// CLEAR DRAWINGS
 
-$("clearButton").onclick = () => {
-  if (
-    !confirm(
-      "Удалить все рисунки на этом графике?"
-    )
-  ) {
+if (authOpenButton) {
+  authOpenButton.addEventListener("click", openAuthModal);
+}
+
+if (authCloseButton) {
+  authCloseButton.addEventListener("click", closeAuthModal);
+}
+
+
+async function signIn() {
+  if (!supabase) {
+    showToast("Supabase не подключён.");
     return;
   }
 
-  drawings = [];
+  const email = emailInput?.value.trim();
+  const password = passwordInput?.value;
 
-  renderDrawingList();
-
-  drawAll();
-
-  scheduleSave();
-};
-
-// UNDO
-
-$("undoButton").onclick = () => {
-  drawings.pop();
-
-  renderDrawingList();
-
-  drawAll();
-
-  scheduleSave();
-};
-
-// FIT CHART
-
-$("fitButton").onclick = () => {
-  chart.timeScale().fitContent();
-};
-
-// OPEN AUTH
-
-$("authOpen").onclick = () => {
-  if (user) {
-    toast(`Вы вошли как ${user.email}`);
-  } else {
-    openAuth();
-  }
-};
-
-// CLOSE AUTH
-
-$("authClose").onclick = closeAuth;
-
-$("authModal").addEventListener(
-  "click",
-  (event) => {
-    if (event.target === $("authModal")) {
-      closeAuth();
+  if (!email || !password) {
+    if (authMessage) {
+      authMessage.textContent = "Введите email и пароль.";
     }
+    return;
   }
-);
 
-// LOGIN AND REGISTRATION
-
-$("loginButton").onclick = () => {
-  auth("login");
-};
-
-$("signupButton").onclick = () => {
-  auth("signup");
-};
-
-// =====================================================
-// BINANCE LIVE UPDATE
-// =====================================================
-
-async function refreshCurrentCandle() {
   try {
-    const response = await fetch(
-      `https://api.binance.com/api/v3/klines` +
-      `?symbol=${symbol}` +
-      `&interval=${interval}` +
-      `&limit=2`
-    );
-
-    if (!response.ok) {
-      throw new Error("Binance API error");
-    }
-
-    const data = await response.json();
-
-    const k = data[data.length - 1];
-
-    const candle = {
-      time: Math.floor(k[0] / 1000),
-      open: +k[1],
-      high: +k[2],
-      low: +k[3],
-      close: +k[4],
-      volume: +k[5]
-    };
-
-    series.update(candle);
-
-    volumeSeries.update({
-      time: candle.time,
-      value: candle.volume,
-
-      color:
-        candle.close >= candle.open
-          ? "#0ecb8155"
-          : "#f6465d55"
+    const { error } = await supabase.auth.signInWithPassword({
+      email,
+      password
     });
 
-    $("lastPrice").textContent =
-      fmt(candle.close);
+    if (error) throw error;
+
+    if (authMessage) {
+      authMessage.textContent = "Вход выполнен.";
+    }
+
+    closeAuthModal();
+
+    showToast("Вы вошли в аккаунт.");
 
   } catch (error) {
-    console.debug(
-      "Ticker refresh failed:",
-      error
-    );
+    console.error("Sign in error:", error);
+
+    if (authMessage) {
+      authMessage.textContent = error.message;
+    }
   }
 }
 
-// =====================================================
-// APPLICATION START
-// =====================================================
 
-async function start() {
+async function signUp() {
+  if (!supabase) {
+    showToast("Supabase не подключён.");
+    return;
+  }
+
+  const email = emailInput?.value.trim();
+  const password = passwordInput?.value;
+
+  if (!email || !password) {
+    if (authMessage) {
+      authMessage.textContent = "Введите email и пароль.";
+    }
+    return;
+  }
+
+  if (password.length < 6) {
+    if (authMessage) {
+      authMessage.textContent =
+        "Пароль должен содержать минимум 6 символов.";
+    }
+    return;
+  }
+
+  try {
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password
+    });
+
+    if (error) throw error;
+
+    if (authMessage) {
+      authMessage.textContent = data.session
+        ? "Регистрация выполнена."
+        : "Проверьте почту для подтверждения регистрации.";
+    }
+
+  } catch (error) {
+    console.error("Sign up error:", error);
+
+    if (authMessage) {
+      authMessage.textContent = error.message;
+    }
+  }
+}
+
+
+async function signOut() {
+  if (!supabase) return;
+
+  const { error } = await supabase.auth.signOut();
+
+  if (error) {
+    console.error("Sign out error:", error);
+    showToast("Ошибка выхода из аккаунта.");
+    return;
+  }
+
+  currentUser = null;
+
+  updateAuthInterface();
+  loadLocalDrawings();
+
+  showToast("Вы вышли из аккаунта.");
+}
+
+
+if (loginButton) {
+  loginButton.addEventListener("click", signIn);
+}
+
+if (signupButton) {
+  signupButton.addEventListener("click", signUp);
+}
+
+
+/* =========================
+   20. SYMBOL AND TIMEFRAME CONTROLS
+   ========================= */
+
+if (symbolSelect) {
+  symbolSelect.addEventListener("change", () => {
+    changeMarket(
+      symbolSelect.value,
+      currentInterval
+    );
+  });
+}
+
+if (chartSymbolSelect) {
+  chartSymbolSelect.addEventListener("change", () => {
+    changeMarket(
+      chartSymbolSelect.value,
+      currentInterval
+    );
+  });
+}
+
+if (chartIntervalSelect) {
+  chartIntervalSelect.addEventListener("change", () => {
+    changeMarket(
+      currentSymbol,
+      chartIntervalSelect.value
+    );
+  });
+}
+
+document.querySelectorAll("[data-interval]").forEach(button => {
+  button.addEventListener("click", () => {
+    changeMarket(
+      currentSymbol,
+      button.dataset.interval
+    );
+  });
+});
+
+
+/* =========================
+   21. INITIALIZATION
+   ========================= */
+
+async function initApp() {
+  console.log("Crypto Chart initializing...");
+
+  if (!chartEl) {
+    console.error("Missing #chart element.");
+    return;
+  }
+
+  if (!window.LightweightCharts) {
+    showToast("Не найдена библиотека Lightweight Charts.");
+    return;
+  }
+
   initChart();
+
+  initSupabase();
+
+  if (symbolSelect) {
+    symbolSelect.value = currentSymbol;
+  }
+
+  if (chartSymbolSelect) {
+    chartSymbolSelect.value = currentSymbol;
+  }
+
+  if (chartIntervalSelect) {
+    chartIntervalSelect.value = currentInterval;
+  }
 
   await loadMarket();
 
-  if (supabase) {
-    const { data } =
-      await supabase.auth.getSession();
-
-    user = data.session?.user || null;
-
-    supabase.auth.onAuthStateChange(
-      async (_event, session) => {
-        user = session?.user || null;
-
-        updateAuthUI();
-
-        await loadDrawings();
-      }
-    );
-  }
-
-  updateAuthUI();
-
   await loadDrawings();
 
-  // Refresh candle every 15 seconds
+  startLiveUpdates();
 
-  setInterval(
-    refreshCurrentCandle,
-    15000
-  );
+  console.log("Crypto Chart initialized.");
 }
 
-// =====================================================
-// RUN
-// =====================================================
 
-start();
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initApp);
+} else {
+  initApp();
+}
+
+
+/* =========================
+   END OF APP.JS
+   ========================= */
