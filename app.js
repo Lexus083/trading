@@ -3,8 +3,8 @@
   "use strict";
 
   // ============================================================
-  // CryptoChart
-  // Binance USDⓈ-M Futures + Supabase + Lightweight Charts v5
+  // CryptoChart — Binance Futures + Supabase
+  // Lightweight Charts v5
   // ============================================================
 
   const SUPABASE_URL =
@@ -53,8 +53,12 @@
   let drawings = [];
 
   let renderedDrawingSeries = [];
-  let activeTool = null;
+
+  let activeTool = "cursor";
   let drawingStart = null;
+
+  let selectedDrawingId = null;
+  let drawingDragState = null;
 
   let isLoadingMarket = false;
   let isLoadingDrawings = false;
@@ -165,9 +169,7 @@
     const element = $("chartLoading");
     if (!element) return;
 
-    if (message) {
-      element.textContent = message;
-    }
+    if (message) element.textContent = message;
 
     element.classList.toggle("hidden", !visible);
   }
@@ -293,22 +295,16 @@
       });
     }
 
-    if (volumeSeries) {
-      volumeSeries.applyOptions({
-        priceFormat: { type: "volume" }
-      });
-
-      if (candles.length) {
-        volumeSeries.setData(
-          candles.map((item) => ({
-            time: item.time,
-            value: item.volume,
-            color: item.close >= item.open
-              ? theme.volumeUp
-              : theme.volumeDown
-          }))
-        );
-      }
+    if (volumeSeries && candles.length) {
+      volumeSeries.setData(
+        candles.map((item) => ({
+          time: item.time,
+          value: item.volume,
+          color: item.close >= item.open
+            ? theme.volumeUp
+            : theme.volumeDown
+        }))
+      );
     }
 
     const button = $("themeToggle");
@@ -376,9 +372,7 @@
         });
 
         if (!response.ok) {
-          throw new Error(
-            `Binance API HTTP ${response.status}`
-          );
+          throw new Error(`Binance API HTTP ${response.status}`);
         }
 
         return await response.json();
@@ -393,7 +387,7 @@
   }
 
   // ============================================================
-  // Load trading pairs
+  // Trading pairs
   // ============================================================
 
   async function loadSymbols() {
@@ -471,7 +465,7 @@
   }
 
   // ============================================================
-  // Timeframe interface
+  // Timeframes
   // ============================================================
 
   function updateIntervalInterface() {
@@ -568,9 +562,7 @@
     volumeSeries = chart.addSeries(
       LightweightCharts.HistogramSeries,
       {
-        priceFormat: {
-          type: "volume"
-        },
+        priceFormat: { type: "volume" },
         priceScaleId: ""
       }
     );
@@ -614,7 +606,7 @@
     const requestId = ++marketRequestId;
 
     setChartLoading(true, "Загрузка рыночных данных...");
-    setConnectionStatus("Загрузка...", "loading");
+    setConnectionStatus("Загрузка...", "error");
 
     try {
       const query =
@@ -639,7 +631,7 @@
         volume: Number(item[5])
       }));
 
-      const validCandles = loadedCandles
+      candles = loadedCandles
         .filter((item) => (
           Number.isFinite(item.time) &&
           Number.isFinite(item.open) &&
@@ -648,12 +640,11 @@
           Number.isFinite(item.close) &&
           Number.isFinite(item.volume)
         ))
-        .sort((a, b) => a.time - b.time);
-
-      candles = validCandles.filter((item, index, array) => (
-        index === 0 ||
-        item.time > array[index - 1].time
-      ));
+        .sort((a, b) => a.time - b.time)
+        .filter((item, index, array) => (
+          index === 0 ||
+          item.time > array[index - 1].time
+        ));
 
       if (!candles.length) {
         throw new Error("No valid candles.");
@@ -684,7 +675,6 @@
       lastCandleTime = candles[candles.length - 1].time;
 
       updateMarketInfo();
-
       chart.timeScale().fitContent();
 
       renderDrawings();
@@ -692,10 +682,7 @@
       setChartLoading(false);
       setConnectionStatus("Binance Futures", "connected");
 
-      setText(
-        "lastUpdate",
-        new Date().toLocaleTimeString()
-      );
+      setText("lastUpdate", new Date().toLocaleTimeString());
 
     } catch (error) {
       if (requestId !== marketRequestId) return;
@@ -708,7 +695,6 @@
       );
 
       setConnectionStatus("Ошибка подключения", "error");
-
       showToast("Не удалось загрузить рыночные данные.");
 
     } finally {
@@ -769,10 +755,7 @@
         return;
       }
 
-      // Do not update an older candle.
-      if (candle.time < lastCandleTime) {
-        return;
-      }
+      if (candle.time < lastCandleTime) return;
 
       candleSeries.update({
         time: candle.time,
@@ -811,11 +794,7 @@
 
       updateMarketInfo();
 
-      setText(
-        "lastUpdate",
-        new Date().toLocaleTimeString()
-      );
-
+      setText("lastUpdate", new Date().toLocaleTimeString());
       setConnectionStatus("Binance Futures", "connected");
 
     } catch (error) {
@@ -825,9 +804,7 @@
   }
 
   function startMarketUpdates() {
-    if (marketTimer) {
-      clearInterval(marketTimer);
-    }
+    if (marketTimer) clearInterval(marketTimer);
 
     marketTimer = setInterval(
       refreshMarket,
@@ -856,7 +833,7 @@
   }
 
   // ============================================================
-  // Drawings normalization
+  // Drawing normalization
   // ============================================================
 
   function normalizeDrawing(drawing) {
@@ -868,18 +845,14 @@
       return null;
     }
 
-    if (!Array.isArray(drawing.points)) {
-      return null;
-    }
+    if (!Array.isArray(drawing.points)) return null;
 
     const points = drawing.points.map((point) => ({
       time: Number(point.time),
       price: Number(point.price)
     }));
 
-    if (!points.length || points.length > 2) {
-      return null;
-    }
+    if (!points.length || points.length > 2) return null;
 
     if (points.some((point) => (
       !Number.isFinite(point.time) ||
@@ -909,9 +882,7 @@
   function normalizeDrawings(list) {
     if (!Array.isArray(list)) return [];
 
-    return list
-      .map(normalizeDrawing)
-      .filter(Boolean);
+    return list.map(normalizeDrawing).filter(Boolean);
   }
 
   function mergeDrawings(local, remote) {
@@ -936,7 +907,7 @@
   }
 
   // ============================================================
-  // Migrate drawings from previous timeframes
+  // Migrate old drawings
   // ============================================================
 
   function migrateOldLocalDrawings() {
@@ -1010,8 +981,8 @@
 
       if (symbolAtStart !== currentSymbol) return;
 
+      selectedDrawingId = null;
       saveLocalDrawings();
-
       renderDrawings();
 
     } catch (error) {
@@ -1068,7 +1039,7 @@
   }
 
   // ============================================================
-  // Rendered drawings
+  // Render drawings
   // ============================================================
 
   function clearRenderedDrawings() {
@@ -1097,15 +1068,18 @@
     drawings.forEach((drawing) => {
       if (!drawing.points.length) return;
 
+      const isSelected = drawing.id === selectedDrawingId;
+      const displayColor = isSelected ? "#00bfff" : drawing.color;
+
       try {
         if (drawing.type === "horizontal") {
           const line = candleSeries.createPriceLine({
             price: drawing.points[0].price,
-            color: drawing.color,
-            lineWidth: 2,
+            color: displayColor,
+            lineWidth: isSelected ? 3 : 2,
             lineStyle: LightweightCharts.LineStyle.Solid,
             axisLabelVisible: true,
-            title: " "
+            title: isSelected ? "Выбрана" : " "
           });
 
           renderedDrawingSeries.push({
@@ -1128,8 +1102,8 @@
           const lineSeries = chart.addSeries(
             LightweightCharts.LineSeries,
             {
-              color: drawing.color,
-              lineWidth: 2,
+              color: displayColor,
+              lineWidth: isSelected ? 3 : 2,
               lineStyle: LightweightCharts.LineStyle.Solid,
               crosshairMarkerVisible: true,
               lastValueVisible: false,
@@ -1183,6 +1157,11 @@
 
       item.className = "drawing-item";
 
+      if (drawing.id === selectedDrawingId) {
+        item.style.border = "1px solid #f0b90b";
+        item.style.background = "rgba(240,185,11,0.08)";
+      }
+
       const names = {
         horizontal: "Горизонтальная линия",
         trend: "Линия тренда",
@@ -1211,22 +1190,336 @@
         >×</button>
       `;
 
+      // Clicking the item selects the drawing.
+      item.addEventListener("click", (event) => {
+        if (event.target.closest("[data-delete-drawing]")) return;
+
+        selectedDrawingId = drawing.id;
+        setActiveTool("cursor");
+        renderDrawings();
+      });
+
       container.appendChild(item);
     });
 
     container.querySelectorAll("[data-delete-drawing]")
       .forEach((button) => {
-        button.addEventListener("click", async () => {
+        button.addEventListener("click", async (event) => {
+          event.stopPropagation();
+
           const id = button.dataset.deleteDrawing;
 
           drawings = drawings.filter(
             (drawing) => drawing.id !== id
           );
 
+          if (selectedDrawingId === id) {
+            selectedDrawingId = null;
+          }
+
           renderDrawings();
           await saveDrawings();
         });
       });
+  }
+
+  // ============================================================
+  // Drawing selection and dragging
+  // ============================================================
+
+  function distanceToSegment(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+
+    if (dx === 0 && dy === 0) {
+      return Math.hypot(px - x1, py - y1);
+    }
+
+    const t = Math.max(
+      0,
+      Math.min(
+        1,
+        ((px - x1) * dx + (py - y1) * dy) /
+        (dx * dx + dy * dy)
+      )
+    );
+
+    const x = x1 + t * dx;
+    const y = y1 + t * dy;
+
+    return Math.hypot(px - x, py - y);
+  }
+
+  function getDrawingCoordinates(drawing) {
+    return drawing.points.map((point) => ({
+      x: chart.timeScale().timeToCoordinate(point.time),
+      y: candleSeries.priceToCoordinate(point.price)
+    }));
+  }
+
+  function findNearestDrawing(x, y) {
+    let nearest = null;
+    let minDistance = Infinity;
+
+    drawings.forEach((drawing) => {
+      const coordinates = getDrawingCoordinates(drawing);
+
+      if (coordinates.some((point) => (
+        point.x === null ||
+        point.y === null ||
+        !Number.isFinite(point.x) ||
+        !Number.isFinite(point.y)
+      ))) {
+        return;
+      }
+
+      if (drawing.type === "horizontal") {
+        const distance = Math.abs(y - coordinates[0].y);
+
+        if (distance < minDistance && distance <= 12) {
+          minDistance = distance;
+          nearest = {
+            id: drawing.id,
+            handle: "whole"
+          };
+        }
+
+        return;
+      }
+
+      // Check endpoints first.
+      coordinates.forEach((point, index) => {
+        const distance = Math.hypot(
+          x - point.x,
+          y - point.y
+        );
+
+        if (distance < minDistance && distance <= 13) {
+          minDistance = distance;
+
+          nearest = {
+            id: drawing.id,
+            handle: index === 0 ? "p0" : "p1"
+          };
+        }
+      });
+
+      // Check the line body.
+      if (coordinates.length === 2) {
+        const distance = distanceToSegment(
+          x,
+          y,
+          coordinates[0].x,
+          coordinates[0].y,
+          coordinates[1].x,
+          coordinates[1].y
+        );
+
+        if (distance < minDistance && distance <= 10) {
+          minDistance = distance;
+
+          nearest = {
+            id: drawing.id,
+            handle: "whole"
+          };
+        }
+      }
+    });
+
+    return nearest;
+  }
+
+  function getChartCoordinates(event) {
+    const container = $("chart");
+
+    if (!container || !chart || !candleSeries) {
+      return null;
+    }
+
+    const rect = container.getBoundingClientRect();
+
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+
+    const time = chart.timeScale().coordinateToTime(x);
+    const price = candleSeries.coordinateToPrice(y);
+
+    if (
+      typeof time !== "number" ||
+      !Number.isFinite(time) ||
+      !Number.isFinite(price)
+    ) {
+      return null;
+    }
+
+    return { x, y, time, price };
+  }
+
+  function startDrawingDrag(event) {
+    if (
+      activeTool !== "cursor" ||
+      event.button !== 0 ||
+      drawingDragState
+    ) {
+      return;
+    }
+
+    const point = getChartCoordinates(event);
+    if (!point) return;
+
+    const nearest = findNearestDrawing(point.x, point.y);
+
+    if (!nearest) {
+      selectedDrawingId = null;
+      renderDrawingList();
+      return;
+    }
+
+    const drawing = drawings.find(
+      (item) => item.id === nearest.id
+    );
+
+    if (!drawing) return;
+
+    selectedDrawingId = drawing.id;
+
+    drawingDragState = {
+      id: drawing.id,
+      handle: nearest.handle,
+      startTime: point.time,
+      startPrice: point.price,
+      originalPoints: drawing.points.map((item) => ({
+        time: item.time,
+        price: item.price
+      }))
+    };
+
+    const container = $("chart");
+
+    if (container) {
+      container.style.cursor = "grabbing";
+
+      try {
+        container.setPointerCapture(event.pointerId);
+      } catch (_) {}
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    renderDrawingList();
+  }
+
+  function moveDrawing(event) {
+    if (!drawingDragState) return;
+
+    const point = getChartCoordinates(event);
+    if (!point) return;
+
+    const state = drawingDragState;
+
+    const drawing = drawings.find(
+      (item) => item.id === state.id
+    );
+
+    if (!drawing) return;
+
+    const deltaTime = point.time - state.startTime;
+    const deltaPrice = point.price - state.startPrice;
+
+    if (state.handle === "whole") {
+      drawing.points = state.originalPoints.map((original) => ({
+        time: original.time + deltaTime,
+        price: original.price + deltaPrice
+      }));
+    } else {
+      const index = state.handle === "p0" ? 0 : 1;
+
+      drawing.points = state.originalPoints.map(
+        (original, i) => {
+          if (i !== index) return { ...original };
+
+          return {
+            time: point.time,
+            price: point.price
+          };
+        }
+      );
+    }
+
+    renderDrawings();
+
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  async function finishDrawingDrag(event) {
+    if (!drawingDragState) return;
+
+    drawingDragState = null;
+
+    const container = $("chart");
+
+    if (container) {
+      container.style.cursor = "default";
+
+      try {
+        if (container.hasPointerCapture(event.pointerId)) {
+          container.releasePointerCapture(event.pointerId);
+        }
+      } catch (_) {}
+    }
+
+    await saveDrawings(false);
+
+    showToast("Положение рисунка сохранено.");
+  }
+
+  function initDrawingDrag() {
+    const container = $("chart");
+    if (!container) return;
+
+    container.addEventListener(
+      "pointerdown",
+      startDrawingDrag,
+      true
+    );
+
+    container.addEventListener(
+      "pointermove",
+      moveDrawing,
+      true
+    );
+
+    container.addEventListener(
+      "pointerup",
+      finishDrawingDrag,
+      true
+    );
+
+    container.addEventListener(
+      "pointercancel",
+      finishDrawingDrag,
+      true
+    );
+  }
+
+  async function deleteSelectedDrawing() {
+    if (!selectedDrawingId) {
+      showToast("Сначала выберите рисунок.");
+      return;
+    }
+
+    drawings = drawings.filter(
+      (drawing) => drawing.id !== selectedDrawingId
+    );
+
+    selectedDrawingId = null;
+
+    renderDrawings();
+    await saveDrawings(false);
+
+    showToast("Выбранный рисунок удалён.");
   }
 
   // ============================================================
@@ -1240,6 +1533,7 @@
   function setActiveTool(tool) {
     activeTool = tool;
     drawingStart = null;
+    drawingDragState = null;
 
     document.querySelectorAll("[data-tool]")
       .forEach((button) => {
@@ -1249,7 +1543,19 @@
         );
       });
 
+    const container = $("chart");
+
+    if (container) {
+      container.style.cursor =
+        tool === "cursor" ? "default" : "crosshair";
+    }
+
+    if (tool === "cursor") {
+      showToast("Выбор и перемещение рисунков.");
+    }
+
     if (tool && tool !== "cursor" && tool !== "delete") {
+      selectedDrawingId = null;
       showToast("Выберите точку на графике.");
     }
   }
@@ -1264,7 +1570,6 @@
     );
 
     if (!Number.isFinite(price)) return null;
-
     if (typeof param.time !== "number") return null;
 
     return {
@@ -1277,7 +1582,6 @@
     if (!activeTool || !chart || !candleSeries) return;
 
     const point = getChartPoint(param);
-
     if (!point) return;
 
     if (activeTool === "cursor") return;
@@ -1296,7 +1600,7 @@
         createdAt: Date.now()
       });
 
-      setActiveTool(null);
+      setActiveTool("cursor");
 
       renderDrawings();
       await saveDrawings();
@@ -1321,7 +1625,7 @@
 
       drawingStart = null;
 
-      setActiveTool(null);
+      setActiveTool("cursor");
 
       renderDrawings();
       await saveDrawings();
@@ -1343,13 +1647,11 @@
       ? Math.abs(visibleRange.to - visibleRange.from)
       : 3600;
 
-    const priceRange = candles.length
-      ? Math.max(
-          ...candles.slice(-100).map((c) => c.high)
-        ) -
-        Math.min(
-          ...candles.slice(-100).map((c) => c.low)
-        )
+    const recentCandles = candles.slice(-100);
+
+    const priceRange = recentCandles.length
+      ? Math.max(...recentCandles.map((c) => c.high)) -
+        Math.min(...recentCandles.map((c) => c.low))
       : point.price * 0.01;
 
     const maxTimeDistance = timeRange * 0.04;
@@ -1391,7 +1693,11 @@
     });
 
     if (nearestIndex !== -1 && nearestDistance <= 2) {
-      drawings.splice(nearestIndex, 1);
+      const removed = drawings.splice(nearestIndex, 1)[0];
+
+      if (removed?.id === selectedDrawingId) {
+        selectedDrawingId = null;
+      }
 
       renderDrawings();
       saveDrawings();
@@ -1413,6 +1719,7 @@
     }
 
     drawings.pop();
+    selectedDrawingId = null;
 
     renderDrawings();
     await saveDrawings();
@@ -1429,17 +1736,14 @@
     }
 
     drawings = [];
+    selectedDrawingId = null;
 
     renderDrawings();
     await saveDrawings();
-
-    showToast("Все рисунки удалены.");
   }
 
   function fitChart() {
-    if (chart) {
-      chart.timeScale().fitContent();
-    }
+    if (chart) chart.timeScale().fitContent();
   }
 
   // ============================================================
@@ -1460,6 +1764,7 @@
     updateSymbolInterface();
 
     drawings = [];
+    selectedDrawingId = null;
     clearRenderedDrawings();
 
     await loadMarketData();
@@ -1483,8 +1788,7 @@
     savePreferences();
     updateIntervalInterface();
 
-    // Drawings are stored with interval ALL.
-    // They remain visible on every timeframe.
+    // Drawings are shared between timeframes.
     await loadMarketData();
     renderDrawings();
   }
@@ -1497,9 +1801,7 @@
     const button = $("authOpen");
     if (!button) return;
 
-    button.textContent = currentUser
-      ? "Выйти"
-      : "Войти";
+    button.textContent = currentUser ? "Выйти" : "Войти";
   }
 
   function openAuthModal() {
@@ -1555,7 +1857,6 @@
     setAuthMessage("Отправка письма...");
 
     try {
-      // GitHub Pages project URL, e.g. /trading/
       const redirectUrl =
         window.location.origin + window.location.pathname;
 
@@ -1658,10 +1959,10 @@
       if (error) throw error;
 
       currentUser = null;
-
       updateAuthButton();
 
       drawings = getLocalDrawings();
+      selectedDrawingId = null;
 
       renderDrawings();
 
@@ -1708,6 +2009,7 @@
 
           if (event === "SIGNED_OUT") {
             drawings = getLocalDrawings();
+            selectedDrawingId = null;
             renderDrawings();
           }
         }
@@ -1756,7 +2058,7 @@
           const tool = button.dataset.tool;
 
           setActiveTool(
-            activeTool === tool ? null : tool
+            activeTool === tool ? "cursor" : tool
           );
         });
       });
@@ -1815,13 +2117,34 @@
       }
     });
 
-    // Escape closes the authorization window.
     document.addEventListener("keydown", (event) => {
+      const tag = event.target?.tagName;
+
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT"
+      ) {
+        return;
+      }
+
       if (event.key === "Escape") {
         closeAuthModal();
-        setActiveTool(null);
+        setActiveTool("cursor");
+      }
+
+      if (
+        event.key === "Delete" ||
+        event.key === "Backspace"
+      ) {
+        if (!drawingDragState) {
+          deleteSelectedDrawing();
+        }
       }
     });
+
+    // Enable mouse and pointer dragging of drawings.
+    initDrawingDrag();
   }
 
   // ============================================================
@@ -1873,7 +2196,7 @@
   }
 
   // ============================================================
-  // Start application
+  // Start
   // ============================================================
 
   if (document.readyState === "loading") {
