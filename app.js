@@ -1186,59 +1186,63 @@
     await loadDrawings();
   }
 
-  async function signUp() {
-    if (!supabaseClient) {
-      showToast("Supabase не подключен.");
-      return;
-    }
 
-    const email = $("emailInput").value.trim();
-    const password = $("passwordInput").value;
+async function signUp() {
+  if (!supabaseClient) {
+    showToast("Supabase не подключен.");
+    return;
+  }
 
-    if (!email || !password) {
-      $("authMessage").textContent =
-        "Введите почту и пароль.";
-      return;
-    }
+  const email = $("emailInput").value.trim();
+  const password = $("passwordInput").value;
 
-    if (password.length < 6) {
-      $("authMessage").textContent =
-        "Пароль должен содержать минимум 6 символов.";
-      return;
-    }
+  if (!email || !password) {
+    $("authMessage").textContent =
+      "Введите почту и пароль.";
+    return;
+  }
 
-    const { error } = await supabaseClient.auth.signUp({
+  if (password.length < 6) {
+    $("authMessage").textContent =
+      "Пароль должен содержать минимум 6 символов.";
+    return;
+  }
+
+  $("authMessage").textContent = "Отправка письма...";
+
+  try {
+    const redirectUrl = window.location.origin + "/";
+
+    const { data, error } = await supabaseClient.auth.signUp({
       email,
-      password
+      password,
+      options: {
+        emailRedirectTo: redirectUrl
+      }
     });
 
     if (error) {
-      $("authMessage").textContent = error.message;
-      return;
+      throw error;
     }
+
+    if (data.session) {
+      currentUser = data.user;
+      updateAuthButton();
+      closeAuthModal();
+      await loadDrawings();
+      showToast("Регистрация выполнена успешно.");
+    } else {
+      $("authMessage").textContent =
+        "Письмо отправлено. Откройте его и подтвердите регистрацию.";
+    }
+
+  } catch (error) {
+    console.error("Ошибка регистрации:", error);
 
     $("authMessage").textContent =
-      "Регистрация выполнена. Если включено подтверждение почты, проверьте email.";
-
-    showToast("Запрос регистрации отправлен.");
+      error.message || "Не удалось зарегистрировать пользователя.";
   }
-
-  async function signOut() {
-    if (!supabaseClient || !currentUser) return;
-
-    await saveDrawings(false);
-
-    const { error } = await supabaseClient.auth.signOut();
-
-    if (error) {
-      showToast("Не удалось выйти из аккаунта.");
-      return;
-    }
-
-    currentUser = null;
-    updateAuthButton();
-    showToast("Вы вышли из аккаунта.");
-  }
+}
 
   // =========================================================
   // ОБНОВЛЕНИЕ ПОСЛЕДНЕЙ СВЕЧИ
