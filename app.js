@@ -1308,60 +1308,78 @@
   // 19. СОХРАНЕНИЕ В SUPABASE
   // =========================================================
 
-  async function saveDrawings(showMessage = true) {
-    // Сначала сохраняем локально.
+
+async function saveDrawings(showMessage = true) {
+  // Локальное сохранение
+  try {
     saveLocalDrawings();
+  } catch (error) {
+    console.error("Ошибка localStorage:", error);
+    showToast("Ошибка локального сохранения.");
+    return false;
+  }
 
-    if (supabaseClient && currentUser) {
-      try {
-        const payload = {
-          user_id: currentUser.id,
-          symbol: currentSymbol,
-          interval: SHARED_INTERVAL,
-          drawings: drawings,
-          updated_at: new Date().toISOString()
-        };
+  if (!supabaseClient || !currentUser) {
+    if (showMessage) {
+      showToast("Сохранено в браузере. Войдите в аккаунт для синхронизации.");
+    }
+    return true;
+  }
 
-        const { error } = await supabaseClient
-          .from("chart_drawings")
-          .upsert(payload, {
-            onConflict: "user_id,symbol,interval"
-          });
+  try {
+    const payload = {
+      user_id: currentUser.id,
+      symbol: currentSymbol,
+      interval: "ALL",
+      drawings: drawings,
+      updated_at: new Date().toISOString()
+    };
 
-        if (error) throw error;
+    const { data, error } = await supabaseClient
+      .from("chart_drawings")
+      .upsert(payload, {
+        onConflict: "user_id,symbol,interval"
+      })
+      .select();
 
-        if (showMessage) {
-          showToast(
-            "Рисунки сохранены для всех таймфреймов."
-          );
-        }
+    if (error) {
+      console.error("SUPABASE SAVE ERROR:", {
+        message: error.message,
+        details: error.details,
+        hint: error.hint,
+        code: error.code
+      });
 
-        return true;
-
-      } catch (error) {
-        console.error(
-          "Ошибка сохранения в Supabase:",
-          error
+      if (showMessage) {
+        showToast(
+          "Ошибка Supabase: " +
+          error.message +
+          " (код: " + error.code + ")"
         );
-
-        if (showMessage) {
-          showToast(
-            "Сохранено в браузере, ошибка синхронизации Supabase."
-          );
-        }
-
-        return false;
       }
+
+      return false;
     }
 
+    console.log("Рисунки успешно сохранены в Supabase:", data);
+
     if (showMessage) {
-      showToast(
-        "Рисунки сохранены в браузере."
-      );
+      showToast("Рисунки синхронизированы с Supabase.");
     }
 
     return true;
+
+  } catch (error) {
+    console.error("SUPABASE SAVE EXCEPTION:", error);
+
+    if (showMessage) {
+      showToast("Ошибка Supabase: " + error.message);
+    }
+
+    return false;
   }
+}
+
 
   // =========================================================
   // 20. ЗАГРУЗКА И МИГРАЦИЯ РИСУНКОВ
