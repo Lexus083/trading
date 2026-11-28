@@ -981,44 +981,46 @@ function saveLocalDrawings() {
 }
 
 
-  async function saveDrawings(showMessage = true) {
-    saveLocalDrawings();
 
-    if (supabaseClient && currentUser) {
-      try {
-        const payload = {
-          user_id: currentUser.id,
-          symbol: currentSymbol,
-          interval: currentInterval,
-          drawings: drawings,
-          updated_at: new Date().toISOString()
-        };
+async function saveDrawings(showMessage = true) {
+  saveLocalDrawings();
 
-        const { error } = await supabaseClient
-          .from("chart_drawings")
-          .upsert(payload, {
-            onConflict: "user_id,symbol,interval"
-          });
+  if (supabaseClient && currentUser) {
+    try {
+      const payload = {
+        user_id: currentUser.id,
+        symbol: currentSymbol,
+        interval: "ALL",
+        drawings: drawings,
+        updated_at: new Date().toISOString()
+      };
 
-        if (error) throw error;
+      const { error } = await supabaseClient
+        .from("chart_drawings")
+        .upsert(payload, {
+          onConflict: "user_id,symbol,interval"
+        });
 
-      } catch (error) {
-        console.error("Ошибка сохранения в Supabase:", error);
+      if (error) throw error;
 
-        if (showMessage) {
-          showToast("Сохранено в браузере. Ошибка синхронизации Supabase.");
-        }
+    } catch (error) {
+      console.error("Ошибка сохранения рисунков:", error);
 
-        return false;
+      if (showMessage) {
+        showToast("Локально сохранено, ошибка синхронизации Supabase.");
       }
-    }
 
-    if (showMessage) {
-      showToast("Рисунки сохранены.");
+      return false;
     }
-
-    return true;
   }
+
+  if (showMessage) {
+    showToast("Рисунки сохранены для всех таймфреймов.");
+  }
+
+  return true;
+}
+
 
   async function loadDrawings() {
     const all = readLocalDrawings();
