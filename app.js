@@ -537,7 +537,13 @@
     if (!chartReady || isLoadingMarket) return;
 
     isLoadingMarket = true;
+    
+const loadingElement = $("chartLoading");
 
+if (loadingElement) {
+  loadingElement.style.display = "none";
+}
+    
     showConnectionStatus("Загрузка...", false);
 
     try {
@@ -595,6 +601,13 @@
 
       lastCandleTime = candles[candles.length - 1].time;
 
+      const loadingElement = $("chartLoading");
+
+if (loadingElement) {
+  loadingElement.style.display = "none";
+  loadingElement.classList.remove("active");
+}
+      
       chart.timeScale().fitContent();
 
       updateMarketInfo();
