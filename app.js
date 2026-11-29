@@ -1919,7 +1919,7 @@
       const code = generateTelegramCode();
 
       const expiresAt = new Date(
-        Date.now() + 10 * 60 * 1000
+        Date.now() + 30 * 60 * 1000
       ).toISOString();
 
       const { error: insertError } = await supabaseClient
