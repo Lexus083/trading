@@ -1,4 +1,3 @@
-
 (() => {
   "use strict";
 
@@ -704,8 +703,7 @@
       }
     }
   }
-
-  // ============================================================
+    // ============================================================
   // Live updates
   // ============================================================
 
@@ -758,6 +756,8 @@
 
       if (candle.time < lastCandleTime) return;
 
+      const isNewCandle = candle.time > lastCandleTime;
+
       candleSeries.update({
         time: candle.time,
         open: candle.open,
@@ -794,6 +794,14 @@
       }
 
       updateMarketInfo();
+
+      // Rebuild automatic 15m trendlines only when a new candle arrives.
+      if (
+        isNewCandle &&
+        currentInterval === AUTO_TREND_CONFIG.interval
+      ) {
+        renderDrawings();
+      }
 
       setText("lastUpdate", new Date().toLocaleTimeString());
       setConnectionStatus("Binance Futures", "connected");
@@ -1067,6 +1075,161 @@
     renderedDrawingSeries = [];
   }
 
+  // ============================================================
+  // Automatic 15m trendlines (confirmed swing highs / lows)
+  // ============================================================
+
+  const AUTO_TREND_CONFIG = {
+    interval: "15m",
+    leftBars: 2,
+    rightBars: 2,
+    highColor: "#f59e0b",
+    lowColor: "#22c55e"
+  };
+
+  function getClosedCandlesForAutoTrendlines() {
+    if (currentInterval !== AUTO_TREND_CONFIG.interval) return [];
+
+    const intervalSeconds = 15 * 60;
+    const nowSeconds = Math.floor(Date.now() / 1000);
+
+    return candles.filter((candle) => (
+      Number.isFinite(candle.time) &&
+      candle.time + intervalSeconds <= nowSeconds
+    ));
+  }
+
+  function findSwingPoints(sourceCandles, field) {
+    const left = AUTO_TREND_CONFIG.leftBars;
+    const right = AUTO_TREND_CONFIG.rightBars;
+    const points = [];
+
+    for (let i = left; i < sourceCandles.length - right; i++) {
+      const value = sourceCandles[i][field];
+      if (!Number.isFinite(value)) continue;
+
+      let isExtreme = true;
+
+      for (let j = i - left; j <= i + right; j++) {
+        if (j === i) continue;
+
+        const neighbor = sourceCandles[j][field];
+        if (!Number.isFinite(neighbor)) {
+          isExtreme = false;
+          break;
+        }
+
+        // Strict comparison avoids treating flat equal highs/lows
+        // as multiple separate swing points.
+        if (field === "high" ? value <= neighbor : value >= neighbor) {
+          isExtreme = false;
+          break;
+        }
+      }
+
+      if (isExtreme) {
+        points.push({
+          time: sourceCandles[i].time,
+          price: value
+        });
+      }
+    }
+
+    return points;
+  }
+
+  function makeProjectedTrendData(first, second, lastCandle) {
+    if (!first || !second || !lastCandle || second.time <= first.time) {
+      return null;
+    }
+
+    const slope = (second.price - first.price) / (second.time - first.time);
+    // Draw only up to the latest confirmed closed candle. This avoids
+    // pushing the chart's time scale into empty future space.
+    const endTime = lastCandle.time;
+    if (endTime <= second.time) return null;
+
+    const endPrice = second.price + slope * (endTime - second.time);
+
+    if (!Number.isFinite(endPrice)) return null;
+
+    return [
+      { time: first.time, value: first.price },
+      { time: second.time, value: second.price },
+      { time: endTime, value: endPrice }
+    ];
+  }
+
+  function renderAutomaticTrendlines() {
+    if (
+      !chart ||
+      currentInterval !== AUTO_TREND_CONFIG.interval
+    ) {
+      return;
+    }
+
+    const closedCandles = getClosedCandlesForAutoTrendlines();
+    if (closedCandles.length < 10) return;
+
+    const swingHighs = findSwingPoints(closedCandles, "high");
+    const swingLows = findSwingPoints(closedCandles, "low");
+    const lastCandle = closedCandles[closedCandles.length - 1];
+
+    const candidates = [];
+
+    if (swingHighs.length >= 2) {
+      const first = swingHighs[swingHighs.length - 2];
+      const second = swingHighs[swingHighs.length - 1];
+
+      if (second.time > first.time && second.price < first.price) {
+        candidates.push({
+          color: AUTO_TREND_CONFIG.highColor,
+          data: makeProjectedTrendData(first, second, lastCandle)
+        });
+      }
+    }
+
+    if (swingLows.length >= 2) {
+      const first = swingLows[swingLows.length - 2];
+      const second = swingLows[swingLows.length - 1];
+
+      if (second.time > first.time && second.price > first.price) {
+        candidates.push({
+          color: AUTO_TREND_CONFIG.lowColor,
+          data: makeProjectedTrendData(first, second, lastCandle)
+        });
+      }
+    }
+
+    candidates.forEach((candidate) => {
+      if (!candidate.data) return;
+
+      try {
+        const series = chart.addSeries(
+          LightweightCharts.LineSeries,
+          {
+            color: candidate.color,
+            lineWidth: 2,
+            lineStyle: LightweightCharts.LineStyle.Solid,
+            crosshairMarkerVisible: false,
+            lastValueVisible: false,
+            priceLineVisible: false,
+            priceFormat: { type: "price", precision: 8, minMove: 0.00000001 }
+          }
+        );
+
+        series.setData(candidate.data);
+
+        renderedDrawingSeries.push({
+          type: "series",
+          series
+        });
+      } catch (error) {
+        console.error("Automatic trendline rendering error:", error);
+      }
+    });
+  }
+
   function renderDrawings() {
     if (!chart || !candleSeries) return;
 
@@ -1136,10 +1299,10 @@
       }
     });
 
+    renderAutomaticTrendlines();
     renderDrawingList();
   }
-
-  // ============================================================
+    // ============================================================
   // Drawing list
   // ============================================================
 
@@ -1801,9 +1964,7 @@
     await loadMarketData();
     renderDrawings();
   }
-
-
-  // ============================================================
+    // ============================================================
   // Telegram connection
   // ============================================================
 
@@ -1926,14 +2087,14 @@
 
       const code = generateTelegramCode();
 
-const { data: timeData, error: timeError } =
-  await supabaseClient.rpc("get_database_time");
+      const { data: timeData, error: timeError } =
+        await supabaseClient.rpc("get_database_time");
 
-if (timeError) throw timeError;
+      if (timeError) throw timeError;
 
-const expiresAt = new Date(
-  new Date(timeData).getTime() + 30 * 60 * 1000
-).toISOString();
+      const expiresAt = new Date(
+        new Date(timeData).getTime() + 30 * 60 * 1000
+      ).toISOString();
 
       const { error: insertError } = await supabaseClient
         .from("telegram_link_codes")
@@ -2231,7 +2392,6 @@ const expiresAt = new Date(
       showToast("Ошибка выхода из аккаунта.");
     }
   }
-
 
   // ============================================================
   // Auth initialization
