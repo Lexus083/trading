@@ -21,7 +21,7 @@
   ];
 
   const INTERVALS = ["1m", "5m", "15m", "1h", "4h", "1d"];
-  const HISTORY_LIMIT = 500;
+  const HISTORY_LIMIT = 1500;
   const UPDATE_INTERVAL = 15000;
   const DRAWINGS_INTERVAL = "ALL";
 
