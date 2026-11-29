@@ -568,3 +568,71 @@ select:focus {
     flex-direction: column;
   }
 }
+
+.telegram-panel {
+  margin-top: 18px;
+}
+
+.telegram-content {
+  padding: 14px 0 4px;
+}
+
+.telegram-content p {
+  margin: 0 0 12px;
+  color: var(--text-secondary, #a0a0a0);
+  line-height: 1.5;
+}
+
+.telegram-connected {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.telegram-connected.hidden,
+.telegram-code-block.hidden {
+  display: none;
+}
+
+.telegram-status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #089981;
+  color: white;
+  font-weight: bold;
+}
+
+.telegram-command-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.telegram-command-row code {
+  padding: 11px 14px;
+  border-radius: 8px;
+  background: var(--input-bg, #202630);
+  color: #f0b90b;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
+.telegram-code-block {
+  margin-top: 16px;
+}
+
+.telegram-hint {
+  margin-top: 12px !important;
+  font-size: 13px;
+}
+
+#telegramGenerate:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
