@@ -103,6 +103,57 @@
       </div>
     </section>
 
+<section class="bottom-panel telegram-panel">
+  <div class="panel-header">
+    <div>
+      <h2>Telegram-уведомления</h2>
+      <span id="telegramStatus">Войдите в CryptoChart для подключения</span>
+    </div>
+  </div>
+
+  <div class="telegram-content">
+    <div id="telegramConnected" class="telegram-connected hidden">
+      <span class="telegram-status-icon">✓</span>
+      <span id="telegramConnectedText">Telegram подключён</span>
+      <button
+        id="telegramDisconnect"
+        class="danger-button"
+        type="button"
+      >Отключить</button>
+    </div>
+
+    <div id="telegramNotConnected">
+      <p>
+        Подключите Telegram, чтобы получать уведомления,
+        когда свеча закрывается за нарисованной линией.
+      </p>
+
+      <button
+        id="telegramGenerate"
+        class="primary-button"
+        type="button"
+        disabled
+      >Получить код подключения</button>
+
+      <div id="telegramCodeBlock" class="telegram-code-block hidden">
+        <p>Отправьте боту следующую команду:</p>
+        <div class="telegram-command-row">
+          <code id="telegramCommand"></code>
+          <button
+            id="telegramCopy"
+            class="secondary-button"
+            type="button"
+          >Копировать</button>
+        </div>
+        <p class="telegram-hint">
+          Код действителен 10 минут. После отправки команды
+          вернитесь сюда — статус подключения обновится.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
     <footer class="footer">
       <span>Данные: Binance USDⓈ-M Futures</span>
       <span id="lastUpdate">Ожидание данных...</span>
