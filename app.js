@@ -1,4 +1,4 @@
-
+```javascript
 (() => {
   "use strict";
 
@@ -876,7 +876,13 @@
       points: drawing.type === "horizontal"
         ? [points[0]]
         : points,
-      createdAt: Number(drawing.createdAt) || Date.now()
+      createdAt: Number(drawing.createdAt) || Date.now(),
+
+      // Старые рисунки не имеют interval — для них уведомления отключены.
+      // Новые рисунки сохраняют таймфрейм, на котором были созданы.
+      interval: INTERVALS.includes(drawing.interval)
+        ? drawing.interval
+        : null
     };
   }
 
@@ -1598,7 +1604,8 @@
         type: "horizontal",
         color: getSelectedDrawingColor(),
         points: [point],
-        createdAt: Date.now()
+        createdAt: Date.now(),
+        interval: currentInterval
       });
 
       setActiveTool("cursor");
@@ -1621,7 +1628,8 @@
         type: activeTool,
         color: getSelectedDrawingColor(),
         points: [drawingStart, point],
-        createdAt: Date.now()
+        createdAt: Date.now(),
+        interval: currentInterval
       });
 
       drawingStart = null;
@@ -1794,7 +1802,7 @@
     renderDrawings();
   }
 
-  
+
   // ============================================================
   // Telegram connection
   // ============================================================
@@ -2127,7 +2135,7 @@ const expiresAt = new Date(
 
         await loadDrawings();
         await loadTelegramStatus();
-        
+
         showToast("Регистрация выполнена успешно.");
       } else {
         setAuthMessage(
@@ -2181,7 +2189,7 @@ const expiresAt = new Date(
 
       await loadDrawings();
       await loadTelegramStatus();
-      
+
       showToast("Вход выполнен.");
 
     } catch (error) {
