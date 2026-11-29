@@ -1918,9 +1918,14 @@
 
       const code = generateTelegramCode();
 
-      const expiresAt = new Date(
-        Date.now() + 30 * 60 * 1000
-      ).toISOString();
+const { data: timeData, error: timeError } =
+  await supabaseClient.rpc("get_database_time");
+
+if (timeError) throw timeError;
+
+const expiresAt = new Date(
+  new Date(timeData).getTime() + 30 * 60 * 1000
+).toISOString();
 
       const { error: insertError } = await supabaseClient
         .from("telegram_link_codes")
