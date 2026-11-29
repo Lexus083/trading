@@ -2121,7 +2121,8 @@
         closeAuthModal();
 
         await loadDrawings();
-
+        await loadTelegramStatus();
+        
         showToast("Регистрация выполнена успешно.");
       } else {
         setAuthMessage(
@@ -2174,7 +2175,8 @@
       closeAuthModal();
 
       await loadDrawings();
-
+      await loadTelegramStatus();
+      
       showToast("Вход выполнен.");
 
     } catch (error) {
@@ -2245,9 +2247,11 @@
           currentUser = session?.user || null;
 
           updateAuthButton();
+          await loadTelegramStatus();
 
           if (event === "SIGNED_IN") {
             setTimeout(() => loadDrawings(), 0);
+            setTimeout(() => loadTelegramStatus(), 0);
           }
 
           if (event === "SIGNED_OUT") {
@@ -2388,6 +2392,7 @@
 
     // Enable mouse and pointer dragging of drawings.
     initDrawingDrag();
+    initTelegramEvents();
   }
 
   // ============================================================
