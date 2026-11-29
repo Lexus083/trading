@@ -1794,6 +1794,248 @@
     renderDrawings();
   }
 
+  
+  // ============================================================
+  // Telegram connection
+  // ============================================================
+
+  function setTelegramStatus(message) {
+    const element = $("telegramStatus");
+    if (element) element.textContent = message;
+  }
+
+  function stopTelegramStatusPolling() {
+    if (telegramStatusTimer) {
+      clearInterval(telegramStatusTimer);
+      telegramStatusTimer = null;
+    }
+  }
+
+  function startTelegramStatusPolling() {
+    stopTelegramStatusPolling();
+
+    telegramStatusTimer = setInterval(async () => {
+      if (!currentUser) {
+        stopTelegramStatusPolling();
+        return;
+      }
+
+      await loadTelegramStatus();
+    }, 5000);
+  }
+
+  function showTelegramConnected(username) {
+    $("telegramNotConnected")?.classList.add("hidden");
+    $("telegramConnected")?.classList.remove("hidden");
+
+    const text = $("telegramConnectedText");
+
+    if (text) {
+      text.textContent = username
+        ? `Telegram подключён: @${username}`
+        : "Telegram успешно подключён";
+    }
+
+    setTelegramStatus("Подключение активно");
+    stopTelegramStatusPolling();
+  }
+
+  function showTelegramNotConnected() {
+    $("telegramConnected")?.classList.add("hidden");
+    $("telegramNotConnected")?.classList.remove("hidden");
+
+    setTelegramStatus("Telegram не подключён");
+  }
+
+  async function loadTelegramStatus() {
+    const generateButton = $("telegramGenerate");
+
+    if (!currentUser || !supabaseClient) {
+      if (generateButton) generateButton.disabled = true;
+
+      stopTelegramStatusPolling();
+
+      $("telegramConnected")?.classList.add("hidden");
+      $("telegramNotConnected")?.classList.remove("hidden");
+
+      setTelegramStatus("Войдите в CryptoChart для подключения");
+      return;
+    }
+
+    if (generateButton) generateButton.disabled = false;
+
+    try {
+      const { data, error } = await supabaseClient
+        .from("telegram_connections")
+        .select("telegram_username, connected_at")
+        .eq("user_id", currentUser.id)
+        .maybeSingle();
+
+      if (error) throw error;
+
+      if (data) {
+        showTelegramConnected(data.telegram_username);
+      } else {
+        showTelegramNotConnected();
+      }
+
+    } catch (error) {
+      console.error("Telegram status error:", error);
+      setTelegramStatus("Не удалось проверить подключение Telegram");
+    }
+  }
+
+  function generateTelegramCode() {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+
+    return Array.from(bytes)
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  async function createTelegramLinkCode() {
+    if (!currentUser || !supabaseClient) {
+      showToast("Сначала войдите в CryptoChart.");
+      return;
+    }
+
+    const button = $("telegramGenerate");
+
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Создание кода...";
+    }
+
+    try {
+      // Удаляем предыдущие коды этого пользователя.
+      const { error: deleteError } = await supabaseClient
+        .from("telegram_link_codes")
+        .delete()
+        .eq("user_id", currentUser.id);
+
+      if (deleteError) throw deleteError;
+
+      const code = generateTelegramCode();
+
+      const expiresAt = new Date(
+        Date.now() + 10 * 60 * 1000
+      ).toISOString();
+
+      const { error: insertError } = await supabaseClient
+        .from("telegram_link_codes")
+        .insert({
+          code,
+          user_id: currentUser.id,
+          expires_at: expiresAt
+        });
+
+      if (insertError) throw insertError;
+
+      const command = `/start ${code}`;
+
+      setText("telegramCommand", command);
+
+      $("telegramCodeBlock")?.classList.remove("hidden");
+
+      setTelegramStatus("Ожидается подтверждение в Telegram");
+
+      startTelegramStatusPolling();
+
+      showToast("Код подключения создан.");
+
+    } catch (error) {
+      console.error("Telegram code error:", error);
+
+      showToast(
+        "Не удалось создать код Telegram: " +
+        (error.message || "ошибка Supabase")
+      );
+
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.textContent = "Создать новый код";
+      }
+    }
+  }
+
+  async function copyTelegramCommand() {
+    const command = $("telegramCommand")?.textContent;
+
+    if (!command) {
+      showToast("Сначала создайте код подключения.");
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(command);
+      showToast("Команда скопирована.");
+    } catch (error) {
+      console.error("Clipboard error:", error);
+      showToast("Не удалось скопировать. Выделите команду вручную.");
+    }
+  }
+
+  async function disconnectTelegram() {
+    if (!currentUser || !supabaseClient) return;
+
+    if (!confirm("Отключить Telegram от CryptoChart?")) {
+      return;
+    }
+
+    try {
+      const { error } = await supabaseClient
+        .from("telegram_connections")
+        .delete()
+        .eq("user_id", currentUser.id);
+
+      if (error) throw error;
+
+      await supabaseClient
+        .from("telegram_link_codes")
+        .delete()
+        .eq("user_id", currentUser.id);
+
+      stopTelegramStatusPolling();
+
+      $("telegramCodeBlock")?.classList.add("hidden");
+
+      showTelegramNotConnected();
+
+      const button = $("telegramGenerate");
+
+      if (button) {
+        button.textContent = "Получить код подключения";
+      }
+
+      showToast("Telegram отключён.");
+
+    } catch (error) {
+      console.error("Telegram disconnect error:", error);
+      showToast("Не удалось отключить Telegram.");
+    }
+  }
+
+  function initTelegramEvents() {
+    $("telegramGenerate")?.addEventListener(
+      "click",
+      createTelegramLinkCode
+    );
+
+    $("telegramCopy")?.addEventListener(
+      "click",
+      copyTelegramCommand
+    );
+
+    $("telegramDisconnect")?.addEventListener(
+      "click",
+      disconnectTelegram
+    );
+
+    loadTelegramStatus();
+  }
+
   // ============================================================
   // Authentication
   // ============================================================
