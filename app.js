@@ -64,6 +64,7 @@
   let isLoadingDrawings = false;
   let chartReady = false;
   let authInitialized = false;
+  let telegramStatusTimer = null;
 
   let marketTimer = null;
   let lastCandleTime = null;
