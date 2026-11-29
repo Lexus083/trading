@@ -2219,6 +2219,7 @@
     }
   }
 
+
   // ============================================================
   // Auth initialization
   // ============================================================
@@ -2242,22 +2243,29 @@
         await loadDrawings();
       }
 
+      await loadTelegramStatus();
+
       supabaseClient.auth.onAuthStateChange(
         (event, session) => {
           currentUser = session?.user || null;
 
           updateAuthButton();
-          await loadTelegramStatus();
 
           if (event === "SIGNED_IN") {
-            setTimeout(() => loadDrawings(), 0);
-            setTimeout(() => loadTelegramStatus(), 0);
+            setTimeout(() => {
+              loadDrawings();
+              loadTelegramStatus();
+            }, 0);
           }
 
           if (event === "SIGNED_OUT") {
+            stopTelegramStatusPolling();
+
             drawings = getLocalDrawings();
             selectedDrawingId = null;
             renderDrawings();
+
+            setTimeout(() => loadTelegramStatus(), 0);
           }
         }
       );
