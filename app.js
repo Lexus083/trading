@@ -49,7 +49,8 @@ const AUTO_TREND_CONFIG = {
 
   minDistance: 10,
   minMovePercent: 0.3,
-
+  minTouches: 3,
+  touchTolerancePercent: 0.15,
   descendingColor: "#ff5252",
   ascendingColor: "#00c853",
 
@@ -1285,6 +1286,78 @@ function findSwingPoints(sourceCandles) {
   return { highs, lows };
 }
 
+  // ============================================================
+// Validate automatic trendline touches
+// ============================================================
+
+function validateTrendTouches(first, second, sourceCandles, type) {
+  const distance = second.index - first.index;
+
+  if (distance <= 1) {
+    return {
+      valid: false,
+      touches: 2,
+      broken: false
+    };
+  }
+
+  const slope =
+    (second.price - first.price) / distance;
+
+  let touches = 2;
+  let broken = false;
+
+  const tolerance =
+    AUTO_TREND_CONFIG.touchTolerancePercent / 100;
+
+  for (
+    let i = first.index + 1;
+    i < second.index;
+    i++
+  ) {
+    const candle = sourceCandles[i];
+
+    const expectedPrice =
+      first.price + slope * (i - first.index);
+
+    const actualPrice =
+      type === "high" ? candle.high : candle.low;
+
+    const deviation =
+      ((actualPrice - expectedPrice) / expectedPrice) * 100;
+
+    if (type === "high") {
+      // Пробой сопротивления вверх
+      if (deviation > AUTO_TREND_CONFIG.touchTolerancePercent) {
+        broken = true;
+        break;
+      }
+    }
+
+    if (type === "low") {
+      // Пробой поддержки вниз
+      if (deviation < -AUTO_TREND_CONFIG.touchTolerancePercent) {
+        broken = true;
+        break;
+      }
+    }
+
+    if (Math.abs(deviation) <=
+        AUTO_TREND_CONFIG.touchTolerancePercent) {
+      touches++;
+    }
+  }
+
+  return {
+    valid:
+      !broken &&
+      touches >= AUTO_TREND_CONFIG.minTouches,
+
+    touches,
+    broken
+  };
+}
+  
 function findAutomaticTrend(highs, lows) {
   let descending = null;
   let ascending = null;
