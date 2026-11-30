@@ -2505,7 +2505,7 @@ const expiresAt = new Date(
       });
 
       container.appendChild(item);
-    });
+//    });
 
     container.querySelectorAll("[data-delete-drawing]")
       .forEach((button) => {
