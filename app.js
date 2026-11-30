@@ -1698,7 +1698,7 @@
     });
 
     if (nearestIndex !== -1 && nearestDistance <= 2) {
-      const removed = drawings.splice(nearestIndex, 1)(0);
+      const removed = drawings.splice(nearestIndex, 1)[0];
 
       if (removed?.id === selectedDrawingId) {
         selectedDrawingId = null;
@@ -1926,9 +1926,7 @@ const { data: timeData, error: timeError } =
 
 if (timeError) throw timeError;
 
-const expiresAt = new Date(
-  new Date(timeData).getTime() + 30 * 60 * 1000
-).toISOString();
+const expiresAt = new Date(new Date(timeData).getTime() + 30 * 60 * 1000).toISOString();
 
       const { error: insertError } = await supabaseClient
         .from("telegram_link_codes")
@@ -3000,7 +2998,7 @@ const expiresAt = new Date(
     });
 
     if (nearestIndex !== -1 && nearestDistance <= 2) {
-      const removed = drawings.splice(nearestIndex, 1)(0);
+      const removed = drawings.splice(nearestIndex, 1)[0];
 
       if (removed?.id === selectedDrawingId) {
         selectedDrawingId = null;
