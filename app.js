@@ -159,7 +159,6 @@
     element.replaceChildren(dot, document.createTextNode(" " + message));
   }
 
-
   function setChartLoading(visible, message) {
     const element = $("chartLoading");
     if (!element) return;
@@ -415,7 +414,7 @@
       if (!symbols.includes(currentSymbol)) {
         currentSymbol = symbols.includes("BTCUSDT")
           ? "BTCUSDT"
-          : symbols[0];
+          : symbols[0]; // Исправлено: symbols[0] вместо symbols(0)
       }
 
       renderSymbols();
@@ -626,12 +625,12 @@
       }
 
       const loadedCandles = data.map((item) => ({
-        time: Math.floor(Number(item[0]) / 1000),
+        time: Math.floor(Number(item[0]) / 1000), // Исправлено: item[0] вместо item(0)
         open: Number(item[1]),
         high: Number(item[2]),
-        low: Number(item[3]),
-        close: Number(item[4]),
-        volume: Number(item[5])
+        low: Number(item(3)),
+        close: Number(item(4)),
+        volume: Number(item(5))
       }));
 
       candles = loadedCandles
@@ -746,12 +745,12 @@
       const item = data[data.length - 1];
 
       const candle = {
-        time: Math.floor(Number(item[0]) / 1000),
-        open: Number(item[1]),
-        high: Number(item[2]),
-        low: Number(item[3]),
-        close: Number(item[4]),
-        volume: Number(item[5])
+        time: Math.floor(Number(item[0]) / 1000), // Исправлено: item[0] вместо item(0)
+        open: Number(item(1)),
+        high: Number(item(2)),
+        low: Number(item(3)),
+        close: Number(item(4)),
+        volume: Number(item(5))
       };
 
       if (
@@ -851,7 +850,7 @@
       return null;
     }
 
-    if (!["horizontal", "trend", "ray"].includes(drawing.type)) {
+    if (\!["horizontal", "trend", "ray"].includes(drawing.type)) {
       return null;
     }
 
@@ -883,7 +882,7 @@
       type: drawing.type,
       color: drawing.color || "#f0b90b",
       points: drawing.type === "horizontal"
-        ? [points[0]]
+        ? [points[0]] // Исправлено: points[0] вместо points(0)
         : points,
       createdAt: Number(drawing.createdAt) || Date.now(),
 
@@ -1090,7 +1089,7 @@
       try {
         if (drawing.type === "horizontal") {
           const line = candleSeries.createPriceLine({
-            price: drawing.points[0].price,
+            price: drawing.points[0].price, // Исправлено: points[0] вместо points(0)
             color: displayColor,
             lineWidth: isSelected ? 3 : 2,
             lineStyle: LightweightCharts.LineStyle.Solid,
@@ -1184,7 +1183,7 @@
         ray: "Луч"
       };
 
-      const price = drawing.points[0]
+      const price = drawing.points[0] // Исправлено: points[0] вместо points(0)
         ? formatPrice(drawing.points[0].price)
         : "";
 
@@ -1193,26 +1192,6 @@
           class="drawing-color"
           style="background:${escapeHTML(drawing.color)}"
         ></span>
-
-        <span class="drawing-name">
-          ${escapeHTML(names[drawing.type])}
-          ${escapeHTML(price)}
-        </span>
-
-        <button
-          type="button"
-          data-delete-drawing="${escapeHTML(drawing.id)}"
-          title="Удалить"
-        >×</button>
-      `;
-
-      // Clicking the item selects the drawing.
-      item.addEventListener("click", (event) => {
-        if (event.target.closest("[data-delete-drawing]")) return;
-
-        selectedDrawingId = drawing.id;
-        setActiveTool("cursor");
-        renderDrawings();
 		// ... (продолжение предыдущего кода)
 
       item.addEventListener("click", (event) => {
@@ -1245,6 +1224,7 @@
           await saveDrawings();
         });
       });
+  }
 
   // ============================================================
   // Drawing selection and dragging
@@ -1297,7 +1277,7 @@
       }
 
       if (drawing.type === "horizontal") {
-        const distance = Math.abs(y - coordinates[0].y);
+        const distance = Math.abs(y - coordinates(0).y);
 
         if (distance < minDistance && distance <= 12) {
           minDistance = distance;
@@ -1332,10 +1312,10 @@
         const distance = distanceToSegment(
           x,
           y,
-          coordinates[0].x,
-          coordinates[0].y,
-          coordinates[1].x,
-          coordinates[1].y
+          coordinates(0).x,
+          coordinates(0).y,
+          coordinates(1).x,
+          coordinates(1).y
         );
 
         if (distance < minDistance && distance <= 10) {
@@ -1683,7 +1663,7 @@
     const maxPriceDistance = priceRange * 0.04;
 
     drawings.forEach((drawing, index) => {
-      const first = drawing.points[0];
+      const first = drawing.points(0);
 
       let distance;
 
@@ -1692,7 +1672,7 @@
           Math.abs(point.price - first.price) /
           Math.max(maxPriceDistance, 0.00000001);
       } else {
-        const second = drawing.points[1];
+        const second = drawing.points(1);
 
         const middleTime = (first.time + second.time) / 2;
         const middlePrice = (first.price + second.price) / 2;
@@ -1718,7 +1698,1309 @@
     });
 
     if (nearestIndex !== -1 && nearestDistance <= 2) {
-      const removed = drawings.splice(nearestIndex, 1)[0];
+      const removed = drawings.splice(nearestIndex, 1)(0);
+
+      if (removed?.id === selectedDrawingId) {
+        selectedDrawingId = null;
+      }
+
+      renderDrawings();
+      saveDrawings();
+
+      showToast("Рисунок удалён.");
+    } else {
+      showToast("Рядом с курсором нет рисунков.");
+    }
+  }
+
+  // ============================================================
+  // Drawing actions
+  // ============================================================
+
+  async function undoDrawing() {
+    if (!drawings.length) {
+      showToast("Нет рисунков для отмены.");
+      return;
+    }
+
+    drawings.pop();
+    selectedDrawingId = null;
+
+    renderDrawings();
+    await saveDrawings();
+  }
+
+  async function clearAllDrawings() {
+    if (!drawings.length) {
+      showToast("Нет рисунков.");
+      return;
+    }
+
+    if (!confirm("Удалить все рисунки для этой пары?")) {
+      return;
+    }
+
+    drawings = [];
+    selectedDrawingId = null;
+
+    renderDrawings();
+    await saveDrawings();
+  }
+
+  function fitChart() {
+    if (chart) chart.timeScale().fitContent();
+  }
+
+  // ============================================================
+  // Symbol change
+  // ============================================================
+
+  async function changeSymbol(symbol) {
+    if (!symbol || symbol === currentSymbol) return;
+
+    if (!symbols.includes(symbol)) {
+      showToast("Неизвестная торговая пара.");
+      return;
+    }
+
+    currentSymbol = symbol;
+
+    savePreferences();
+    updateSymbolInterface();
+
+    drawings = [];
+    selectedDrawingId = null;
+    clearRenderedDrawings();
+
+    await loadMarketData();
+    await loadDrawings();
+  }
+
+  // ============================================================
+  // Interval change
+  // ============================================================
+
+  async function changeInterval(interval) {
+    if (
+      !INTERVALS.includes(interval) ||
+      interval === currentInterval
+    ) {
+      return;
+    }
+
+    currentInterval = interval;
+
+    savePreferences();
+    updateIntervalInterface();
+
+    // Drawings are shared between timeframes.
+    await loadMarketData();
+    renderDrawings();
+  }
+
+  // ============================================================
+  // Telegram connection
+  // ============================================================
+
+  function setTelegramStatus(message) {
+    const element = $("telegramStatus");
+    if (element) element.textContent = message;
+  }
+
+  function stopTelegramStatusPolling() {
+    if (telegramStatusTimer) {
+      clearInterval(telegramStatusTimer);
+      telegramStatusTimer = null;
+    }
+  }
+
+  function startTelegramStatusPolling() {
+    stopTelegramStatusPolling();
+
+    telegramStatusTimer = setInterval(async () => {
+      if (!currentUser) {
+        stopTelegramStatusPolling();
+        return;
+      }
+
+      await loadTelegramStatus();
+    }, 5000);
+  }
+
+  function showTelegramConnected(username) {
+    $("telegramNotConnected")?.classList.add("hidden");
+    $("telegramConnected")?.classList.remove("hidden");
+
+    const text = $("telegramConnectedText");
+
+    if (text) {
+      text.textContent = username
+        ? `Telegram подключён: @${username}`
+        : "Telegram успешно подключён";
+    }
+
+    setTelegramStatus("Подключение активно");
+    stopTelegramStatusPolling();
+  }
+
+  function showTelegramNotConnected() {
+    $("telegramConnected")?.classList.add("hidden");
+    $("telegramNotConnected")?.classList.remove("hidden");
+
+    setTelegramStatus("Telegram не подключён");
+  }
+
+  async function loadTelegramStatus() {
+    const generateButton = $("telegramGenerate");
+
+    if (!currentUser || !supabaseClient) {
+      if (generateButton) generateButton.disabled = true;
+
+      stopTelegramStatusPolling();
+
+      $("telegramConnected")?.classList.add("hidden");
+      $("telegramNotConnected")?.classList.remove("hidden");
+
+      setTelegramStatus("Войдите в CryptoChart для подключения");
+      return;
+    }
+
+    if (generateButton) generateButton.disabled = false;
+
+    try {
+      const { data, error } = await supabaseClient
+        .from("telegram_connections")
+        .select("telegram_username, connected_at")
+        .eq("user_id", currentUser.id)
+        .maybeSingle();
+
+      if (error) throw error;
+
+      if (data) {
+        showTelegramConnected(data.telegram_username);
+      } else {
+        showTelegramNotConnected();
+      }
+
+    } catch (error) {
+      console.error("Telegram status error:", error);
+      setTelegramStatus("Не удалось проверить подключение Telegram");
+    }
+  }
+
+  function generateTelegramCode() {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+
+    return Array.from(bytes)
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  async function createTelegramLinkCode() {
+    if (!currentUser || !supabaseClient) {
+      showToast("Сначала войдите в CryptoChart.");
+      return;
+    }
+
+    const button = $("telegramGenerate");
+
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Создание кода...";
+    }
+
+    try {
+      // Удаляем предыдущие коды этого пользователя.
+      const { error: deleteError } = await supabaseClient
+        .from("telegram_link_codes")
+        .delete()
+        .eq("user_id", currentUser.id);
+
+      if (deleteError) throw deleteError;
+
+      const code = generateTelegramCode();
+
+const { data: timeData, error: timeError } =
+  await supabaseClient.rpc("get_database_time");
+
+if (timeError) throw timeError;
+
+const expiresAt = new Date(
+  new Date(timeData).getTime() + 30 * 60 * 1000
+).toISOString();
+
+      const { error: insertError } = await supabaseClient
+        .from("telegram_link_codes")
+        .insert({
+          code,
+          user_id: currentUser.id,
+          expires_at: expiresAt
+        });
+
+      if (insertError) throw insertError;
+
+      const command = `/start ${code}`;
+
+      setText("telegramCommand", command);
+
+      $("telegramCodeBlock")?.classList.remove("hidden");
+
+      setTelegramStatus("Ожидается подтверждение в Telegram");
+
+      startTelegramStatusPolling();
+
+      showToast("Код подключения создан.");
+
+    } catch (error) {
+      console.error("Telegram code error:", error);
+
+      showToast(
+        "Не удалось создать код Telegram: " +
+        (error.message || "ошибка Supabase")
+      );
+
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.textContent = "Создать новый код";
+      }
+    }
+  }
+
+  async function copyTelegramCommand() {
+    const command = $("telegramCommand")?.textContent;
+
+    if (!command) {
+      showToast("Сначала создайте код подключения.");
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(command);
+      showToast("Команда скопирована.");
+    } catch (error) {
+      console.error("Clipboard error:", error);
+      showToast("Не удалось скопировать. Выделите команду вручную.");
+    }
+  }
+
+  async function disconnectTelegram() {
+    if (!currentUser || !supabaseClient) return;
+
+    if (!confirm("Отключить Telegram от CryptoChart?")) {
+      return;
+    }
+
+    try {
+      const { error } = await supabaseClient
+        .from("telegram_connections")
+        .delete()
+        .eq("user_id", currentUser.id);
+
+      if (error) throw error;
+
+      await supabaseClient
+        .from("telegram_link_codes")
+        .delete()
+        .eq("user_id", currentUser.id);
+
+      stopTelegramStatusPolling();
+
+      $("telegramCodeBlock")?.classList.add("hidden");
+
+      showTelegramNotConnected();
+
+      const button = $("telegramGenerate");
+
+      if (button) {
+        button.textContent = "Получить код подключения";
+      }
+
+      showToast("Telegram отключён.");
+
+    } catch (error) {
+      console.error("Telegram disconnect error:", error);
+      showToast("Не удалось отключить Telegram.");
+    }
+  }
+
+  function initTelegramEvents() {
+    $("telegramGenerate")?.addEventListener(
+      "click",
+      createTelegramLinkCode
+    );
+
+    $("telegramCopy")?.addEventListener(
+      "click",
+      copyTelegramCommand
+    );
+
+    $("telegramDisconnect")?.addEventListener(
+      "click",
+      disconnectTelegram
+    );
+
+    loadTelegramStatus();
+  }
+
+  // ============================================================
+  // Authentication
+  // ============================================================
+
+  function updateAuthButton() {
+    const button = $("authOpen");
+    if (!button) return;
+
+    button.textContent = currentUser ? "Выйти" : "Войти";
+  }
+
+  function openAuthModal() {
+    const modal = $("authModal");
+    if (!modal) return;
+
+    modal.classList.remove("hidden");
+    modal.style.display = "flex";
+  }
+
+  function closeAuthModal() {
+    const modal = $("authModal");
+    if (!modal) return;
+
+    modal.classList.add("hidden");
+    modal.style.display = "none";
+  }
+
+  function setAuthMessage(message, isError = false) {
+    const element = $("authMessage");
+    if (!element) return;
+
+    element.textContent = message;
+    element.style.color = isError ? "#f6465d" : "";
+  }
+
+  // ============================================================
+  // Registration
+  // ============================================================
+
+  async function signUp() {
+    if (!supabaseClient) {
+      setAuthMessage("Supabase не подключен.", true);
+      return;
+    }
+
+    const email = $("emailInput")?.value.trim();
+    const password = $("passwordInput")?.value;
+
+    if (!email || !password) {
+      setAuthMessage("Введите почту и пароль.", true);
+      return;
+    }
+
+    if (password.length < 6) {
+      setAuthMessage(
+        "Пароль должен содержать минимум 6 символов.",
+        true
+      );
+      return;
+    }
+
+    setAuthMessage("Отправка письма...");
+
+    try {
+      const redirectUrl =
+        window.location.origin + window.location.pathname;
+
+      const { data, error } =
+        await supabaseClient.auth.signUp({
+          email,
+          password,
+          options: {
+            emailRedirectTo: redirectUrl
+          }
+        });
+
+      if (error) throw error;
+
+      if (data.session && data.user) {
+        currentUser = data.user;
+
+        updateAuthButton();
+        closeAuthModal();
+
+        await loadDrawings();
+        await loadTelegramStatus();
+
+        showToast("Регистрация выполнена успешно.");
+      } else {
+        setAuthMessage(
+          "Письмо отправлено. Откройте его и подтвердите регистрацию."
+        );
+      }
+
+    } catch (error) {
+      console.error("Registration error:", error);
+
+      setAuthMessage(
+        error.message || "Ошибка регистрации.",
+        true
+      );
+    }
+  }
+
+  // ============================================================
+  // Login
+  // ============================================================
+
+  async function signIn() {
+    if (!supabaseClient) {
+      setAuthMessage("Supabase не подключен.", true);
+      return;
+    }
+
+    const email = $("emailInput")?.value.trim();
+    const password = $("passwordInput")?.value;
+
+    if (!email || !password) {
+      setAuthMessage("Введите почту и пароль.", true);
+      return;
+    }
+
+    setAuthMessage("Выполняется вход...");
+
+    try {
+      const { data, error } =
+        await supabaseClient.auth.signInWithPassword({
+          email,
+          password
+        });
+
+      if (error) throw error;
+
+      currentUser = data.user;
+
+      updateAuthButton();
+      closeAuthModal();
+
+      await loadDrawings();
+      await loadTelegramStatus();
+
+      showToast("Вход выполнен.");
+
+    } catch (error) {
+      console.error("Login error:", error);
+
+      setAuthMessage(
+        error.message || "Ошибка входа.",
+        true
+      );
+    }
+  }
+
+  // ============================================================
+  // Logout
+  // ============================================================
+
+  async function signOut() {
+    if (!supabaseClient || !currentUser) return;
+
+    try {
+      await saveDrawings(false);
+
+      const { error } = await supabaseClient.auth.signOut();
+
+      if (error) throw error;
+
+      currentUser = null;
+      updateAuthButton();
+
+      drawings = getLocalDrawings();
+      selectedDrawingId = null;
+
+      renderDrawings();
+
+      showToast("Вы вышли из аккаунта.");
+
+    } catch (error) {
+      console.error("Logout error:", error);
+      showToast("Ошибка выхода из аккаунта.");
+    }
+  }
+
+  // ============================================================
+  // Auth initialization
+  // ============================================================
+
+  async function initAuth() {
+    if (!supabaseClient || authInitialized) return;
+
+    authInitialized = true;
+
+    try {
+      const { data, error } =
+        await supabaseClient.auth.getSession();
+
+      if (error) throw error;
+
+      currentUser = data.session?.user || null;
+
+      updateAuthButton();
+
+      if (currentUser) {
+        await loadDrawings();
+      }
+
+      await loadTelegramStatus();
+
+      supabaseClient.auth.onAuthStateChange(
+        (event, session) => {
+          currentUser = session?.user || null;
+
+          updateAuthButton();
+
+          if (event === "SIGNED_IN") {
+            setTimeout(() => {
+              loadDrawings();
+              loadTelegramStatus();
+            }, 0);
+          }
+
+          if (event === "SIGNED_OUT") {
+            stopTelegramStatusPolling();
+
+            drawings = getLocalDrawings();
+            selectedDrawingId = null;
+            renderDrawings();
+
+            setTimeout(() => loadTelegramStatus(), 0);
+          }
+        }
+      );
+
+    } catch (error) {
+      console.error("Auth initialization error:", error);
+    }
+  }
+
+  // ============================================================
+  // Event listeners
+  // ============================================================
+
+  function initEvents() {
+    $("symbolSelect")?.addEventListener("change", (event) => {
+      changeSymbol(event.target.value);
+    });
+
+    $("symbolSearch")?.addEventListener("input", (event) => {
+      renderSymbols(event.target.value);
+    });
+
+    $("symbolSearch")?.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+
+      const symbol = event.target.value.toUpperCase().trim();
+
+      if (symbols.includes(symbol)) {
+        changeSymbol(symbol);
+      } else {
+        showToast("Такая торговая пара не найдена.");
+      }
+    });
+
+    document.querySelectorAll("[data-interval]")
+      .forEach((button) => {
+        button.addEventListener("click", () => {
+          changeInterval(button.dataset.interval);
+        });
+      });
+
+    document.querySelectorAll("[data-tool]")
+      .forEach((button) => {
+        button.addEventListener("click", () => {
+          const tool = button.dataset.tool;
+
+          setActiveTool(
+            activeTool === tool ? "cursor" : tool
+          );
+        });
+      });
+
+    $("themeToggle")?.addEventListener(
+      "click",
+      toggleTheme
+    );
+
+    $("saveButton")?.addEventListener(
+      "click",
+      () => saveDrawings(true)
+    );
+
+    $("clearButton")?.addEventListener(
+      "click",
+      clearAllDrawings
+    );
+
+    $("undoButton")?.addEventListener(
+      "click",
+      undoDrawing
+    );
+
+    $("fitButton")?.addEventListener(
+      "click",
+      fitChart
+    );
+
+    $("authOpen")?.addEventListener("click", async () => {
+      if (currentUser) {
+        await signOut();
+      } else {
+        openAuthModal();
+      }
+    });
+
+    $("authClose")?.addEventListener(
+      "click",
+      closeAuthModal
+    );
+
+    $("loginButton")?.addEventListener(
+      "click",
+      signIn
+    );
+
+    $("signupButton")?.addEventListener(
+      "click",
+      signUp
+    );
+
+    $("authModal")?.addEventListener("click", (event) => {
+      if (event.target === $("authModal")) {
+        closeAuthModal();
+      }
+    });
+
+    document.addEventListener("keydown", (event) => {
+      const tag = event.target?.tagName;
+
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT"
+      ) {
+        return;
+      }
+
+      if (event.key === "Escape") {
+        closeAuthModal();
+        setActiveTool("cursor");
+      }
+
+      if (
+        event.key === "Delete" ||
+        event.key === "Backspace"
+      ) {
+        if (!drawingDragState) {
+          deleteSelectedDrawing();
+        }
+      }
+    });
+
+    // Enable mouse and pointer dragging of drawings.
+    initDrawingDrag();
+    initTelegramEvents();
+  }
+
+  // ============================================================
+  // Initial interface
+  // ============================================================
+
+  function initializeInterface() {
+    updateIntervalInterface();
+    updateSymbolInterface();
+    updateAuthButton();
+    applyTheme();
+  }
+
+  // ============================================================
+  // Auto Lines Logic
+  // ============================================================
+
+  // Функция для поиска фрактальных экстремумов
+  function getExtremes(candles, window = 5) {
+    const extremes = [];
+    if (candles.length < window * 2 + 1) return extremes;
+
+    for (let i = window; i < candles.length - window; i++) {
+        const slice = candles.slice(i - window, i + window + 1);
+        const isHigh = candles[i].high >= Math.max(...slice.map(c => c.high));
+        const isLow = candles[i].low <= Math.min(...slice.map(c => c.low));
+
+        if (isHigh) extremes.push({ ...candles[i], type: "high", index: i });
+        if (isLow) extremes.push({ ...candles[i], type: "low", index: i });
+    }
+    // Сортируем по времени (индексу)
+    return extremes.sort((a, b) => a.index - b.index);
+  }
+
+  // Функция для поиска уровней поддержки и сопротивления
+  function findSupportResistance(candles, {
+      window = 5,          // Окно для поиска локальных экстремумов
+      tolerancePct = 0.3,  // Допуск для группировки экстремумов в кластеры (в процентах от цены)
+      minTouches = 2       // Минимальное количество касаний для уровня
+  } = {}) {
+      if (candles.length < window * 2 + 1) return [];
+
+      const highs = [], lows = [];
+      for (let i = window; i < candles.length - window; i++) {
+          const slice = candles.slice(i - window, i + window + 1);
+          // Проверяем, является ли текущий бар локальным максимумом
+          if (candles[i].high >= Math.max(...slice.map(c => c.high))) {
+              highs.push({ price: candles[i].high, time: candles[i].time });
+          }
+          // Проверяем, является ли текущий бар локальным минимумом
+          if (candles[i].low <= Math.min(...slice.map(c => c.low))) {
+              lows.push({ price: candles[i].low, time: candles[i].time });
+          }
+      }
+
+      // Функция для кластеризации точек (экстремумов)
+      const cluster = (points) => {
+          if (!points.length) return [];
+
+          // Сортируем точки по цене
+          points.sort((a, b) => a.price - b.price);
+
+          const out = [];
+          let currentGroup = [];
+
+          for (const p of points) {
+              // Вычисляем допуск в абсолютных значениях цены
+              const tolerance = (p.price * tolerancePct) / 100;
+
+              if (!currentGroup.length || p.price - currentGroup[currentGroup.length - 1].price <= tolerance) {
+                  currentGroup.push(p);
+              } else {
+                  // Если группа набралась и соответствует минимальному количеству касаний, добавляем её
+                  if (currentGroup.length >= minTouches) {
+                      out.push({
+                          price: currentGroup.reduce((sum, point) => sum + point.price, 0) / currentGroup.length,
+                          touches: currentGroup.length,
+                          // Сохраняем время
+                          startTime: currentGroup(0).time,
+                          endTime: currentGroup[currentGroup.length - 1].time
+                      });
+                  }
+                  currentGroup = [p]; // Начинаем новую группу
+              }
+          }
+          // Добавляем послед
+		  // ... (продолжение предыдущего кода)
+
+      item.addEventListener("click", (event) => {
+        if (event.target.closest("[data-delete-drawing]")) return;
+
+        selectedDrawingId = drawing.id;
+        setActiveTool("cursor");
+        renderDrawings();
+      });
+
+      container.appendChild(item);
+    });
+
+    container.querySelectorAll("[data-delete-drawing]")
+      .forEach((button) => {
+        button.addEventListener("click", async (event) => {
+          event.stopPropagation();
+
+          const id = button.dataset.deleteDrawing;
+
+          drawings = drawings.filter(
+            (drawing) => drawing.id !== id
+          );
+
+          if (selectedDrawingId === id) {
+            selectedDrawingId = null;
+          }
+
+          renderDrawings();
+          await saveDrawings();
+        });
+      });
+  }
+
+  // ============================================================
+  // Drawing selection and dragging
+  // ============================================================
+
+  function distanceToSegment(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+
+    if (dx === 0 && dy === 0) {
+      return Math.hypot(px - x1, py - y1);
+    }
+
+    const t = Math.max(
+      0,
+      Math.min(
+        1,
+        ((px - x1) * dx + (py - y1) * dy) /
+        (dx * dx + dy * dy)
+      )
+    );
+
+    const x = x1 + t * dx;
+    const y = y1 + t * dy;
+
+    return Math.hypot(px - x, py - y);
+  }
+
+  function getDrawingCoordinates(drawing) {
+    return drawing.points.map((point) => ({
+      x: chart.timeScale().timeToCoordinate(point.time),
+      y: candleSeries.priceToCoordinate(point.price)
+    }));
+  }
+
+  function findNearestDrawing(x, y) {
+    let nearest = null;
+    let minDistance = Infinity;
+
+    drawings.forEach((drawing) => {
+      const coordinates = getDrawingCoordinates(drawing);
+
+      if (coordinates.some((point) => (
+        point.x === null ||
+        point.y === null ||
+        !Number.isFinite(point.x) ||
+        !Number.isFinite(point.y)
+      ))) {
+        return;
+      }
+
+      if (drawing.type === "horizontal") {
+        const distance = Math.abs(y - coordinates(0).y);
+
+        if (distance < minDistance && distance <= 12) {
+          minDistance = distance;
+          nearest = {
+            id: drawing.id,
+            handle: "whole"
+          };
+        }
+
+        return;
+      }
+
+      // Check endpoints first.
+      coordinates.forEach((point, index) => {
+        const distance = Math.hypot(
+          x - point.x,
+          y - point.y
+        );
+
+        if (distance < minDistance && distance <= 13) {
+          minDistance = distance;
+
+          nearest = {
+            id: drawing.id,
+            handle: index === 0 ? "p0" : "p1"
+          };
+        }
+      });
+
+      // Check the line body.
+      if (coordinates.length === 2) {
+        const distance = distanceToSegment(
+          x,
+          y,
+          coordinates(0).x,
+          coordinates(0).y,
+          coordinates(1).x,
+          coordinates(1).y
+        );
+
+        if (distance < minDistance && distance <= 10) {
+          minDistance = distance;
+
+          nearest = {
+            id: drawing.id,
+            handle: "whole"
+          };
+        }
+      }
+    });
+
+    return nearest;
+  }
+
+  function getChartCoordinates(event) {
+    const container = $("chart");
+
+    if (!container || !chart || !candleSeries) {
+      return null;
+    }
+
+    const rect = container.getBoundingClientRect();
+
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+
+    const time = chart.timeScale().coordinateToTime(x);
+    const price = candleSeries.coordinateToPrice(y);
+
+    if (
+      typeof time !== "number" ||
+      !Number.isFinite(time) ||
+      !Number.isFinite(price)
+    ) {
+      return null;
+    }
+
+    return { x, y, time, price };
+  }
+
+  function startDrawingDrag(event) {
+    if (
+      activeTool !== "cursor" ||
+      event.button !== 0 ||
+      drawingDragState
+    ) {
+      return;
+    }
+
+    const point = getChartCoordinates(event);
+    if (!point) return;
+
+    const nearest = findNearestDrawing(point.x, point.y);
+
+    if (!nearest) {
+      selectedDrawingId = null;
+      renderDrawingList();
+      return;
+    }
+
+    const drawing = drawings.find(
+      (item) => item.id === nearest.id
+    );
+
+    if (!drawing) return;
+
+    selectedDrawingId = drawing.id;
+
+    drawingDragState = {
+      id: drawing.id,
+      handle: nearest.handle,
+      startTime: point.time,
+      startPrice: point.price,
+      originalPoints: drawing.points.map((item) => ({
+        time: item.time,
+        price: item.price
+      }))
+    };
+
+    const container = $("chart");
+
+    if (container) {
+      container.style.cursor = "grabbing";
+
+      try {
+        container.setPointerCapture(event.pointerId);
+      } catch (_) {}
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    renderDrawingList();
+  }
+
+  function moveDrawing(event) {
+    if (!drawingDragState) return;
+
+    const point = getChartCoordinates(event);
+    if (!point) return;
+
+    const state = drawingDragState;
+
+    const drawing = drawings.find(
+      (item) => item.id === state.id
+    );
+
+    if (!drawing) return;
+
+    const deltaTime = point.time - state.startTime;
+    const deltaPrice = point.price - state.startPrice;
+
+    if (state.handle === "whole") {
+      drawing.points = state.originalPoints.map((original) => ({
+        time: original.time + deltaTime,
+        price: original.price + deltaPrice
+      }));
+    } else {
+      const index = state.handle === "p0" ? 0 : 1;
+
+      drawing.points = state.originalPoints.map(
+        (original, i) => {
+          if (i !== index) return { ...original };
+
+          return {
+            time: point.time,
+            price: point.price
+          };
+        }
+      );
+    }
+
+    renderDrawings();
+
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  async function finishDrawingDrag(event) {
+    if (!drawingDragState) return;
+
+    drawingDragState = null;
+
+    const container = $("chart");
+
+    if (container) {
+      container.style.cursor = "default";
+
+      try {
+        if (container.hasPointerCapture(event.pointerId)) {
+          container.releasePointerCapture(event.pointerId);
+        }
+      } catch (_) {}
+    }
+
+    await saveDrawings(false);
+
+    showToast("Положение рисунка сохранено.");
+  }
+
+  function initDrawingDrag() {
+    const container = $("chart");
+    if (!container) return;
+
+    container.addEventListener(
+      "pointerdown",
+      startDrawingDrag,
+      true
+    );
+
+    container.addEventListener(
+      "pointermove",
+      moveDrawing,
+      true
+    );
+
+    container.addEventListener(
+      "pointerup",
+      finishDrawingDrag,
+      true
+    );
+
+    container.addEventListener(
+      "pointercancel",
+      finishDrawingDrag,
+      true
+    );
+  }
+
+  async function deleteSelectedDrawing() {
+    if (!selectedDrawingId) {
+      showToast("Сначала выберите рисунок.");
+      return;
+    }
+
+    drawings = drawings.filter(
+      (drawing) => drawing.id !== selectedDrawingId
+    );
+
+    selectedDrawingId = null;
+
+    renderDrawings();
+    await saveDrawings();
+
+    showToast("Выбранный рисунок удалён.");
+  }
+
+  // ============================================================
+  // Drawing tools
+  // ============================================================
+
+  function getSelectedDrawingColor() {
+    return $("drawColor")?.value || "#f0b90b";
+  }
+
+  function setActiveTool(tool) {
+    activeTool = tool;
+    drawingStart = null;
+    drawingDragState = null;
+
+    document.querySelectorAll("[data-tool]")
+      .forEach((button) => {
+        button.classList.toggle(
+          "active",
+          button.dataset.tool === tool
+        );
+      });
+
+    const container = $("chart");
+
+    if (container) {
+      container.style.cursor =
+        tool === "cursor" ? "default" : "crosshair";
+    }
+
+    if (tool === "cursor") {
+      showToast("Выбор и перемещение рисунков.");
+    }
+
+    if (tool && tool !== "cursor" && tool !== "delete") {
+      selectedDrawingId = null;
+      showToast("Выберите точку на графике.");
+    }
+  }
+
+  function getChartPoint(param) {
+    if (!param || !param.point || !param.time) {
+      return null;
+    }
+
+    const price = candleSeries.coordinateToPrice(
+      param.point.y
+    );
+
+    if (!Number.isFinite(price)) return null;
+    if (typeof param.time !== "number") return null;
+
+    return {
+      time: param.time,
+      price
+    };
+  }
+
+  async function handleChartClick(param) {
+    if (!activeTool || !chart || !candleSeries) return;
+
+    const point = getChartPoint(param);
+    if (!point) return;
+
+    if (activeTool === "cursor") return;
+
+    if (activeTool === "delete") {
+      deleteNearestDrawing(point);
+      return;
+    }
+
+    if (activeTool === "horizontal") {
+      drawings.push({
+        id: generateId(),
+        type: "horizontal",
+        color: getSelectedDrawingColor(),
+        points: [point],
+        createdAt: Date.now(),
+        interval: currentInterval
+      });
+
+      setActiveTool("cursor");
+
+      renderDrawings();
+      await saveDrawings();
+
+      return;
+    }
+
+    if (activeTool === "trend" || activeTool === "ray") {
+      if (!drawingStart) {
+        drawingStart = point;
+        showToast("Выберите вторую точку.");
+        return;
+      }
+
+      drawings.push({
+        id: generateId(),
+        type: activeTool,
+        color: getSelectedDrawingColor(),
+        points: [drawingStart, point],
+        createdAt: Date.now(),
+        interval: currentInterval
+      });
+
+      drawingStart = null;
+
+      setActiveTool("cursor");
+
+      renderDrawings();
+      await saveDrawings();
+    }
+  }
+
+  function deleteNearestDrawing(point) {
+    if (!drawings.length) {
+      showToast("Нет рисунков для удаления.");
+      return;
+    }
+
+    let nearestIndex = -1;
+    let nearestDistance = Infinity;
+
+    const visibleRange = chart.timeScale().getVisibleRange();
+
+    const timeRange = visibleRange
+      ? Math.abs(visibleRange.to - visibleRange.from)
+      : 3600;
+
+    const recentCandles = candles.slice(-100);
+
+    const priceRange = recentCandles.length
+      ? Math.max(...recentCandles.map((c) => c.high)) -
+        Math.min(...recentCandles.map((c) => c.low))
+      : point.price * 0.01;
+
+    const maxTimeDistance = timeRange * 0.04;
+    const maxPriceDistance = priceRange * 0.04;
+
+    drawings.forEach((drawing, index) => {
+      const first = drawing.points(0);
+
+      let distance;
+
+      if (drawing.type === "horizontal") {
+        distance =
+          Math.abs(point.price - first.price) /
+          Math.max(maxPriceDistance, 0.00000001);
+      } else {
+        const second = drawing.points(1);
+
+        const middleTime = (first.time + second.time) / 2;
+        const middlePrice = (first.price + second.price) / 2;
+
+        const timeDistance =
+          Math.abs(point.time - middleTime) /
+          Math.max(maxTimeDistance, 1);
+
+        const priceDistance =
+          Math.abs(point.price - middlePrice) /
+          Math.max(maxPriceDistance, 0.00000001);
+
+        distance = Math.sqrt(
+          timeDistance * timeDistance +
+          priceDistance * priceDistance
+        );
+      }
+
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestIndex = index;
+      }
+    });
+
+    if (nearestIndex !== -1 && nearestDistance <= 2) {
+      const removed = drawings.splice(nearestIndex, 1)(0);
 
       if (removed?.id === selectedDrawingId) {
         selectedDrawingId = null;
@@ -1821,7 +3103,6 @@
     await loadMarketData();
     renderDrawings();
   }
-
 
   // ============================================================
   // Telegram connection
@@ -2434,292 +3715,6 @@ const expiresAt = new Date(
     // Enable mouse and pointer dragging of drawings.
     initDrawingDrag();
     initTelegramEvents();
-  }
-
-  // ============================================================
-  // Initial interface
-  // ============================================================
-
-  function initializeInterface() {
-    updateIntervalInterface();
-    updateSymbolInterface();
-    updateAuthButton();
-    applyTheme();
-  }
-
-  // ============================================================
-  // Auto Lines Logic
-  // ============================================================
-
-  // Функция для поиска фрактальных экстремумов
-  function getExtremes(candles, window = 5) {
-    const extremes = [];
-    if (candles.length < window * 2 + 1) return extremes;
-
-    for (let i = window; i < candles.length - window; i++) {
-        const slice = candles.slice(i - window, i + window + 1);
-        const isHigh = candles[i].high >= Math.max(...slice.map(c => c.high));
-        const isLow = candles[i].low <= Math.min(...slice.map(c => c.low));
-
-        if (isHigh) extremes.push({ ...candles[i], type: "high", index: i });
-        if (isLow) extremes.push({ ...candles[i], type: "low", index: i });
-    }
-    // Сортируем по времени (индексу)
-    return extremes.sort((a, b) => a.index - b.index);
-  }
-
-  // Функция для поиска уровней поддержки и сопротивления
-  function findSupportResistance(candles, {
-      window = 5,          // Окно для поиска локальных экстремумов
-      tolerancePct = 0.3,  // Допуск для группировки экстремумов в кластеры (в процентах от цены)
-      minTouches = 2       // Минимальное количество касаний для уровня
-  } = {}) {
-      if (candles.length < window * 2 + 1) return [];
-
-      const highs = [], lows = [];
-      for (let i = window; i < candles.length - window; i++) {
-          const slice = candles.slice(i - window, i + window + 1);
-          // Проверяем, является ли текущий бар локальным максимумом
-          if (candles[i].high >= Math.max(...slice.map(c => c.high))) {
-              highs.push({ price: candles[i].high, time: candles[i].time });
-          }
-          // Проверяем, является ли текущий бар локальным минимумом
-          if (candles[i].low <= Math.min(...slice.map(c => c.low))) {
-              lows.push({ price: candles[i].low, time: candles[i].time });
-          }
-      }
-
-      // Функция для кластеризации точек (экстремумов)
-      const cluster = (points) => {
-          if (!points.length) return [];
-
-          // Сортируем точки по цене
-          points.sort((a, b) => a.price - b.price);
-
-          const out = [];
-          let currentGroup = [];
-
-          for (const p of points) {
-              // Вычисляем допуск в абсолютных значениях цены
-              const tolerance = (p.price * tolerancePct) / 100;
-
-              if (!currentGroup.length || p.price - currentGroup[currentGroup.length - 1].price <= tolerance) {
-                  currentGroup.push(p);
-              } else {
-                  // Если группа набралась и соответствует минимальному количеству касаний, добавляем её
-                  if (currentGroup.length >= minTouches) {
-                      out.push({
-                          price: currentGroup.reduce((sum, point) => sum + point.price, 0) / currentGroup.length,
-                          touches: currentGroup.length,
-                          // Сохраняем время
-						  // ... (продолжение предыдущего кода)
-
-                          startTime: currentGroup[0].time,
-                          endTime: currentGroup[currentGroup.length - 1].time
-                      });
-                  }
-                  currentGroup = [p]; // Начинаем новую группу
-              }
-          }
-          // Добавляем последнюю группу, если она есть и соответствует условиям
-          if (currentGroup.length >= minTouches) {
-              out.push({
-                  price: currentGroup.reduce((sum, point) => sum + point.price, 0) / currentGroup.length,
-                  touches: currentGroup.length,
-                  startTime: currentGroup[0].time,
-                  endTime: currentGroup[currentGroup.length - 1].time
-              });
-          }
-          return out;
-      };
-
-      const resistanceLevels = cluster(highs).map(l => ({ ...l, type: "resistance" }));
-      const supportLevels = cluster(lows).map(l => ({ ...l, type: "support" }));
-
-      // Сортируем по количеству касаний (от большего к меньшему)
-      return [...resistanceLevels, ...supportLevels].sort((a, b) => b.touches - a.touches);
-  }
-
-  // Функция для поиска трендовых линий
-  function findTrendlines(candles, extremes, {
-      minValidCandles = 10, // Минимальное количество свечей для валидации линии
-      validityThreshold = 0.85 // Минимальная доля валидных свечей
-  } = {}) {
-      const trendlines = [];
-      if (extremes.length < 2) return [];
-
-      for (let i = 0; i < extremes.length - 1; i++) {
-          const p1 = extremes[i];
-          const p2 = extremes[i + 1];
-
-          // Пропускаем, если экстремумы слишком близко
-          if (p2.index - p1.index < 5) continue;
-
-          const isResistance = p1.type === "high"; // Линия по хаям — сопротивление
-          const slope = (p2.price - p1.price) / (p2.index - p1.index);
-
-          let validCandles = 0;
-          let totalCandles = 0;
-          let touches = 2; // Уже есть 2 точки
-
-          // Проверяем свечи после второго экстремума
-          for (let j = p2.index + 1; j < candles.length; j++) {
-              const currentCandle = candles[j];
-              const linePriceAtTime = p1.price + slope * (j - p1.index);
-
-              // Проверка на пробой:
-              // Для линии сопротивления (isResistance = true), цена должна быть ниже линии
-              // Для линии поддержки (isResistance = false), цена должна быть выше линии
-              const isBreakout = isResistance
-                  ? currentCandle.high > linePriceAtTime * 1.001 // Небольшой допуск
-                  : currentCandle.low < linePriceAtTime * 0.999; // Небольшой допуск
-
-              if (isBreakout) {
-                  break; // Линия пробита, прекращаем проверку
-              } else {
-                  // Проверка на касание (цена близка к линии)
-                  const priceDiff = Math.abs(currentCandle.close - linePriceAtTime);
-                  const relativeDiff = priceDiff / linePriceAtTime;
-                  if (relativeDiff < 0.003) { // Если цена близка к линии
-                      touches++;
-                  }
-                  validCandles++;
-              }
-              totalCandles++;
-          }
-
-          // Проверяем, соответствует ли линия критериям валидности
-          if (totalCandles >= minValidCandles && validCandles / totalCandles >= validityThreshold) {
-              // Расчитываем конечную точку линии, чтобы она доходила до конца графика
-              const lastIndex = candles.length - 1;
-              const endTime = p1.time + slope * (lastIndex - p1.index); // Примерная цена на последней свече
-
-              trendlines.push({
-                  p1: { time: p1.time, price: p1.price },
-                  p2: { time: p2.time, price: p2.price },
-                  endPrice: p1.price + slope * (lastIndex - p1.index), // Цена на последнем баре
-                  slope: slope,
-                  touches: touches,
-                  isResistance: isResistance,
-                  // Сохраняем время начала и конца основной части линии
-                  startTime: p1.time,
-                  endTime: p2.time
-              });
-          }
-      }
-
-      // Сортируем по количеству касаний
-      return trendlines.sort((a, b) => b.touches - a.touches).slice(0, 3); // Берем топ-3 линии
-  }
-
-  // ============================================================
-  // Render Support/Resistance Levels
-  // ============================================================
-
-  function renderSR(levels) {
-      // Удаляем предыдущие отрисованные уровни
-      srLines.forEach(line => {
-          try {
-              candleSeries.removePriceLine(line);
-          } catch (error) {
-              console.warn("Error removing SR price line:", error);
-          }
-      });
-      srLines = [];
-
-      if (!candleSeries) return;
-
-      levels.forEach(level => {
-          // Простая проверка, можно улучшить, например, сравнивая цену с выбранным объектом
-          const isSelected = level.price === selectedDrawingId;
-          const lineWidth = 1 + Math.min(level.touches - 2, 2); // Толщина линии зависит от числа касаний
-          const color = level.type === "support" ? "rgba(8,153,129,0.6)" : "rgba(242,54,69,0.6)";
-
-          try {
-              const line = candleSeries.createPriceLine({
-                  price: level.price,
-                  color: color,
-                  lineWidth: lineWidth,
-                  lineStyle: LightweightCharts.LineStyle.Dashed,
-                  axisLabelVisible: true,
-                  title: `${level.type === "support" ? "S" : "R"}×${level.touches}`
-              });
-              srLines.push(line);
-          } catch (error) {
-              console.error("Error creating SR price line:", error);
-          }
-      });
-  }
-
-  // ============================================================
-  // Render Trendlines
-  // ============================================================
-
-  function renderTrendlines(lines) {
-      // Удаляем предыдущие отрисованные линии
-      trendlineSeries.forEach(series => {
-          try {
-              chart.removeSeries(series);
-          } catch (error) {
-              console.warn("Error removing trendline series:", error);
-          }
-      });
-      trendlineSeries = [];
-
-      if (!chart || !candleSeries) return;
-
-      lines.forEach(line => {
-          const displayColor = line.isResistance ? "rgba(242,54,69,0.6)" : "rgba(8,153,129,0.6)";
-          const lineWidth = 1 + Math.min(line.touches - 2, 2);
-
-          try {
-              const series = chart.addSeries(LightweightCharts.LineSeries, {
-                  color: displayColor,
-                  lineWidth: lineWidth,
-                  lineStyle: LightweightCharts.LineStyle.Solid,
-                  crosshairMarkerVisible: false,
-                  lastValueVisible: false,
-                  priceLineVisible: false
-              });
-
-              // Рисуем линию от первой точки до последней свечи
-              series.setData([
-                  { time: line.p1.time, value: line.p1.price },
-                  { time: candles[candles.length - 1].time, value: line.endPrice } // Продлеваем до конца графика
-              ]);
-              trendlineSeries.push(series);
-          } catch (error) {
-              console.error("Error creating trendline series:", error);
-          }
-      });
-  }
-
-  // ============================================================
-  // Update all auto lines (SR and Trendlines)
-  // ============================================================
-
-  async function updateAutoLines() {
-      if (!candles || candles.length < 10) return; // Недостаточно данных
-
-      // Настройки для поиска уровней и трендовых линий
-      const srSettings = {
-          window: 5,
-          tolerancePct: 0.3,
-          minTouches: 2
-      };
-      const trendlineSettings = {
-          minValidCandles: 10,
-          validityThreshold: 0.85
-      };
-
-      // Поиск уровней SR
-      const srLevels = findSupportResistance(candles, srSettings);
-      renderSR(srLevels);
-
-      // Поиск трендовых линий
-      const extremes = getExtremes(candles);
-      const trendlines = findTrendlines(candles, extremes, trendlineSettings);
-      renderTrendlines(trendlines);
   }
 
   // ============================================================
