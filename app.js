@@ -962,6 +962,10 @@ async function loadHourlyCandles() {
     if (marketTimer) clearInterval(marketTimer);
 
     marketTimer = setInterval(
+      refreshMarket,
+      UPDATE_INTERVAL
+    );
+  }
       if (hourlyLevelsTimer) {
   clearInterval(hourlyLevelsTimer);
 }
@@ -970,11 +974,7 @@ hourlyLevelsTimer = setInterval(
   loadHourlyCandles,
   5 * 60 * 1000
 );
-//      refreshMarket,
-//      UPDATE_INTERVAL
-//    );
-  }
-
+  
   // ============================================================
   // Market information
   // ============================================================
