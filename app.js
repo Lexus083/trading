@@ -1227,6 +1227,7 @@ async function loadDrawings() {
     });
 
     renderDrawingList();
+    renderAutomaticTrendlines();
   }
 
 // ============================================================
@@ -1331,6 +1332,113 @@ function findAutomaticTrend(highs, lows) {
   }
 
   return { descending, ascending };
+}
+
+  // ============================================================
+// Render automatic trendlines
+// ============================================================
+
+function clearAutomaticTrendlines() {
+  if (!chart) return;
+
+  automaticTrendSeries.forEach((series) => {
+    try {
+      chart.removeSeries(series);
+    } catch (error) {
+      console.warn(
+        "Cannot remove automatic trendline:",
+        error
+      );
+    }
+  });
+
+  automaticTrendSeries = [];
+}
+
+function renderAutomaticTrendlines() {
+  clearAutomaticTrendlines();
+
+  if (
+    !chart ||
+    !candleSeries ||
+    currentInterval !== AUTO_TREND_CONFIG.interval ||
+    !AUTO_TREND_CONFIG.enabled ||
+    candles.length < AUTO_TREND_CONFIG.minLength
+  ) {
+    return;
+  }
+
+  const confirmedCandles = candles.slice(
+    0,
+    Math.max(0, candles.length - AUTO_TREND_CONFIG.pivotRight)
+  );
+
+  const { highs, lows } = findSwingPoints(confirmedCandles);
+
+  const trends = findAutomaticTrend(highs, lows);
+
+  function drawTrend(trend, color) {
+    if (!trend) return;
+
+    const { first, second } = trend;
+
+    const lineSeries = chart.addSeries(
+      LightweightCharts.LineSeries,
+      {
+        color,
+        lineWidth: AUTO_TREND_CONFIG.lineWidth,
+        lineStyle: LightweightCharts.LineStyle.Solid,
+        crosshairMarkerVisible: false,
+        lastValueVisible: false,
+        priceLineVisible: false
+      }
+    );
+
+    const barsBetween = second.index - first.index;
+
+    const slope =
+      (second.price - first.price) / barsBetween;
+
+    const projectionBars = Math.min(
+      2000,
+      Math.max(200, barsBetween)
+    );
+
+    const endIndex = Math.min(
+      candles.length - 1,
+      second.index + projectionBars
+    );
+
+    const endPrice =
+      second.price + slope * (endIndex - second.index);
+
+    lineSeries.setData([
+      {
+        time: first.time,
+        value: first.price
+      },
+      {
+        time: second.time,
+        value: second.price
+      },
+      {
+        time: candles[endIndex].time,
+        value: endPrice
+      }
+    ]);
+
+    automaticTrendSeries.push(lineSeries);
+  }
+
+  drawTrend(
+    trends.descending,
+    AUTO_TREND_CONFIG.descendingColor
+  );
+
+  drawTrend(
+    trends.ascending,
+    AUTO_TREND_CONFIG.ascendingColor
+  );
 }
   
   // ============================================================
