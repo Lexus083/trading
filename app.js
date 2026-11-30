@@ -1374,7 +1374,7 @@ function renderAutomaticTrendlines() {
  // );
   const { highs, lows } = findSwingPoints(candles);
 
-  const { highs, lows } = findSwingPoints(confirmedCandles);
+ // const { highs, lows } = findSwingPoints(confirmedCandles);
 
   const trends = findAutomaticTrend(highs, lows);
 
