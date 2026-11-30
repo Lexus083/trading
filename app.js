@@ -1229,6 +1229,110 @@ async function loadDrawings() {
     renderDrawingList();
   }
 
+// ============================================================
+// Automatic trendline calculations
+// ============================================================
+
+function findSwingPoints(sourceCandles) {
+  const highs = [];
+  const lows = [];
+
+  const left = AUTO_TREND_CONFIG.pivotLeft;
+  const right = AUTO_TREND_CONFIG.pivotRight;
+
+  for (
+    let i = left;
+    i < sourceCandles.length - right;
+    i++
+  ) {
+    const current = sourceCandles[i];
+
+    let isHigh = true;
+    let isLow = true;
+
+    for (let j = i - left; j <= i + right; j++) {
+      if (j === i) continue;
+
+      if (sourceCandles[j].high >= current.high) {
+        isHigh = false;
+      }
+
+      if (sourceCandles[j].low <= current.low) {
+        isLow = false;
+      }
+
+      if (!isHigh && !isLow) break;
+    }
+
+    if (isHigh) {
+      highs.push({
+        index: i,
+        time: current.time,
+        price: current.high
+      });
+    }
+
+    if (isLow) {
+      lows.push({
+        index: i,
+        time: current.time,
+        price: current.low
+      });
+    }
+  }
+
+  return { highs, lows };
+}
+
+function findAutomaticTrend(highs, lows) {
+  let descending = null;
+  let ascending = null;
+
+  // Последние два понижающихся максимума
+  for (let i = highs.length - 1; i >= 1; i--) {
+    const first = highs[i - 1];
+    const second = highs[i];
+
+    const distance = second.index - first.index;
+
+    const movePercent =
+      ((first.price - second.price) / first.price) * 100;
+
+    if (
+      distance >= AUTO_TREND_CONFIG.minDistance &&
+      distance >= AUTO_TREND_CONFIG.minLength &&
+      distance <= AUTO_TREND_CONFIG.maxLength &&
+      movePercent >= AUTO_TREND_CONFIG.minMovePercent
+    ) {
+      descending = { first, second };
+      break;
+    }
+  }
+
+  // Последние два повышающихся минимума
+  for (let i = lows.length - 1; i >= 1; i--) {
+    const first = lows[i - 1];
+    const second = lows[i];
+
+    const distance = second.index - first.index;
+
+    const movePercent =
+      ((second.price - first.price) / first.price) * 100;
+
+    if (
+      distance >= AUTO_TREND_CONFIG.minDistance &&
+      distance >= AUTO_TREND_CONFIG.minLength &&
+      distance <= AUTO_TREND_CONFIG.maxLength &&
+      movePercent >= AUTO_TREND_CONFIG.minMovePercent
+    ) {
+      ascending = { first, second };
+      break;
+    }
+  }
+
+  return { descending, ascending };
+}
+  
   // ============================================================
   // Drawing list
   // ============================================================
