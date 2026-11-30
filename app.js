@@ -1789,6 +1789,10 @@ async function loadDrawings() {
     // Отменяем актуальность предыдущего запроса Binance
     marketRequestId++;
     isLoadingMarket = false;
+    // Отменяем предыдущую загрузку рисунков
+    drawingsRequestId++;
+    isLoadingDrawings = false;
+    
     lastCandleTime = null;
     
     currentSymbol = symbol;
