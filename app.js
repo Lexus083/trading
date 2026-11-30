@@ -62,6 +62,7 @@
 
   let isLoadingMarket = false;
   let isLoadingDrawings = false;
+  let drawingsRequestId = 0;
   let chartReady = false;
   let authInitialized = false;
   let telegramStatusTimer = null;
@@ -946,59 +947,77 @@
   // Load drawings
   // ============================================================
 
-  async function loadDrawings() {
-    if (isLoadingDrawings) return;
+async function loadDrawings() {
+  const requestId = ++drawingsRequestId;
 
-    isLoadingDrawings = true;
+  const symbolAtStart = currentSymbol;
+  const userAtStart = currentUser?.id || null;
 
-    const symbolAtStart = currentSymbol;
-    const userAtStart = currentUser?.id || null;
+  isLoadingDrawings = true;
 
-    try {
-      const localDrawings = migrateOldLocalDrawings();
+  try {
+    const localDrawings = migrateOldLocalDrawings();
 
-      drawings = localDrawings;
+    // Показываем локальные рисунки для выбранного инструмента
+    if (
+      requestId !== drawingsRequestId ||
+      symbolAtStart !== currentSymbol ||
+      userAtStart !== (currentUser?.id || null)
+    ) {
+      return;
+    }
 
-      if (currentUser && supabaseClient) {
-        const { data, error } = await supabaseClient
-          .from("chart_drawings")
-          .select("drawings")
-          .eq("user_id", currentUser.id)
-          .eq("symbol", currentSymbol)
-          .eq("interval", DRAWINGS_INTERVAL)
-          .maybeSingle();
+    drawings = localDrawings;
 
-        if (
-          symbolAtStart !== currentSymbol ||
-          userAtStart !== (currentUser?.id || null)
-        ) {
-          return;
-        }
+    if (currentUser && supabaseClient) {
+      const { data, error } = await supabaseClient
+        .from("chart_drawings")
+        .select("drawings")
+        .eq("user_id", currentUser.id)
+        .eq("symbol", symbolAtStart)
+        .eq("interval", "ALL")
+        .maybeSingle();
 
-        if (error) {
-          console.error("Supabase drawings load error:", error);
-          showToast("Ошибка загрузки рисунков Supabase.");
-        } else if (data && Array.isArray(data.drawings)) {
-          drawings = mergeDrawings(
-            localDrawings,
-            data.drawings
-          );
-        }
+      // Проверяем, не началась ли более новая загрузка
+      if (
+        requestId !== drawingsRequestId ||
+        symbolAtStart !== currentSymbol ||
+        userAtStart !== (currentUser?.id || null)
+      ) {
+        return;
       }
 
-      if (symbolAtStart !== currentSymbol) return;
+      if (error) {
+        console.error("Ошибка загрузки рисунков:", error);
+      } else if (data && Array.isArray(data.drawings)) {
+        drawings = data.drawings
+          .map(normalizeDrawing)
+          .filter(Boolean);
+      }
+    }
 
-      selectedDrawingId = null;
-      saveLocalDrawings();
-      renderDrawings();
+    if (
+      requestId !== drawingsRequestId ||
+      symbolAtStart !== currentSymbol ||
+      userAtStart !== (currentUser?.id || null)
+    ) {
+      return;
+    }
 
-    } catch (error) {
-      console.error("Drawings load error:", error);
-      showToast("Не удалось загрузить рисунки.");
-    } finally {
+    selectedDrawingId = null;
+
+    saveLocalDrawings();
+    renderDrawings();
+
+  } catch (error) {
+    console.error("Ошибка loadDrawings():", error);
+
+  } finally {
+    if (requestId === drawingsRequestId) {
       isLoadingDrawings = false;
     }
   }
+}
 
   // ============================================================
   // Save drawings
