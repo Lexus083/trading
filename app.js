@@ -52,6 +52,8 @@
   let drawings = [];
 
   let renderedDrawingSeries = [];
+  let srLines = []; // Для уровней поддержки/сопротивления
+  let trendlineSeries = []; // Для трендовых линий
 
   let activeTool = "cursor";
   let drawingStart = null;
@@ -114,14 +116,12 @@
   }
 
   function formatPrice(value) {
-    const number = Number(value);
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "—";
 
-    if (!Number.isFinite(number)) return "—";
-
-    return number.toLocaleString("en-US", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 8
-    });
+    // Адаптивное форматирование цены
+    const digits = n >= 1000 ? 2 : n >= 1 ? 4 : n >= 0.01 ? 6 : 8;
+    return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: digits });
   }
 
   function showToast(message) {
@@ -154,16 +154,11 @@
       element.classList.add("error");
     }
 
-    const dot = element.querySelector(".status-dot");
-
-    if (dot) {
-      element.textContent = "";
-      element.appendChild(dot);
-      element.appendChild(document.createTextNode(" " + message));
-    } else {
-      element.textContent = message;
-    }
+    const dot = element.querySelector(".status-dot") || document.createElement("span");
+    dot.className = "status-dot";
+    element.replaceChildren(dot, document.createTextNode(" " + message));
   }
+
 
   function setChartLoading(visible, message) {
     const element = $("chartLoading");
@@ -372,6 +367,14 @@
         });
 
         if (!response.ok) {
+          // Обработка ошибок API, например, 429 Too Many Requests
+          if (response.status === 429 || response.status === 418) {
+            const retryAfter = response.headers.get('Retry-After');
+            const delay = retryAfter ? parseInt(retryAfter) * 1000 : 5000; // Задержка в миллисекундах
+            console.warn(`Binance API rate limit exceeded on ${host}. Retrying after ${delay}ms.`);
+            await new Promise(resolve => setTimeout(resolve, delay));
+            continue; // Повторяем запрос к тому же хосту или переходим к следующему
+          }
           throw new Error(`Binance API HTTP ${response.status}`);
         }
 
@@ -616,7 +619,7 @@
 
       const data = await binanceRequest(query);
 
-      if (requestId !== marketRequestId) return;
+      if (requestId !== marketRequestId) return; // Проверка на устаревший запрос
 
       if (!Array.isArray(data) || !data.length) {
         throw new Error("Empty candle data.");
@@ -672,12 +675,14 @@
         }))
       );
 
-      lastCandleTime = candles[candles.length - 1].time;
+      lastCandleTime = candles.length > 0 ? candles[candles.length - 1].time : null;
 
       updateMarketInfo();
       chart.timeScale().fitContent();
 
+      // Обновление рисунков и автоматических линий
       renderDrawings();
+      await updateAutoLines();
 
       setChartLoading(false);
       setConnectionStatus("Binance Futures", "connected");
@@ -703,7 +708,8 @@
       }
     }
   }
-    // ============================================================
+
+  // ============================================================
   // Live updates
   // ============================================================
 
@@ -711,7 +717,8 @@
     if (
       !chartReady ||
       isLoadingMarket ||
-      !lastCandleTime
+      !lastCandleTime ||
+      !candles.length
     ) {
       return;
     }
@@ -756,8 +763,6 @@
 
       if (candle.time < lastCandleTime) return;
 
-      const isNewCandle = candle.time > lastCandleTime;
-
       candleSeries.update({
         time: candle.time,
         open: candle.open,
@@ -795,16 +800,12 @@
 
       updateMarketInfo();
 
-      // Rebuild automatic 15m trendlines only when a new candle arrives.
-      if (
-        isNewCandle &&
-        currentInterval === AUTO_TREND_CONFIG.interval
-      ) {
-        renderDrawings();
-      }
-
       setText("lastUpdate", new Date().toLocaleTimeString());
       setConnectionStatus("Binance Futures", "connected");
+
+      // Обновление автоматических линий при обновлении данных
+      await updateAutoLines();
+
 
     } catch (error) {
       console.error("Live update error:", error);
@@ -850,7 +851,7 @@
       return null;
     }
 
-    if (!["horizontal", "trend", "ray"].includes(drawing.type)) {
+    if (\!["horizontal", "trend", "ray"].includes(drawing.type)) {
       return null;
     }
 
@@ -1075,196 +1076,6 @@
     renderedDrawingSeries = [];
   }
 
-  // ============================================================
-  // Automatic 15m trendlines (confirmed swing highs / lows)
-  // ============================================================
-
-  const AUTO_TREND_CONFIG = {
-    interval: "15m",
-    leftBars: 2,
-    rightBars: 2,
-
-    // Минимальное изменение между двумя swing-точками.
-    // 0.3 означает 0.3% от цены первой точки.
-    minMovePercent: 0.3,
-
-    highColor: "#f59e0b",
-    lowColor: "#22c55e"
-  };
-
-  function getClosedCandlesForAutoTrendlines() {
-    if (currentInterval !== AUTO_TREND_CONFIG.interval) return [];
-
-    const intervalSeconds = 15 * 60;
-    const nowSeconds = Math.floor(Date.now() / 1000);
-
-    return candles.filter((candle) => (
-      Number.isFinite(candle.time) &&
-      candle.time + intervalSeconds <= nowSeconds
-    ));
-  }
-
-  function findSwingPoints(sourceCandles, field) {
-    const left = AUTO_TREND_CONFIG.leftBars;
-    const right = AUTO_TREND_CONFIG.rightBars;
-    const points = [];
-
-    for (let i = left; i < sourceCandles.length - right; i++) {
-      const value = sourceCandles[i][field];
-      if (!Number.isFinite(value)) continue;
-
-      let isExtreme = true;
-
-      for (let j = i - left; j <= i + right; j++) {
-        if (j === i) continue;
-
-        const neighbor = sourceCandles[j][field];
-
-        if (!Number.isFinite(neighbor)) {
-          isExtreme = false;
-          break;
-        }
-
-        if (field === "high" ? value <= neighbor : value >= neighbor) {
-          isExtreme = false;
-          break;
-        }
-      }
-
-      if (isExtreme) {
-        points.push({
-          time: sourceCandles[i].time,
-          price: value
-        });
-      }
-    }
-
-    return points;
-  }
-
-  function makeProjectedTrendData(first, second, lastCandle) {
-    if (!first || !second || !lastCandle || second.time <= first.time) {
-      return null;
-    }
-
-    const slope =
-      (second.price - first.price) /
-      (second.time - first.time);
-
-    const endTime = lastCandle.time;
-
-    if (endTime <= second.time) return null;
-
-    const endPrice =
-      second.price + slope * (endTime - second.time);
-
-    if (!Number.isFinite(endPrice)) return null;
-
-    return [
-      { time: first.time, value: first.price },
-      { time: second.time, value: second.price },
-      { time: endTime, value: endPrice }
-    ];
-  }
-
-  function renderAutomaticTrendlines() {
-    if (
-      !chart ||
-      currentInterval !== AUTO_TREND_CONFIG.interval
-    ) {
-      return;
-    }
-
-    const closedCandles = getClosedCandlesForAutoTrendlines();
-
-    if (closedCandles.length < 10) return;
-
-    const swingHighs = findSwingPoints(closedCandles, "high");
-    const swingLows = findSwingPoints(closedCandles, "low");
-
-    const lastCandle = closedCandles[closedCandles.length - 1];
-
-    const candidates = [];
-
-    // Нисходящая линия: второй максимум ниже первого.
-    if (swingHighs.length >= 2) {
-      const first = swingHighs[swingHighs.length - 2];
-      const second = swingHighs[swingHighs.length - 1];
-
-      const declinePercent = first.price > 0
-        ? ((first.price - second.price) / first.price) * 100
-        : 0;
-
-      if (
-        second.time > first.time &&
-        second.price < first.price &&
-        declinePercent >= AUTO_TREND_CONFIG.minMovePercent
-      ) {
-        candidates.push({
-          color: AUTO_TREND_CONFIG.highColor,
-          data: makeProjectedTrendData(first, second, lastCandle)
-        });
-      }
-    }
-
-    // Восходящая линия: второй минимум выше первого.
-    if (swingLows.length >= 2) {
-      const first = swingLows[swingLows.length - 2];
-      const second = swingLows[swingLows.length - 1];
-
-      const risePercent = first.price > 0
-        ? ((second.price - first.price) / first.price) * 100
-        : 0;
-
-      if (
-        second.time > first.time &&
-        second.price > first.price &&
-        risePercent >= AUTO_TREND_CONFIG.minMovePercent
-      ) {
-        candidates.push({
-          color: AUTO_TREND_CONFIG.lowColor,
-          data: makeProjectedTrendData(first, second, lastCandle)
-        });
-      }
-    }
-
-    candidates.forEach((candidate) => {
-      if (!candidate.data) return;
-
-      try {
-        const series = chart.addSeries(
-          LightweightCharts.LineSeries,
-          {
-            color: candidate.color,
-            lineWidth: 2,
-            lineStyle: LightweightCharts.LineStyle.Solid,
-            crosshairMarkerVisible: false,
-            lastValueVisible: false,
-            priceLineVisible: false,
-            priceFormat: {
-              type: "price",
-              precision: 8,
-              minMove: 0.00000001
-            }
-          }
-        );
-
-        series.setData(candidate.data);
-
-        renderedDrawingSeries.push({
-          type: "series",
-          series
-        });
-
-      } catch (error) {
-        console.error(
-          "Automatic trendline rendering error:",
-          error
-        );
-      }
-    });
-  }
-
   function renderDrawings() {
     if (!chart || !candleSeries) return;
 
@@ -1334,10 +1145,10 @@
       }
     });
 
-    renderAutomaticTrendlines();
     renderDrawingList();
   }
-    // ============================================================
+
+  // ============================================================
   // Drawing list
   // ============================================================
 
@@ -1396,6 +1207,14 @@
       `;
 
       // Clicking the item selects the drawing.
+      item.addEventListener("click", (event) => {
+        if (event.target.closest("[data-delete-drawing]")) return;
+
+        selectedDrawingId = drawing.id;
+        setActiveTool("cursor");
+        renderDrawings();
+		// ... (продолжение предыдущего кода)
+
       item.addEventListener("click", (event) => {
         if (event.target.closest("[data-delete-drawing]")) return;
 
@@ -1722,7 +1541,7 @@
     selectedDrawingId = null;
 
     renderDrawings();
-    await saveDrawings(false);
+    await saveDrawings();
 
     showToast("Выбранный рисунок удалён.");
   }
@@ -1973,6 +1792,10 @@
     drawings = [];
     selectedDrawingId = null;
     clearRenderedDrawings();
+    srLines.forEach(line => candleSeries.removePriceLine(line)); // Очистка SR
+    srLines = [];
+    trendlineSeries.forEach(series => chart.removeSeries(series)); // Очистка трендовых
+    trendlineSeries = [];
 
     await loadMarketData();
     await loadDrawings();
@@ -1999,7 +1822,9 @@
     await loadMarketData();
     renderDrawings();
   }
-    // ============================================================
+
+
+  // ============================================================
   // Telegram connection
   // ============================================================
 
@@ -2122,14 +1947,14 @@
 
       const code = generateTelegramCode();
 
-      const { data: timeData, error: timeError } =
-        await supabaseClient.rpc("get_database_time");
+const { data: timeData, error: timeError } =
+  await supabaseClient.rpc("get_database_time");
 
-      if (timeError) throw timeError;
+if (timeError) throw timeError;
 
-      const expiresAt = new Date(
-        new Date(timeData).getTime() + 30 * 60 * 1000
-      ).toISOString();
+const expiresAt = new Date(
+  new Date(timeData).getTime() + 30 * 60 * 1000
+).toISOString();
 
       const { error: insertError } = await supabaseClient
         .from("telegram_link_codes")
@@ -2428,6 +2253,7 @@
     }
   }
 
+
   // ============================================================
   // Auth initialization
   // ============================================================
@@ -2609,6 +2435,292 @@
     // Enable mouse and pointer dragging of drawings.
     initDrawingDrag();
     initTelegramEvents();
+  }
+
+  // ============================================================
+  // Initial interface
+  // ============================================================
+
+  function initializeInterface() {
+    updateIntervalInterface();
+    updateSymbolInterface();
+    updateAuthButton();
+    applyTheme();
+  }
+
+  // ============================================================
+  // Auto Lines Logic
+  // ============================================================
+
+  // Функция для поиска фрактальных экстремумов
+  function getExtremes(candles, window = 5) {
+    const extremes = [];
+    if (candles.length < window * 2 + 1) return extremes;
+
+    for (let i = window; i < candles.length - window; i++) {
+        const slice = candles.slice(i - window, i + window + 1);
+        const isHigh = candles[i].high >= Math.max(...slice.map(c => c.high));
+        const isLow = candles[i].low <= Math.min(...slice.map(c => c.low));
+
+        if (isHigh) extremes.push({ ...candles[i], type: "high", index: i });
+        if (isLow) extremes.push({ ...candles[i], type: "low", index: i });
+    }
+    // Сортируем по времени (индексу)
+    return extremes.sort((a, b) => a.index - b.index);
+  }
+
+  // Функция для поиска уровней поддержки и сопротивления
+  function findSupportResistance(candles, {
+      window = 5,          // Окно для поиска локальных экстремумов
+      tolerancePct = 0.3,  // Допуск для группировки экстремумов в кластеры (в процентах от цены)
+      minTouches = 2       // Минимальное количество касаний для уровня
+  } = {}) {
+      if (candles.length < window * 2 + 1) return [];
+
+      const highs = [], lows = [];
+      for (let i = window; i < candles.length - window; i++) {
+          const slice = candles.slice(i - window, i + window + 1);
+          // Проверяем, является ли текущий бар локальным максимумом
+          if (candles[i].high >= Math.max(...slice.map(c => c.high))) {
+              highs.push({ price: candles[i].high, time: candles[i].time });
+          }
+          // Проверяем, является ли текущий бар локальным минимумом
+          if (candles[i].low <= Math.min(...slice.map(c => c.low))) {
+              lows.push({ price: candles[i].low, time: candles[i].time });
+          }
+      }
+
+      // Функция для кластеризации точек (экстремумов)
+      const cluster = (points) => {
+          if (!points.length) return [];
+
+          // Сортируем точки по цене
+          points.sort((a, b) => a.price - b.price);
+
+          const out = [];
+          let currentGroup = [];
+
+          for (const p of points) {
+              // Вычисляем допуск в абсолютных значениях цены
+              const tolerance = (p.price * tolerancePct) / 100;
+
+              if (!currentGroup.length || p.price - currentGroup[currentGroup.length - 1].price <= tolerance) {
+                  currentGroup.push(p);
+              } else {
+                  // Если группа набралась и соответствует минимальному количеству касаний, добавляем её
+                  if (currentGroup.length >= minTouches) {
+                      out.push({
+                          price: currentGroup.reduce((sum, point) => sum + point.price, 0) / currentGroup.length,
+                          touches: currentGroup.length,
+                          // Сохраняем время
+						  // ... (продолжение предыдущего кода)
+
+                          startTime: currentGroup[0].time,
+                          endTime: currentGroup[currentGroup.length - 1].time
+                      });
+                  }
+                  currentGroup = [p]; // Начинаем новую группу
+              }
+          }
+          // Добавляем последнюю группу, если она есть и соответствует условиям
+          if (currentGroup.length >= minTouches) {
+              out.push({
+                  price: currentGroup.reduce((sum, point) => sum + point.price, 0) / currentGroup.length,
+                  touches: currentGroup.length,
+                  startTime: currentGroup[0].time,
+                  endTime: currentGroup[currentGroup.length - 1].time
+              });
+          }
+          return out;
+      };
+
+      const resistanceLevels = cluster(highs).map(l => ({ ...l, type: "resistance" }));
+      const supportLevels = cluster(lows).map(l => ({ ...l, type: "support" }));
+
+      // Сортируем по количеству касаний (от большего к меньшему)
+      return [...resistanceLevels, ...supportLevels].sort((a, b) => b.touches - a.touches);
+  }
+
+  // Функция для поиска трендовых линий
+  function findTrendlines(candles, extremes, {
+      minValidCandles = 10, // Минимальное количество свечей для валидации линии
+      validityThreshold = 0.85 // Минимальная доля валидных свечей
+  } = {}) {
+      const trendlines = [];
+      if (extremes.length < 2) return [];
+
+      for (let i = 0; i < extremes.length - 1; i++) {
+          const p1 = extremes[i];
+          const p2 = extremes[i + 1];
+
+          // Пропускаем, если экстремумы слишком близко
+          if (p2.index - p1.index < 5) continue;
+
+          const isResistance = p1.type === "high"; // Линия по хаям — сопротивление
+          const slope = (p2.price - p1.price) / (p2.index - p1.index);
+
+          let validCandles = 0;
+          let totalCandles = 0;
+          let touches = 2; // Уже есть 2 точки
+
+          // Проверяем свечи после второго экстремума
+          for (let j = p2.index + 1; j < candles.length; j++) {
+              const currentCandle = candles[j];
+              const linePriceAtTime = p1.price + slope * (j - p1.index);
+
+              // Проверка на пробой:
+              // Для линии сопротивления (isResistance = true), цена должна быть ниже линии
+              // Для линии поддержки (isResistance = false), цена должна быть выше линии
+              const isBreakout = isResistance
+                  ? currentCandle.high > linePriceAtTime * 1.001 // Небольшой допуск
+                  : currentCandle.low < linePriceAtTime * 0.999; // Небольшой допуск
+
+              if (isBreakout) {
+                  break; // Линия пробита, прекращаем проверку
+              } else {
+                  // Проверка на касание (цена близка к линии)
+                  const priceDiff = Math.abs(currentCandle.close - linePriceAtTime);
+                  const relativeDiff = priceDiff / linePriceAtTime;
+                  if (relativeDiff < 0.003) { // Если цена близка к линии
+                      touches++;
+                  }
+                  validCandles++;
+              }
+              totalCandles++;
+          }
+
+          // Проверяем, соответствует ли линия критериям валидности
+          if (totalCandles >= minValidCandles && validCandles / totalCandles >= validityThreshold) {
+              // Расчитываем конечную точку линии, чтобы она доходила до конца графика
+              const lastIndex = candles.length - 1;
+              const endTime = p1.time + slope * (lastIndex - p1.index); // Примерная цена на последней свече
+
+              trendlines.push({
+                  p1: { time: p1.time, price: p1.price },
+                  p2: { time: p2.time, price: p2.price },
+                  endPrice: p1.price + slope * (lastIndex - p1.index), // Цена на последнем баре
+                  slope: slope,
+                  touches: touches,
+                  isResistance: isResistance,
+                  // Сохраняем время начала и конца основной части линии
+                  startTime: p1.time,
+                  endTime: p2.time
+              });
+          }
+      }
+
+      // Сортируем по количеству касаний
+      return trendlines.sort((a, b) => b.touches - a.touches).slice(0, 3); // Берем топ-3 линии
+  }
+
+  // ============================================================
+  // Render Support/Resistance Levels
+  // ============================================================
+
+  function renderSR(levels) {
+      // Удаляем предыдущие отрисованные уровни
+      srLines.forEach(line => {
+          try {
+              candleSeries.removePriceLine(line);
+          } catch (error) {
+              console.warn("Error removing SR price line:", error);
+          }
+      });
+      srLines = [];
+
+      if (!candleSeries) return;
+
+      levels.forEach(level => {
+          // Простая проверка, можно улучшить, например, сравнивая цену с выбранным объектом
+          const isSelected = level.price === selectedDrawingId;
+          const lineWidth = 1 + Math.min(level.touches - 2, 2); // Толщина линии зависит от числа касаний
+          const color = level.type === "support" ? "rgba(8,153,129,0.6)" : "rgba(242,54,69,0.6)";
+
+          try {
+              const line = candleSeries.createPriceLine({
+                  price: level.price,
+                  color: color,
+                  lineWidth: lineWidth,
+                  lineStyle: LightweightCharts.LineStyle.Dashed,
+                  axisLabelVisible: true,
+                  title: `${level.type === "support" ? "S" : "R"}×${level.touches}`
+              });
+              srLines.push(line);
+          } catch (error) {
+              console.error("Error creating SR price line:", error);
+          }
+      });
+  }
+
+  // ============================================================
+  // Render Trendlines
+  // ============================================================
+
+  function renderTrendlines(lines) {
+      // Удаляем предыдущие отрисованные линии
+      trendlineSeries.forEach(series => {
+          try {
+              chart.removeSeries(series);
+          } catch (error) {
+              console.warn("Error removing trendline series:", error);
+          }
+      });
+      trendlineSeries = [];
+
+      if (!chart || !candleSeries) return;
+
+      lines.forEach(line => {
+          const displayColor = line.isResistance ? "rgba(242,54,69,0.6)" : "rgba(8,153,129,0.6)";
+          const lineWidth = 1 + Math.min(line.touches - 2, 2);
+
+          try {
+              const series = chart.addSeries(LightweightCharts.LineSeries, {
+                  color: displayColor,
+                  lineWidth: lineWidth,
+                  lineStyle: LightweightCharts.LineStyle.Solid,
+                  crosshairMarkerVisible: false,
+                  lastValueVisible: false,
+                  priceLineVisible: false
+              });
+
+              // Рисуем линию от первой точки до последней свечи
+              series.setData([
+                  { time: line.p1.time, value: line.p1.price },
+                  { time: candles[candles.length - 1].time, value: line.endPrice } // Продлеваем до конца графика
+              ]);
+              trendlineSeries.push(series);
+          } catch (error) {
+              console.error("Error creating trendline series:", error);
+          }
+      });
+  }
+
+  // ============================================================
+  // Update all auto lines (SR and Trendlines)
+  // ============================================================
+
+  async function updateAutoLines() {
+      if (!candles || candles.length < 10) return; // Недостаточно данных
+
+      // Настройки для поиска уровней и трендовых линий
+      const srSettings = {
+          window: 5,
+          tolerancePct: 0.3,
+          minTouches: 2
+      };
+      const trendlineSettings = {
+          minValidCandles: 10,
+          validityThreshold: 0.85
+      };
+
+      // Поиск уровней SR
+      const srLevels = findSupportResistance(candles, srSettings);
+      renderSR(srLevels);
+
+      // Поиск трендовых линий
+      const extremes = getExtremes(candles);
+      const trendlines = findTrendlines(candles, extremes, trendlineSettings);
+      renderTrendlines(trendlines);
   }
 
   // ============================================================
