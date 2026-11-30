@@ -851,7 +851,7 @@
       return null;
     }
 
-    if (\!["horizontal", "trend", "ray"].includes(drawing.type)) {
+    if (!["horizontal", "trend", "ray"].includes(drawing.type)) {
       return null;
     }
 
