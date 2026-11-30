@@ -1368,14 +1368,26 @@ function renderAutomaticTrendlines() {
     return;
   }
 
-  const confirmedCandles = candles.slice(
-    0,
-    Math.max(0, candles.length - AUTO_TREND_CONFIG.pivotRight)
-  );
+ // const confirmedCandles = candles.slice(
+ //   0,
+ //   Math.max(0, candles.length - AUTO_TREND_CONFIG.pivotRight)
+ // );
+  const { highs, lows } = findSwingPoints(candles);
 
   const { highs, lows } = findSwingPoints(confirmedCandles);
 
   const trends = findAutomaticTrend(highs, lows);
+
+  console.log("AUTO TREND DIAGNOSTICS", {
+  interval: currentInterval,
+  candles: candles.length,
+  swingHighs: highs.length,
+  swingLows: lows.length,
+  descendingFound: Boolean(trends.descending),
+  ascendingFound: Boolean(trends.ascending),
+  descending: trends.descending,
+  ascending: trends.ascending
+});
 
   function drawTrend(trend, color) {
     if (!trend) return;
