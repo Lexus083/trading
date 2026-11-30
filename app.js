@@ -1083,6 +1083,11 @@
     interval: "15m",
     leftBars: 2,
     rightBars: 2,
+
+    // Минимальное изменение между двумя swing-точками.
+    // 0.3 означает 0.3% от цены первой точки.
+    minMovePercent: 0.3,
+
     highColor: "#f59e0b",
     lowColor: "#22c55e"
   };
@@ -1114,13 +1119,12 @@
         if (j === i) continue;
 
         const neighbor = sourceCandles[j][field];
+
         if (!Number.isFinite(neighbor)) {
           isExtreme = false;
           break;
         }
 
-        // Strict comparison avoids treating flat equal highs/lows
-        // as multiple separate swing points.
         if (field === "high" ? value <= neighbor : value >= neighbor) {
           isExtreme = false;
           break;
@@ -1143,13 +1147,16 @@
       return null;
     }
 
-    const slope = (second.price - first.price) / (second.time - first.time);
-    // Draw only up to the latest confirmed closed candle. This avoids
-    // pushing the chart's time scale into empty future space.
+    const slope =
+      (second.price - first.price) /
+      (second.time - first.time);
+
     const endTime = lastCandle.time;
+
     if (endTime <= second.time) return null;
 
-    const endPrice = second.price + slope * (endTime - second.time);
+    const endPrice =
+      second.price + slope * (endTime - second.time);
 
     if (!Number.isFinite(endPrice)) return null;
 
@@ -1169,19 +1176,30 @@
     }
 
     const closedCandles = getClosedCandlesForAutoTrendlines();
+
     if (closedCandles.length < 10) return;
 
     const swingHighs = findSwingPoints(closedCandles, "high");
     const swingLows = findSwingPoints(closedCandles, "low");
+
     const lastCandle = closedCandles[closedCandles.length - 1];
 
     const candidates = [];
 
+    // Нисходящая линия: второй максимум ниже первого.
     if (swingHighs.length >= 2) {
       const first = swingHighs[swingHighs.length - 2];
       const second = swingHighs[swingHighs.length - 1];
 
-      if (second.time > first.time && second.price < first.price) {
+      const declinePercent = first.price > 0
+        ? ((first.price - second.price) / first.price) * 100
+        : 0;
+
+      if (
+        second.time > first.time &&
+        second.price < first.price &&
+        declinePercent >= AUTO_TREND_CONFIG.minMovePercent
+      ) {
         candidates.push({
           color: AUTO_TREND_CONFIG.highColor,
           data: makeProjectedTrendData(first, second, lastCandle)
@@ -1189,11 +1207,20 @@
       }
     }
 
+    // Восходящая линия: второй минимум выше первого.
     if (swingLows.length >= 2) {
       const first = swingLows[swingLows.length - 2];
       const second = swingLows[swingLows.length - 1];
 
-      if (second.time > first.time && second.price > first.price) {
+      const risePercent = first.price > 0
+        ? ((second.price - first.price) / first.price) * 100
+        : 0;
+
+      if (
+        second.time > first.time &&
+        second.price > first.price &&
+        risePercent >= AUTO_TREND_CONFIG.minMovePercent
+      ) {
         candidates.push({
           color: AUTO_TREND_CONFIG.lowColor,
           data: makeProjectedTrendData(first, second, lastCandle)
@@ -1214,7 +1241,11 @@
             crosshairMarkerVisible: false,
             lastValueVisible: false,
             priceLineVisible: false,
-            priceFormat: { type: "price", precision: 8, minMove: 0.00000001 }
+            priceFormat: {
+              type: "price",
+              precision: 8,
+              minMove: 0.00000001
+            }
           }
         );
 
@@ -1224,8 +1255,12 @@
           type: "series",
           series
         });
+
       } catch (error) {
-        console.error("Automatic trendline rendering error:", error);
+        console.error(
+          "Automatic trendline rendering error:",
+          error
+        );
       }
     });
   }
