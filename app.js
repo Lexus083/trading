@@ -51,6 +51,8 @@ const AUTO_TREND_CONFIG = {
   minMovePercent: 0.3,
   minTouches: 3,
   touchTolerancePercent: 0.15,
+  breakoutPercent: 0.75,
+  
   descendingColor: "#ff5252",
   ascendingColor: "#00c853",
 
@@ -1307,6 +1309,18 @@ function validateTrendTouches(first, second, sourceCandles, type) {
   let touches = 2;
   let broken = false;
 
+  const breakoutTolerance = AUTO_TREND_CONFIG.breakoutPercent / 100;
+
+if (type === "high" && candle.close > expectedPrice * (1 + breakoutTolerance)) {
+  broken = true;
+  break;
+}
+
+if (type === "low" && candle.close < expectedPrice * (1 - breakoutTolerance)) {
+  broken = true;
+  break;
+}
+  
   const tolerance =
     AUTO_TREND_CONFIG.touchTolerancePercent / 100;
 
