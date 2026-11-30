@@ -59,6 +59,31 @@ const AUTO_TREND_CONFIG = {
   lineWidth: 2
 };
 
+  const SUPPORT_RESISTANCE_CONFIG = {
+  enabled: true,
+
+  sourceInterval: "1h",
+
+  pivotLeft: 2,
+  pivotRight: 2,
+
+  // Допустимое расстояние между экстремумами
+  // для объединения их в одну область
+  clusterPercent: 0.25,
+
+  // Ширина области относительно её центральной цены
+  zoneHalfWidthPercent: 0.12,
+
+  // Минимальное количество касаний
+  minTouches: 2,
+
+  // Максимальное количество зон каждого типа
+  maxZonesPerSide: 3,
+
+  supportColor: "#00c853",
+  resistanceColor: "#ff5252"
+};
+
 let automaticTrendSeries = [];
   // ============================================================
   // State
@@ -78,7 +103,10 @@ let automaticTrendSeries = [];
   let symbols = [];
   let candles = [];
   let drawings = [];
-
+  let hourlyCandles = [];
+  let supportResistanceLines = [];
+  let hourlyLevelsRequestId = 0;
+  let hourlyLevelsTimer = null;
   let renderedDrawingSeries = [];
 
   let activeTool = "cursor";
@@ -780,6 +808,57 @@ async function loadMarketData() {
     }
   }
 }
+
+  // ============================================================
+// Load independent 1H candles for support/resistance
+// ============================================================
+
+async function loadHourlyCandles() {
+  if (!chartReady) return;
+
+  const requestId = ++hourlyLevelsRequestId;
+  const symbolAtRequest = currentSymbol;
+
+  try {
+    const query =
+      `/fapi/v1/klines?symbol=${encodeURIComponent(symbolAtRequest)}` +
+      `&interval=1h&limit=1000`;
+
+    const data = await binanceRequest(query);
+
+    if (requestId !== hourlyLevelsRequestId) return;
+    if (symbolAtRequest !== currentSymbol) return;
+
+    if (!Array.isArray(data) || !data.length) {
+      throw new Error("Empty 1H candle data");
+    }
+
+    hourlyCandles = data.map((item) => ({
+      time: Math.floor(Number(item[0]) / 1000),
+      open: Number(item[1]),
+      high: Number(item[2]),
+      low: Number(item[3]),
+      close: Number(item[4]),
+      volume: Number(item[5])
+    })).filter((item) => (
+      Number.isFinite(item.time) &&
+      Number.isFinite(item.high) &&
+      Number.isFinite(item.low) &&
+      Number.isFinite(item.close)
+    ));
+
+    renderSupportResistance();
+
+    console.log("1H SUPPORT/RESISTANCE DATA", {
+      symbol: symbolAtRequest,
+      candles: hourlyCandles.length
+    });
+
+  } catch (error) {
+    console.error("Hourly candles loading error:", error);
+  }
+}
+  
   // ============================================================
   // Live updates
   // ============================================================
@@ -883,6 +962,14 @@ async function loadMarketData() {
     if (marketTimer) clearInterval(marketTimer);
 
     marketTimer = setInterval(
+      if (hourlyLevelsTimer) {
+  clearInterval(hourlyLevelsTimer);
+}
+
+hourlyLevelsTimer = setInterval(
+  loadHourlyCandles,
+  5 * 60 * 1000
+);
       refreshMarket,
       UPDATE_INTERVAL
     );
@@ -1231,6 +1318,7 @@ async function loadDrawings() {
 
     renderDrawingList();
     renderAutomaticTrendlines();
+    renderSupportResistance();
   }
 
 // ============================================================
@@ -1288,6 +1376,200 @@ function findSwingPoints(sourceCandles) {
   return { highs, lows };
 }
 
+// ============================================================
+// Support / Resistance calculations from 1H candles
+// ============================================================
+
+function buildPriceZones(points, side, currentPrice) {
+  if (!points.length || !Number.isFinite(currentPrice)) {
+    return [];
+  }
+
+  const sorted = [...points].sort(
+    (a, b) => a.price - b.price
+  );
+
+  const clusters = [];
+
+  sorted.forEach((point) => {
+    let cluster = clusters.find((item) => {
+      const average = item.total / item.count;
+
+      const distance =
+        Math.abs(point.price - average) / average * 100;
+
+      return distance <=
+        SUPPORT_RESISTANCE_CONFIG.clusterPercent;
+    });
+
+    if (!cluster) {
+      cluster = {
+        total: 0,
+        count: 0,
+        points: []
+      };
+
+      clusters.push(cluster);
+    }
+
+    cluster.total += point.price;
+    cluster.count++;
+    cluster.points.push(point);
+  });
+
+  const zones = clusters
+    .filter((cluster) => (
+      cluster.count >= SUPPORT_RESISTANCE_CONFIG.minTouches
+    ))
+    .map((cluster) => {
+      const center = cluster.total / cluster.count;
+
+      const halfWidth =
+        center *
+        SUPPORT_RESISTANCE_CONFIG.zoneHalfWidthPercent /
+        100;
+
+      return {
+        center,
+        lower: center - halfWidth,
+        upper: center + halfWidth,
+        touches: cluster.count
+      };
+    });
+
+  let filtered;
+
+  if (side === "support") {
+    filtered = zones
+      .filter((zone) => zone.center < currentPrice)
+      .sort((a, b) => b.center - a.center);
+  } else {
+    filtered = zones
+      .filter((zone) => zone.center > currentPrice)
+      .sort((a, b) => a.center - b.center);
+  }
+
+  return filtered.slice(
+    0,
+    SUPPORT_RESISTANCE_CONFIG.maxZonesPerSide
+  );
+}
+
+function calculateSupportResistance() {
+  if (hourlyCandles.length < 20 || !candles.length) {
+    return {
+      supports: [],
+      resistances: []
+    };
+  }
+
+  // Последняя часовая свеча может быть незакрытой.
+  const closedHourlyCandles = hourlyCandles.slice(0, -1);
+
+  const { highs, lows } =
+    findSwingPoints(closedHourlyCandles);
+
+  const currentPrice = candles[candles.length - 1].close;
+
+  const supports = buildPriceZones(
+    lows,
+    "support",
+    currentPrice
+  );
+
+  const resistances = buildPriceZones(
+    highs,
+    "resistance",
+    currentPrice
+  );
+
+  return {
+    supports,
+    resistances
+  };
+}
+
+// ============================================================
+// Render support and resistance zones
+// ============================================================
+
+function clearSupportResistance() {
+  if (!candleSeries) return;
+
+  supportResistanceLines.forEach((item) => {
+    try {
+      candleSeries.removePriceLine(item);
+    } catch (error) {
+      console.warn(
+        "Cannot remove support/resistance line:",
+        error
+      );
+    }
+  });
+
+  supportResistanceLines = [];
+}
+
+function renderSupportResistance() {
+  clearSupportResistance();
+
+  if (
+    !SUPPORT_RESISTANCE_CONFIG.enabled ||
+    !chart ||
+    !candleSeries ||
+    !hourlyCandles.length ||
+    !candles.length
+  ) {
+    return;
+  }
+
+  const { supports, resistances } =
+    calculateSupportResistance();
+
+  function drawZone(zone, color, label) {
+    const lowerLine = candleSeries.createPriceLine({
+      price: zone.lower,
+      color,
+      lineWidth: 1,
+      lineStyle: LightweightCharts.LineStyle.Dashed,
+      axisLabelVisible: true,
+      title: `${label} нижняя`
+    });
+
+    const upperLine = candleSeries.createPriceLine({
+      price: zone.upper,
+      color,
+      lineWidth: 1,
+      lineStyle: LightweightCharts.LineStyle.Dashed,
+      axisLabelVisible: true,
+      title: `${label} верхняя`
+    });
+
+    supportResistanceLines.push(lowerLine, upperLine);
+  }
+
+  supports.forEach((zone, index) => {
+    drawZone(
+      zone,
+      SUPPORT_RESISTANCE_CONFIG.supportColor,
+      `S${index + 1}`
+    );
+  });
+
+  resistances.forEach((zone, index) => {
+    drawZone(
+      zone,
+      SUPPORT_RESISTANCE_CONFIG.resistanceColor,
+      `R${index + 1}`
+    );
+  });
+
+  console.log("SUPPORT / RESISTANCE", {
+    supports,
+    resistances
+  });
+}
+  
 // ============================================================
 // Validate automatic trendline touches
 // ============================================================
@@ -2248,6 +2530,7 @@ function renderAutomaticTrendlines() {
     clearRenderedDrawings();
 
     await loadMarketData();
+    await loadHourlyCandles();
     await loadDrawings();
   }
 
@@ -2928,6 +3211,7 @@ const expiresAt = new Date(
     updateIntervalInterface();
 
     await loadMarketData();
+    await loadHourlyCandles();
 
     await initAuth();
 
