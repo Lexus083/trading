@@ -1245,7 +1245,6 @@
           await saveDrawings();
         });
       });
-  }
 
   // ============================================================
   // Drawing selection and dragging
