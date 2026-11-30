@@ -21,7 +21,7 @@
   ];
 
   const INTERVALS = ["1m", "5m", "15m", "1h", "4h", "1d"];
-  const HISTORY_LIMIT = 1500;
+  const HISTORY_LIMIT = 2500;
   const UPDATE_INTERVAL = 15000;
   const DRAWINGS_INTERVAL = "ALL";
 
@@ -596,116 +596,163 @@
     applyTheme();
   }
 
-  // ============================================================
-  // Market data
-  // ============================================================
+// ============================================================
+// Market data
+// ============================================================
 
-  async function loadMarketData() {
-    if (!chartReady || isLoadingMarket) return;
+async function loadMarketData() {
+  if (!chartReady || isLoadingMarket) return;
 
-    isLoadingMarket = true;
+  isLoadingMarket = true;
 
-    const requestId = ++marketRequestId;
+  const requestId = ++marketRequestId;
+  const symbolAtRequest = currentSymbol;
+  const intervalAtRequest = currentInterval;
 
-    setChartLoading(true, "Загрузка рыночных данных...");
-    setConnectionStatus("Загрузка...", "error");
+  setChartLoading(true, "Загрузка рыночных данных...");
+  setConnectionStatus("Загрузка...", "error");
 
-    try {
-      const query =
-        `/fapi/v1/klines?symbol=${encodeURIComponent(currentSymbol)}` +
-        `&interval=${encodeURIComponent(currentInterval)}` +
-        `&limit=${HISTORY_LIMIT}`;
+  try {
+    // Первый запрос: последние 1500 свечей
+    const firstQuery =
+      `/fapi/v1/klines?symbol=${encodeURIComponent(symbolAtRequest)}` +
+      `&interval=${encodeURIComponent(intervalAtRequest)}` +
+      "&limit=1500";
 
-      const data = await binanceRequest(query);
+    const firstData = await binanceRequest(firstQuery);
+
+    if (requestId !== marketRequestId) return;
+
+    if (!Array.isArray(firstData) || !firstData.length) {
+      throw new Error("Empty candle data.");
+    }
+
+    let allData = [...firstData];
+
+    // Второй запрос: ещё 1000 более старых свечей
+    if (allData.length > 0 && allData.length < HISTORY_LIMIT) {
+      const earliestTime = Number(allData[0][0]);
+
+      const remaining = HISTORY_LIMIT - allData.length;
+
+      const secondQuery =
+        `/fapi/v1/klines?symbol=${encodeURIComponent(symbolAtRequest)}` +
+        `&interval=${encodeURIComponent(intervalAtRequest)}` +
+        `&endTime=${earliestTime - 1}` +
+        `&limit=${Math.min(remaining, 1500)}`;
+
+      const secondData = await binanceRequest(secondQuery);
 
       if (requestId !== marketRequestId) return;
 
-      if (!Array.isArray(data) || !data.length) {
-        throw new Error("Empty candle data.");
+      if (Array.isArray(secondData)) {
+        allData = [...secondData, ...allData];
       }
+    }
 
-      const loadedCandles = data.map((item) => ({
+    if (requestId !== marketRequestId) return;
+
+    if (
+      symbolAtRequest !== currentSymbol ||
+      intervalAtRequest !== currentInterval
+    ) {
+      return;
+    }
+
+    // Преобразование свечей
+    candles = allData
+      .map((item) => ({
         time: Math.floor(Number(item[0]) / 1000),
         open: Number(item[1]),
         high: Number(item[2]),
         low: Number(item[3]),
         close: Number(item[4]),
         volume: Number(item[5])
-      }));
+      }))
+      .filter((item) => (
+        Number.isFinite(item.time) &&
+        Number.isFinite(item.open) &&
+        Number.isFinite(item.high) &&
+        Number.isFinite(item.low) &&
+        Number.isFinite(item.close) &&
+        Number.isFinite(item.volume)
+      ))
+      .sort((a, b) => a.time - b.time)
+      .filter((item, index, array) => (
+        index === 0 ||
+        item.time > array[index - 1].time
+      ));
 
-      candles = loadedCandles
-        .filter((item) => (
-          Number.isFinite(item.time) &&
-          Number.isFinite(item.open) &&
-          Number.isFinite(item.high) &&
-          Number.isFinite(item.low) &&
-          Number.isFinite(item.close) &&
-          Number.isFinite(item.volume)
-        ))
-        .sort((a, b) => a.time - b.time)
-        .filter((item, index, array) => (
-          index === 0 ||
-          item.time > array[index - 1].time
-        ));
+    // Ограничиваем историю
+    if (candles.length > HISTORY_LIMIT) {
+      candles = candles.slice(-HISTORY_LIMIT);
+    }
 
-      if (!candles.length) {
-        throw new Error("No valid candles.");
-      }
+    if (!candles.length) {
+      throw new Error("No valid candles.");
+    }
 
-      candleSeries.setData(
-        candles.map((item) => ({
-          time: item.time,
-          open: item.open,
-          high: item.high,
-          low: item.low,
-          close: item.close
-        }))
-      );
+    // Свечи
+    candleSeries.setData(
+      candles.map((item) => ({
+        time: item.time,
+        open: item.open,
+        high: item.high,
+        low: item.low,
+        close: item.close
+      }))
+    );
 
-      const theme = getChartTheme();
+    // Объёмы
+    const theme = getChartTheme();
 
-      volumeSeries.setData(
-        candles.map((item) => ({
-          time: item.time,
-          value: item.volume,
-          color: item.close >= item.open
-            ? theme.volumeUp
-            : theme.volumeDown
-        }))
-      );
+    volumeSeries.setData(
+      candles.map((item) => ({
+        time: item.time,
+        value: item.volume,
+        color: item.close >= item.open
+          ? theme.volumeUp
+          : theme.volumeDown
+      }))
+    );
 
-      lastCandleTime = candles[candles.length - 1].time;
+    lastCandleTime = candles[candles.length - 1].time;
 
-      updateMarketInfo();
-      chart.timeScale().fitContent();
+    updateMarketInfo();
 
-      renderDrawings();
+    chart.timeScale().fitContent();
 
-      setChartLoading(false);
-      setConnectionStatus("Binance Futures", "connected");
+    renderDrawings();
 
-      setText("lastUpdate", new Date().toLocaleTimeString());
+    setChartLoading(false);
+    setConnectionStatus("Binance Futures", "connected");
 
-    } catch (error) {
-      if (requestId !== marketRequestId) return;
+    setText("lastUpdate", new Date().toLocaleTimeString());
 
-      console.error("Market data error:", error);
+    console.log(
+      `Loaded ${candles.length} candles: ${symbolAtRequest} ${intervalAtRequest}`
+    );
 
-      setChartLoading(
-        true,
-        "Ошибка загрузки данных. Попробуйте обновить страницу."
-      );
+  } catch (error) {
+    if (requestId !== marketRequestId) return;
 
-      setConnectionStatus("Ошибка подключения", "error");
-      showToast("Не удалось загрузить рыночные данные.");
+    console.error("Market data error:", error);
 
-    } finally {
-      if (requestId === marketRequestId) {
-        isLoadingMarket = false;
-      }
+    setChartLoading(
+      true,
+      "Ошибка загрузки данных. Попробуйте обновить страницу."
+    );
+
+    setConnectionStatus("Ошибка подключения", "error");
+
+    showToast("Не удалось загрузить рыночные данные.");
+
+  } finally {
+    if (requestId === marketRequestId) {
+      isLoadingMarket = false;
     }
   }
-
+}
   // ============================================================
   // Live updates
   // ============================================================
