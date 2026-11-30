@@ -1293,40 +1293,23 @@ function findSwingPoints(sourceCandles) {
 // ============================================================
 
 function validateTrendTouches(first, second, sourceCandles, type) {
-  const distance = second.index - first.index;
-  
-  const breakoutTolerance = AUTO_TREND_CONFIG.breakoutPercent / 100;
-
-if (type === "high" && candle.close > expectedPrice * (1 + breakoutTolerance)) {
-  broken = true;
-  break;
-}
-
-if (type === "low" && candle.close < expectedPrice * (1 - breakoutTolerance)) {
-  broken = true;
-  break;
-}
-  
-  if (distance <= 1) {
-    return {
-      valid: false,
-      touches: 2,
-      broken: false
-    };
-  }
-
   const slope =
-    (second.price - first.price) / distance;
+    (second.price - first.price) /
+    (second.index - first.index);
 
-  let touches = 2;
-  let broken = false;
-  
   const tolerance =
     AUTO_TREND_CONFIG.touchTolerancePercent / 100;
 
+  const breakoutTolerance =
+    AUTO_TREND_CONFIG.breakoutPercent / 100;
+
+  let touches = 1;
+  let lastTouchIndex = first.index;
+  let broken = false;
+
   for (
     let i = first.index + 1;
-    i < second.index;
+    i < sourceCandles.length;
     i++
   ) {
     const candle = sourceCandles[i];
@@ -1334,39 +1317,50 @@ if (type === "low" && candle.close < expectedPrice * (1 - breakoutTolerance)) {
     const expectedPrice =
       first.price + slope * (i - first.index);
 
-    const actualPrice =
+    if (
+      !Number.isFinite(expectedPrice) ||
+      expectedPrice <= 0
+    ) {
+      continue;
+    }
+
+    // Проверяем подтверждённый пробой по закрытию свечи
+    if (
+      type === "high" &&
+      candle.close >= expectedPrice * (1 + breakoutTolerance)
+    ) {
+      broken = true;
+      break;
+    }
+
+    if (
+      type === "low" &&
+      candle.close <= expectedPrice * (1 - breakoutTolerance)
+    ) {
+      broken = true;
+      break;
+    }
+
+    // Проверяем касание линии
+    const touchPrice =
       type === "high" ? candle.high : candle.low;
 
     const deviation =
-      ((actualPrice - expectedPrice) / expectedPrice) * 100;
+      Math.abs(touchPrice - expectedPrice) /
+      expectedPrice;
 
-    if (type === "high") {
-      // Пробой сопротивления вверх
-      if (deviation > AUTO_TREND_CONFIG.touchTolerancePercent) {
-        broken = true;
-        break;
-      }
-    }
-
-    if (type === "low") {
-      // Пробой поддержки вниз
-      if (deviation < -AUTO_TREND_CONFIG.touchTolerancePercent) {
-        broken = true;
-        break;
-      }
-    }
-
-    if (Math.abs(deviation) <=
-        AUTO_TREND_CONFIG.touchTolerancePercent) {
+    if (
+      deviation <= tolerance &&
+      i - lastTouchIndex >= 3
+    ) {
       touches++;
+      lastTouchIndex = i;
     }
   }
 
   return {
-    valid:
-      !broken &&
+    valid: !broken &&
       touches >= AUTO_TREND_CONFIG.minTouches,
-
     touches,
     broken
   };
