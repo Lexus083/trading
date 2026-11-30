@@ -1286,7 +1286,7 @@ function findSwingPoints(sourceCandles) {
   return { highs, lows };
 }
 
-  // ============================================================
+// ============================================================
 // Validate automatic trendline touches
 // ============================================================
 
@@ -1358,11 +1358,11 @@ function validateTrendTouches(first, second, sourceCandles, type) {
   };
 }
   
-function findAutomaticTrend(highs, lows) {
+function findAutomaticTrend(highs, lows, sourceCandles) {
   let descending = null;
   let ascending = null;
 
-  // Нисходящая линия: два последовательных Lower Highs
+  // Нисходящая трендовая — Lower Highs
   for (let i = highs.length - 1; i >= 1; i--) {
     const first = highs[i - 1];
     const second = highs[i];
@@ -1373,16 +1373,32 @@ function findAutomaticTrend(highs, lows) {
       ((first.price - second.price) / first.price) * 100;
 
     if (
-      distance >= AUTO_TREND_CONFIG.minDistance &&
-      distance <= AUTO_TREND_CONFIG.maxLength &&
-      movePercent >= AUTO_TREND_CONFIG.minMovePercent
+      distance < AUTO_TREND_CONFIG.minDistance ||
+      distance > AUTO_TREND_CONFIG.maxLength ||
+      movePercent < AUTO_TREND_CONFIG.minMovePercent
     ) {
-      descending = { first, second };
-      break;
+      continue;
     }
+
+    const validation = validateTrendTouches(
+      first,
+      second,
+      sourceCandles,
+      "high"
+    );
+
+    if (!validation.valid) continue;
+
+    descending = {
+      first,
+      second,
+      touches: validation.touches
+    };
+
+    break;
   }
 
-  // Восходящая линия: два последовательных Higher Lows
+  // Восходящая трендовая — Higher Lows
   for (let i = lows.length - 1; i >= 1; i--) {
     const first = lows[i - 1];
     const second = lows[i];
@@ -1393,18 +1409,37 @@ function findAutomaticTrend(highs, lows) {
       ((second.price - first.price) / first.price) * 100;
 
     if (
-      distance >= AUTO_TREND_CONFIG.minDistance &&
-      distance <= AUTO_TREND_CONFIG.maxLength &&
-      movePercent >= AUTO_TREND_CONFIG.minMovePercent
+      distance < AUTO_TREND_CONFIG.minDistance ||
+      distance > AUTO_TREND_CONFIG.maxLength ||
+      movePercent < AUTO_TREND_CONFIG.minMovePercent
     ) {
-      ascending = { first, second };
-      break;
+      continue;
     }
+
+    const validation = validateTrendTouches(
+      first,
+      second,
+      sourceCandles,
+      "low"
+    );
+
+    if (!validation.valid) continue;
+
+    ascending = {
+      first,
+      second,
+      touches: validation.touches
+    };
+
+    break;
   }
 
-  return { descending, ascending };
+  return {
+    descending,
+    ascending
+  };
 }
-
+  
 // ============================================================
 // Render automatic trendlines
 // ============================================================
@@ -1447,7 +1482,7 @@ function renderAutomaticTrendlines() {
 
  // const { highs, lows } = findSwingPoints(confirmedCandles);
 
-  const trends = findAutomaticTrend(highs, lows);
+  const trends = findAutomaticTrend(highs, lows, candles);
 
   console.log("AUTO TREND DIAGNOSTICS", {
   interval: currentInterval,
@@ -1457,7 +1492,9 @@ function renderAutomaticTrendlines() {
   descendingFound: Boolean(trends.descending),
   ascendingFound: Boolean(trends.ascending),
   descending: trends.descending,
-  ascending: trends.ascending
+  ascending: trends.ascending,
+  descendingTouches: trends.descending?.touches || 0,
+  ascendingTouches: trends.ascending?.touches || 0
 });
 
 function drawTrend(trend, color) {
