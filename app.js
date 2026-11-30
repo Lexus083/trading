@@ -1187,12 +1187,12 @@
         ? formatPrice(drawing.points[0].price)
         : "";
 
-      item.innerHTML = `
-        <span
-          class="drawing-color"
-          style="background:${escapeHTML(drawing.color)}"
-        ></span>
-		// ... (продолжение предыдущего кода)
+//      item.innerHTML = `
+//        <span
+//          class="drawing-color"
+//          style="background:${escapeHTML(drawing.color)}"
+//        ></span>
+//		// ... (продолжение предыдущего кода)
 
       item.addEventListener("click", (event) => {
         if (event.target.closest("[data-delete-drawing]")) return;
