@@ -32,7 +32,31 @@
   };
 
   const $ = (id) => document.getElementById(id);
+  
+// ============================================================
+// Automatic trendlines
+// ============================================================
 
+const AUTO_TREND_CONFIG = {
+  enabled: true,
+  interval: "15m",
+
+  minLength: 200,
+  maxLength: 2000,
+
+  pivotLeft: 2,
+  pivotRight: 2,
+
+  minDistance: 10,
+  minMovePercent: 0.3,
+
+  descendingColor: "#ff5252",
+  ascendingColor: "#00c853",
+
+  lineWidth: 2
+};
+
+let automaticTrendSeries = [];
   // ============================================================
   // State
   // ============================================================
