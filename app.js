@@ -1766,7 +1766,12 @@
       showToast("Неизвестная торговая пара.");
       return;
     }
-
+    
+    // Отменяем актуальность предыдущего запроса Binance
+    marketRequestId++;
+    isLoadingMarket = false;
+    lastCandleTime = null;
+    
     currentSymbol = symbol;
 
     savePreferences();
@@ -1792,6 +1797,11 @@
       return;
     }
 
+    // Отменяем актуальность предыдущего запроса Binance
+    marketRequestId++;
+    isLoadingMarket = false;
+    lastCandleTime = null;
+    
     currentInterval = interval;
 
     savePreferences();
