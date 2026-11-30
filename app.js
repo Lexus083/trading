@@ -1469,6 +1469,7 @@ function clearAutomaticTrendlines() {
   automaticTrendSeries = [];
 }
 
+
 function renderAutomaticTrendlines() {
   clearAutomaticTrendlines();
 
@@ -1477,100 +1478,117 @@ function renderAutomaticTrendlines() {
     !candleSeries ||
     currentInterval !== AUTO_TREND_CONFIG.interval ||
     !AUTO_TREND_CONFIG.enabled ||
-    candles.length < AUTO_TREND_CONFIG.minLength
+    candles.length < AUTO_TREND_CONFIG.minLength + 1
   ) {
     return;
   }
 
- // const confirmedCandles = candles.slice(
- //   0,
- //   Math.max(0, candles.length - AUTO_TREND_CONFIG.pivotRight)
- // );
-  const { highs, lows } = findSwingPoints(candles);
+  // Последняя свеча может быть незакрытой.
+  // Для поиска экстремумов используем только закрытые свечи.
+  const analysisCandles = candles.slice(0, -1);
 
- // const { highs, lows } = findSwingPoints(confirmedCandles);
+  const { highs, lows } =
+    findSwingPoints(analysisCandles);
 
-  const trends = findAutomaticTrend(highs, lows, candles);
+  const trends = findAutomaticTrend(
+    highs,
+    lows,
+    analysisCandles
+  );
 
   console.log("AUTO TREND DIAGNOSTICS", {
-  interval: currentInterval,
-  candles: candles.length,
-  swingHighs: highs.length,
-  swingLows: lows.length,
-  descendingFound: Boolean(trends.descending),
-  ascendingFound: Boolean(trends.ascending),
-  descending: trends.descending,
-  ascending: trends.ascending,
-  descendingTouches: trends.descending?.touches || 0,
-  ascendingTouches: trends.ascending?.touches || 0
-});
+    interval: currentInterval,
+    candles: analysisCandles.length,
+    swingHighs: highs.length,
+    swingLows: lows.length,
+    descendingFound: Boolean(trends.descending),
+    ascendingFound: Boolean(trends.ascending),
+    descending: trends.descending,
+    ascending: trends.ascending,
+    descendingTouches: trends.descending?.touches || 0,
+    ascendingTouches: trends.ascending?.touches || 0
+  });
 
-function drawTrend(trend, color) {
-  if (!trend) return;
+  function drawTrend(trend, color) {
+    if (!trend) return;
 
-  const { first, second } = trend;
+    const { first, second } = trend;
 
-  const barsBetween = second.index - first.index;
+    const barsBetween = second.index - first.index;
 
-  if (
-    barsBetween < AUTO_TREND_CONFIG.minDistance ||
-    barsBetween > AUTO_TREND_CONFIG.maxLength
-  ) {
-    return;
+    if (
+      barsBetween < AUTO_TREND_CONFIG.minDistance ||
+      barsBetween > AUTO_TREND_CONFIG.maxLength
+    ) {
+      return;
+    }
+
+    // Наклон цены на один бар
+    const slope =
+      (second.price - first.price) / barsBetween;
+
+    // Фактическая длительность одного бара
+    // между двумя опорными экстремумами
+    const secondsPerBar =
+      (second.time - first.time) / barsBetween;
+
+    if (
+      !Number.isFinite(secondsPerBar) ||
+      secondsPerBar <= 0
+    ) {
+      return;
+    }
+
+    const availableBars =
+      analysisCandles.length - first.index;
+
+    const lineLength = Math.min(
+      AUTO_TREND_CONFIG.maxLength,
+      Math.max(
+        AUTO_TREND_CONFIG.minLength,
+        availableBars
+      )
+    );
+
+    // Продолжаем линию строго по тому же наклону
+    const endTime =
+      first.time + lineLength * secondsPerBar;
+
+    const endPrice =
+      first.price + slope * lineLength;
+
+    if (
+      !Number.isFinite(endPrice) ||
+      endPrice <= 0
+    ) {
+      return;
+    }
+
+    const lineSeries = chart.addSeries(
+      LightweightCharts.LineSeries,
+      {
+        color,
+        lineWidth: AUTO_TREND_CONFIG.lineWidth,
+        lineStyle: LightweightCharts.LineStyle.Solid,
+        crosshairMarkerVisible: false,
+        lastValueVisible: false,
+        priceLineVisible: false
+      }
+    );
+
+    lineSeries.setData([
+      {
+        time: first.time,
+        value: first.price
+      },
+      {
+        time: endTime,
+        value: endPrice
+      }
+    ]);
+
+    automaticTrendSeries.push(lineSeries);
   }
-
-  const slope =
-    (second.price - first.price) / barsBetween;
-
-  // Общая длина линии от первого экстремума
-  // до конечной точки: от 200 до 2000 баров
-  const availableBars = candles.length - first.index;
-
-  const lineLength = Math.min(
-    AUTO_TREND_CONFIG.maxLength,
-    Math.max(
-      AUTO_TREND_CONFIG.minLength,
-      availableBars
-    )
-  );
-
-  const intervalSeconds = 15 * 60;
-
-  const endTime =
-    first.time + lineLength * intervalSeconds;
-
-  const endPrice =
-    first.price + slope * lineLength;
-
-  const lineSeries = chart.addSeries(
-    LightweightCharts.LineSeries,
-    {
-      color,
-      lineWidth: AUTO_TREND_CONFIG.lineWidth,
-      lineStyle: LightweightCharts.LineStyle.Solid,
-      crosshairMarkerVisible: false,
-      lastValueVisible: false,
-      priceLineVisible: false
-    }
-  );
-
-  lineSeries.setData([
-    {
-      time: first.time,
-      value: first.price
-    },
-    {
-      time: second.time,
-      value: second.price
-    },
-    {
-      time: endTime,
-      value: endPrice
-    }
-  ]);
-
-  automaticTrendSeries.push(lineSeries);
-}
 
   drawTrend(
     trends.descending,
