@@ -1294,7 +1294,19 @@ function findSwingPoints(sourceCandles) {
 
 function validateTrendTouches(first, second, sourceCandles, type) {
   const distance = second.index - first.index;
+  
+  const breakoutTolerance = AUTO_TREND_CONFIG.breakoutPercent / 100;
 
+if (type === "high" && candle.close > expectedPrice * (1 + breakoutTolerance)) {
+  broken = true;
+  break;
+}
+
+if (type === "low" && candle.close < expectedPrice * (1 - breakoutTolerance)) {
+  broken = true;
+  break;
+}
+  
   if (distance <= 1) {
     return {
       valid: false,
@@ -1308,18 +1320,6 @@ function validateTrendTouches(first, second, sourceCandles, type) {
 
   let touches = 2;
   let broken = false;
-
-  const breakoutTolerance = AUTO_TREND_CONFIG.breakoutPercent / 100;
-
-if (type === "high" && candle.close > expectedPrice * (1 + breakoutTolerance)) {
-  broken = true;
-  break;
-}
-
-if (type === "low" && candle.close < expectedPrice * (1 - breakoutTolerance)) {
-  broken = true;
-  break;
-}
   
   const tolerance =
     AUTO_TREND_CONFIG.touchTolerancePercent / 100;
