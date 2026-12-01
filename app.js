@@ -1574,10 +1574,23 @@ function renderSupportResistance() {
 // Validate automatic trendline touches
 // ============================================================
 
+// ============================================================
+// Validate automatic trendline touches
+// ============================================================
+
 function validateTrendTouches(first, second, sourceCandles, type) {
+  const distance = second.index - first.index;
+
+  if (distance <= 0) {
+    return {
+      valid: false,
+      touches: 0,
+      broken: false
+    };
+  }
+
   const slope =
-    (second.price - first.price) /
-    (second.index - first.index);
+    (second.price - first.price) / distance;
 
   const tolerance =
     AUTO_TREND_CONFIG.touchTolerancePercent / 100;
@@ -1585,12 +1598,14 @@ function validateTrendTouches(first, second, sourceCandles, type) {
   const breakoutTolerance =
     AUTO_TREND_CONFIG.breakoutPercent / 100;
 
-  let touches = 1;
-  let lastTouchIndex = first.index;
+  // Обе опорные точки считаем касаниями
+  let touches = 2;
+  let lastTouchIndex = second.index;
   let broken = false;
 
+  // Проверяем только свечи ПОСЛЕ второй опорной точки
   for (
-    let i = first.index + 1;
+    let i = second.index + 1;
     i < sourceCandles.length;
     i++
   ) {
@@ -1606,7 +1621,7 @@ function validateTrendTouches(first, second, sourceCandles, type) {
       continue;
     }
 
-    // Проверяем подтверждённый пробой по закрытию свечи
+    // Пробой нисходящей линии сопротивления
     if (
       type === "high" &&
       candle.close >= expectedPrice * (1 + breakoutTolerance)
@@ -1615,6 +1630,7 @@ function validateTrendTouches(first, second, sourceCandles, type) {
       break;
     }
 
+    // Пробой восходящей линии поддержки
     if (
       type === "low" &&
       candle.close <= expectedPrice * (1 - breakoutTolerance)
@@ -1623,13 +1639,11 @@ function validateTrendTouches(first, second, sourceCandles, type) {
       break;
     }
 
-    // Проверяем касание линии
     const touchPrice =
       type === "high" ? candle.high : candle.low;
 
     const deviation =
-      Math.abs(touchPrice - expectedPrice) /
-      expectedPrice;
+      Math.abs(touchPrice - expectedPrice) / expectedPrice;
 
     if (
       deviation <= tolerance &&
@@ -1641,92 +1655,11 @@ function validateTrendTouches(first, second, sourceCandles, type) {
   }
 
   return {
-    valid: !broken &&
+    valid:
+      !broken &&
       touches >= AUTO_TREND_CONFIG.minTouches,
     touches,
     broken
-  };
-}
-  
-function findAutomaticTrend(highs, lows, sourceCandles) {
-  let descending = null;
-  let ascending = null;
-
-  // Нисходящая трендовая — Lower Highs
-  for (let i = highs.length - 1; i >= 1; i--) {
-    const first = highs[i - 1];
-    const second = highs[i];
-
-    const distance = second.index - first.index;
-
-    const movePercent =
-      ((first.price - second.price) / first.price) * 100;
-
-    if (
-      distance < AUTO_TREND_CONFIG.minDistance ||
-      distance > AUTO_TREND_CONFIG.maxLength ||
-      movePercent < AUTO_TREND_CONFIG.minMovePercent
-    ) {
-      continue;
-    }
-
-    const validation = validateTrendTouches(
-      first,
-      second,
-      sourceCandles,
-      "high"
-    );
-
-    if (!validation.valid) continue;
-
-    descending = {
-      first,
-      second,
-      touches: validation.touches
-    };
-
-    break;
-  }
-
-  // Восходящая трендовая — Higher Lows
-  for (let i = lows.length - 1; i >= 1; i--) {
-    const first = lows[i - 1];
-    const second = lows[i];
-
-    const distance = second.index - first.index;
-
-    const movePercent =
-      ((second.price - first.price) / first.price) * 100;
-
-    if (
-      distance < AUTO_TREND_CONFIG.minDistance ||
-      distance > AUTO_TREND_CONFIG.maxLength ||
-      movePercent < AUTO_TREND_CONFIG.minMovePercent
-    ) {
-      continue;
-    }
-
-    const validation = validateTrendTouches(
-      first,
-      second,
-      sourceCandles,
-      "low"
-    );
-
-    if (!validation.valid) continue;
-
-    ascending = {
-      first,
-      second,
-      touches: validation.touches
-    };
-
-    break;
-  }
-
-  return {
-    descending,
-    ascending
   };
 }
   
@@ -1777,7 +1710,154 @@ function renderAutomaticTrendlines() {
     lows,
     analysisCandles
   );
+// ============================================================
+// Find automatic descending and ascending trendlines
+// ============================================================
 
+function findAutomaticTrend(highs, lows, sourceCandles) {
+  let descending = null;
+  let ascending = null;
+
+  const maxCandidates = 60;
+
+  // ----------------------------------------------------------
+  // Find best descending trendline — Lower Highs
+  // ----------------------------------------------------------
+
+  const recentHighs = highs.slice(-maxCandidates);
+
+  let bestDescendingScore = -Infinity;
+
+  for (let i = recentHighs.length - 1; i >= 1; i--) {
+    const second = recentHighs[i];
+
+    for (let j = i - 1; j >= 0; j--) {
+      const first = recentHighs[j];
+
+      const distance = second.index - first.index;
+
+      if (
+        distance < AUTO_TREND_CONFIG.minDistance ||
+        distance > AUTO_TREND_CONFIG.maxLength
+      ) {
+        continue;
+      }
+
+      // Второй максимум должен быть ниже первого
+      if (second.price >= first.price) {
+        continue;
+      }
+
+      const movePercent =
+        ((first.price - second.price) / first.price) * 100;
+
+      if (
+        movePercent < AUTO_TREND_CONFIG.minMovePercent
+      ) {
+        continue;
+      }
+
+      const validation = validateTrendTouches(
+        first,
+        second,
+        sourceCandles,
+        "high"
+      );
+
+      if (!validation.valid) {
+        continue;
+      }
+
+      // Оцениваем количество касаний и актуальность линии
+      const recency =
+        second.index / sourceCandles.length;
+
+      const score =
+        validation.touches * 10 + recency;
+
+      if (score > bestDescendingScore) {
+        bestDescendingScore = score;
+
+        descending = {
+          first,
+          second,
+          touches: validation.touches
+        };
+      }
+    }
+  }
+
+  // ----------------------------------------------------------
+  // Find best ascending trendline — Higher Lows
+  // ----------------------------------------------------------
+
+  const recentLows = lows.slice(-maxCandidates);
+
+  let bestAscendingScore = -Infinity;
+
+  for (let i = recentLows.length - 1; i >= 1; i--) {
+    const second = recentLows[i];
+
+    for (let j = i - 1; j >= 0; j--) {
+      const first = recentLows[j];
+
+      const distance = second.index - first.index;
+
+      if (
+        distance < AUTO_TREND_CONFIG.minDistance ||
+        distance > AUTO_TREND_CONFIG.maxLength
+      ) {
+        continue;
+      }
+
+      // Второй минимум должен быть выше первого
+      if (second.price <= first.price) {
+        continue;
+      }
+
+      const movePercent =
+        ((second.price - first.price) / first.price) * 100;
+
+      if (
+        movePercent < AUTO_TREND_CONFIG.minMovePercent
+      ) {
+        continue;
+      }
+
+      const validation = validateTrendTouches(
+        first,
+        second,
+        sourceCandles,
+        "low"
+      );
+
+      if (!validation.valid) {
+        continue;
+      }
+
+      const recency =
+        second.index / sourceCandles.length;
+
+      const score =
+        validation.touches * 10 + recency;
+
+      if (score > bestAscendingScore) {
+        bestAscendingScore = score;
+
+        ascending = {
+          first,
+          second,
+          touches: validation.touches
+        };
+      }
+    }
+  }
+
+  return {
+    descending,
+    ascending
+  };
+}
   console.log("AUTO TREND DIAGNOSTICS", {
     interval: currentInterval,
     candles: analysisCandles.length,
