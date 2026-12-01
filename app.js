@@ -93,6 +93,119 @@ let automaticTrendState = {
 
 // Защита от повторной регистрации одного пробоя
 let lastAutomaticBreakoutKey = "";
+  
+  // ============================================================
+  // GLOBAL: Detect confirmed automatic trendline breakouts
+  // ============================================================
+
+  function detectAutomaticTrendlineBreakout(
+    closedCandle,
+    closedCandleIndex
+  ) {
+    if (
+      !closedCandle ||
+      !Number.isFinite(closedCandle.close) ||
+      !Number.isFinite(closedCandle.time)
+    ) {
+      return [];
+    }
+
+    const trends = automaticTrendState;
+
+    const breakoutTolerance =
+      AUTO_TREND_CONFIG.breakoutPercent / 100;
+
+    const events = [];
+
+    function checkTrend(trend, type) {
+      if (!trend) return;
+
+      const { first, second } = trend;
+
+      if (!first || !second) return;
+
+      if (closedCandleIndex <= second.index) return;
+
+      const distance = second.index - first.index;
+
+      if (distance <= 0) return;
+
+      const slope =
+        (second.price - first.price) / distance;
+
+      const expectedPrice =
+        first.price +
+        slope * (closedCandleIndex - first.index);
+
+      if (
+        !Number.isFinite(expectedPrice) ||
+        expectedPrice <= 0
+      ) {
+        return;
+      }
+
+      let direction = null;
+
+      // Пробой нисходящей линии вверх.
+      if (
+        type === "descending" &&
+        closedCandle.close >=
+          expectedPrice * (1 + breakoutTolerance)
+      ) {
+        direction = "BULLISH";
+      }
+
+      // Пробой восходящей линии вниз.
+      if (
+        type === "ascending" &&
+        closedCandle.close <=
+          expectedPrice * (1 - breakoutTolerance)
+      ) {
+        direction = "BEARISH";
+      }
+
+      if (!direction) return;
+
+      const key =
+        `${currentSymbol}_${type}_${closedCandle.time}`;
+
+      if (key === lastAutomaticBreakoutKey) return;
+
+      lastAutomaticBreakoutKey = key;
+
+      const deviationPercent =
+        (
+          (closedCandle.close - expectedPrice) /
+          expectedPrice
+        ) * 100;
+
+      const event = {
+        symbol: currentSymbol,
+        interval: AUTO_TREND_CONFIG.interval,
+        type,
+        direction,
+        candleTime: closedCandle.time,
+        candleClose: closedCandle.close,
+        trendlinePrice: expectedPrice,
+        deviationPercent,
+        requiredBreakoutPercent:
+          AUTO_TREND_CONFIG.breakoutPercent
+      };
+
+      events.push(event);
+
+      console.warn(
+        "AUTOMATIC TRENDLINE BREAKOUT CONFIRMED",
+        event
+      );
+    }
+
+    checkTrend(trends.descending, "descending");
+    checkTrend(trends.ascending, "ascending");
+
+    return events;
+  }
+
   // ============================================================
   // State
   // ============================================================
