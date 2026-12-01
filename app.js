@@ -969,11 +969,12 @@ console.log("NEW CANDLE DETECTED", {
       AUTO_TREND_CONFIG.enabled
     ) {
       renderAutomaticTrendlines();
-      console.log("AUTO TRENDLINES UPDATED", {
-  time: new Date(candle.time * 1000).toLocaleString()
-});
     }
 
+          console.log("AUTO TRENDLINES UPDATED", {
+  time: new Date(candle.time * 1000).toLocaleString()
+});
+    
     setText("lastUpdate", new Date().toLocaleTimeString());
     setConnectionStatus("Binance Futures", "connected");
 
