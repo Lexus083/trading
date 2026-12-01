@@ -85,6 +85,14 @@ const AUTO_TREND_CONFIG = {
 };
 
 let automaticTrendSeries = [];
+  // Состояние последних подтверждённых трендовых линий
+let automaticTrendState = {
+  descending: null,
+  ascending: null
+};
+
+// Защита от повторной регистрации одного пробоя
+let lastAutomaticBreakoutKey = "";
   // ============================================================
   // State
   // ============================================================
@@ -932,17 +940,41 @@ async function refreshMarket() {
     });
 
     let newCandleStarted = false;
-
-    if (candle.time > lastCandleTime) {
-      newCandleStarted = true;
+    
 console.log("NEW CANDLE DETECTED", {
   symbol: currentSymbol,
   interval: currentInterval,
   time: new Date(candle.time * 1000).toLocaleString(),
   previousTime: new Date(lastCandleTime * 1000).toLocaleString()
 });
-      lastCandleTime = candle.time;
-      candles.push(candle);
+    
+//    if (candle.time > lastCandleTime) {
+//      newCandleStarted = true;
+//      lastCandleTime = candle.time;
+//      candles.push(candle);
+
+if (candle.time > lastCandleTime) {
+  newCandleStarted = true;
+
+  // Последняя свеча старого массива уже закрылась.
+  // Проверяем её до добавления новой формирующейся свечи.
+  if (
+    currentInterval === AUTO_TREND_CONFIG.interval &&
+    AUTO_TREND_CONFIG.enabled &&
+    candles.length > 0
+  ) {
+    const closedCandle = candles[candles.length - 1];
+
+    const closedCandleIndex = candles.length - 1;
+
+    detectAutomaticTrendlineBreakout(
+      closedCandle,
+      closedCandleIndex
+    );
+  }
+
+  lastCandleTime = candle.time;
+  candles.push(candle);
 
       if (candles.length > HISTORY_LIMIT) {
         candles.shift();
@@ -1601,10 +1633,6 @@ function renderSupportResistance() {
 // Validate automatic trendline touches
 // ============================================================
 
-// ============================================================
-// Validate automatic trendline touches
-// ============================================================
-
 function validateTrendTouches(first, second, sourceCandles, type) {
   const distance = second.index - first.index;
 
@@ -1711,10 +1739,14 @@ function clearAutomaticTrendlines() {
   automaticTrendSeries = [];
 }
 
-
 function renderAutomaticTrendlines() {
   clearAutomaticTrendlines();
 
+    automaticTrendState = {
+    descending: null,
+    ascending: null
+  };
+  
   if (
     !chart ||
     !candleSeries ||
@@ -1737,6 +1769,122 @@ function renderAutomaticTrendlines() {
     lows,
     analysisCandles
   );
+  
+  // Сохраняем линии для проверки пробоя
+  // при закрытии следующей свечи
+  automaticTrendState = {
+    descending: trends.descending,
+    ascending: trends.ascending
+  };
+  
+// ============================================================
+// Detect confirmed automatic trendline breakouts
+// ============================================================
+
+function detectAutomaticTrendlineBreakout(
+  closedCandle,
+  closedCandleIndex
+) {
+  if (
+    !closedCandle ||
+    !Number.isFinite(closedCandle.close) ||
+    !Number.isFinite(closedCandle.time)
+  ) {
+    return [];
+  }
+
+  const trends = automaticTrendState;
+
+  const breakoutTolerance =
+    AUTO_TREND_CONFIG.breakoutPercent / 100;
+
+  const events = [];
+
+  function checkTrend(trend, type) {
+    if (!trend) return;
+
+    const { first, second } = trend;
+
+    if (closedCandleIndex <= second.index) return;
+
+    const distance = second.index - first.index;
+
+    if (distance <= 0) return;
+
+    const slope =
+      (second.price - first.price) / distance;
+
+    const expectedPrice =
+      first.price +
+      slope * (closedCandleIndex - first.index);
+
+    if (
+      !Number.isFinite(expectedPrice) ||
+      expectedPrice <= 0
+    ) {
+      return;
+    }
+
+    let direction = null;
+
+    // Закрытие выше нисходящей линии сопротивления
+    if (
+      type === "descending" &&
+      closedCandle.close >=
+        expectedPrice * (1 + breakoutTolerance)
+    ) {
+      direction = "BULLISH";
+    }
+
+    // Закрытие ниже восходящей линии поддержки
+    if (
+      type === "ascending" &&
+      closedCandle.close <=
+        expectedPrice * (1 - breakoutTolerance)
+    ) {
+      direction = "BEARISH";
+    }
+
+    if (!direction) return;
+
+    const key =
+      `${currentSymbol}_${type}_${closedCandle.time}`;
+
+    if (key === lastAutomaticBreakoutKey) return;
+
+    lastAutomaticBreakoutKey = key;
+
+    const deviationPercent =
+      ((closedCandle.close - expectedPrice) /
+        expectedPrice) * 100;
+
+    const event = {
+      symbol: currentSymbol,
+      interval: AUTO_TREND_CONFIG.interval,
+      type,
+      direction,
+      candleTime: closedCandle.time,
+      candleClose: closedCandle.close,
+      trendlinePrice: expectedPrice,
+      deviationPercent,
+      requiredBreakoutPercent:
+        AUTO_TREND_CONFIG.breakoutPercent
+    };
+
+    events.push(event);
+
+    console.warn(
+      "AUTOMATIC TRENDLINE BREAKOUT CONFIRMED",
+      event
+    );
+  }
+
+  checkTrend(trends.descending, "descending");
+  checkTrend(trends.ascending, "ascending");
+
+  return events;
+}
+
 // ============================================================
 // Find automatic descending and ascending trendlines
 // ============================================================
