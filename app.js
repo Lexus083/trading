@@ -867,10 +867,10 @@ async function loadHourlyCandles() {
   }
 }
   
-  // ============================================================
-  // Live updates
-  // ============================================================
 
+// ============================================================
+// Live updates
+// ============================================================
 
 async function refreshMarket() {
   if (
@@ -892,6 +892,7 @@ async function refreshMarket() {
 
     const data = await binanceRequest(query);
 
+    // Проверяем, не изменились ли инструмент или таймфрейм.
     if (
       symbolAtRequest !== currentSymbol ||
       intervalAtRequest !== currentInterval
@@ -899,8 +900,11 @@ async function refreshMarket() {
       return;
     }
 
-    if (!Array.isArray(data) || !data.length) return;
+    if (!Array.isArray(data) || !data.length) {
+      return;
+    }
 
+    // Последняя свеча из ответа Binance.
     const item = data[data.length - 1];
 
     const candle = {
@@ -914,13 +918,21 @@ async function refreshMarket() {
 
     if (
       !Number.isFinite(candle.time) ||
-      !Number.isFinite(candle.close)
+      !Number.isFinite(candle.open) ||
+      !Number.isFinite(candle.high) ||
+      !Number.isFinite(candle.low) ||
+      !Number.isFinite(candle.close) ||
+      !Number.isFinite(candle.volume)
     ) {
       return;
     }
 
-    if (candle.time < lastCandleTime) return;
+    // Игнорируем устаревшие данные.
+    if (candle.time < lastCandleTime) {
+      return;
+    }
 
+    // Обновляем свечу на графике.
     candleSeries.update({
       time: candle.time,
       open: candle.open,
@@ -929,6 +941,7 @@ async function refreshMarket() {
       close: candle.close
     });
 
+    // Обновляем объём.
     const theme = getChartTheme();
 
     volumeSeries.update({
@@ -940,89 +953,132 @@ async function refreshMarket() {
     });
 
     let newCandleStarted = false;
-    
-console.log("NEW CANDLE DETECTED", {
-  symbol: currentSymbol,
-  interval: currentInterval,
-  time: new Date(candle.time * 1000).toLocaleString(),
-  previousTime: new Date(lastCandleTime * 1000).toLocaleString()
-});
-    
-//    if (candle.time > lastCandleTime) {
-//      newCandleStarted = true;
-//      lastCandleTime = candle.time;
-//      candles.push(candle);
 
-if (candle.time > lastCandleTime) {
-  newCandleStarted = true;
+    // ========================================================
+    // Новая свеча
+    // ========================================================
 
-  // Последняя свеча старого массива уже закрылась.
-  // Проверяем её до добавления новой формирующейся свечи.
-  if (
-    currentInterval === AUTO_TREND_CONFIG.interval &&
-    AUTO_TREND_CONFIG.enabled &&
-    candles.length > 0
-  ) {
-    const closedCandle = candles[candles.length - 1];
+    if (candle.time > lastCandleTime) {
 
-    const closedCandleIndex = candles.length - 1;
+      newCandleStarted = true;
 
-    detectAutomaticTrendlineBreakout(
-      closedCandle,
-      closedCandleIndex
-    );
-  }
+      console.log("NEW CANDLE DETECTED", {
+        symbol: currentSymbol,
+        interval: currentInterval,
+        time: new Date(candle.time * 1000).toLocaleString(),
+        previousTime: new Date(lastCandleTime * 1000).toLocaleString()
+      });
 
-  lastCandleTime = candle.time;
-  candles.push(candle);
+      // ======================================================
+      // Проверяем пробой предыдущей ЗАКРЫТОЙ свечой.
+      // Проверка выполняется до добавления новой свечи.
+      // ======================================================
+
+      if (
+        currentInterval === AUTO_TREND_CONFIG.interval &&
+        AUTO_TREND_CONFIG.enabled &&
+        candles.length > 0
+      ) {
+        const closedCandle = candles[candles.length - 1];
+
+        const closedCandleIndex = candles.length - 1;
+
+        detectAutomaticTrendlineBreakout(
+          closedCandle,
+          closedCandleIndex
+        );
+      }
+
+      // Запоминаем время новой свечи.
+      lastCandleTime = candle.time;
+
+      // Добавляем новую формирующуюся свечу.
+      candles.push(candle);
 
       if (candles.length > HISTORY_LIMIT) {
         candles.shift();
       }
-    } else {
+
+    } else if (candle.time === lastCandleTime) {
+
+      // ======================================================
+      // Обновляем текущую свечу.
+      // Это НЕ новая свеча.
+      // ======================================================
+
       const index = candles.findIndex(
-        (entry) => entry.time === candle.time
+        entry => entry.time === candle.time
       );
 
       if (index !== -1) {
         candles[index] = candle;
       }
+
+    } else {
+      // Время свечи меньше последней известной.
+      return;
     }
 
+    // Обновляем информацию о рынке.
     updateMarketInfo();
 
-    // Перестраиваем автоматические трендовые линии
-    // только после появления новой свечи 15m.
-    // Последняя свеча при расчёте исключается
-    // внутри renderAutomaticTrendlines().
+    // ========================================================
+    // Перестраиваем трендовые линии ТОЛЬКО при новой свече 15m.
+    // ========================================================
+
     if (
       newCandleStarted &&
       currentInterval === AUTO_TREND_CONFIG.interval &&
       AUTO_TREND_CONFIG.enabled
     ) {
       renderAutomaticTrendlines();
+
+      console.log("AUTO TRENDLINES UPDATED", {
+        symbol: currentSymbol,
+        interval: currentInterval,
+        time: new Date(candle.time * 1000).toLocaleString()
+      });
     }
 
-          console.log("AUTO TRENDLINES UPDATED", {
-  time: new Date(candle.time * 1000).toLocaleString()
-});
-    
-    setText("lastUpdate", new Date().toLocaleTimeString());
-    setConnectionStatus("Binance Futures", "connected");
+    // Время последнего обновления.
+    setText(
+      "lastUpdate",
+      new Date().toLocaleTimeString()
+    );
+
+    setConnectionStatus(
+      "Binance Futures",
+      "connected"
+    );
 
   } catch (error) {
     console.error("Live update error:", error);
-    setConnectionStatus("Ожидание данных...", "error");
+
+    setConnectionStatus(
+      "Ожидание данных...",
+      "error"
+    );
   }
 }
 
+
+// ============================================================
+// Start market updates
+// ============================================================
+
 function startMarketUpdates() {
-  if (marketTimer) clearInterval(marketTimer);
+
+  if (marketTimer) {
+    clearInterval(marketTimer);
+  }
 
   marketTimer = setInterval(
     refreshMarket,
     UPDATE_INTERVAL
   );
+
+  // Обновляем уровни поддержки и сопротивления
+  // по часовым свечам каждые 5 минут.
 
   if (hourlyLevelsTimer) {
     clearInterval(hourlyLevelsTimer);
