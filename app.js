@@ -935,7 +935,12 @@ async function refreshMarket() {
 
     if (candle.time > lastCandleTime) {
       newCandleStarted = true;
-
+console.log("NEW CANDLE DETECTED", {
+  symbol: currentSymbol,
+  interval: currentInterval,
+  time: new Date(candle.time * 1000).toLocaleString(),
+  previousTime: new Date(lastCandleTime * 1000).toLocaleString()
+});
       lastCandleTime = candle.time;
       candles.push(candle);
 
@@ -964,6 +969,9 @@ async function refreshMarket() {
       AUTO_TREND_CONFIG.enabled
     ) {
       renderAutomaticTrendlines();
+      console.log("AUTO TRENDLINES UPDATED", {
+  time: new Date(candle.time * 1000).toLocaleString()
+});
     }
 
     setText("lastUpdate", new Date().toLocaleTimeString());
