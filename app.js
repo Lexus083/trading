@@ -863,117 +863,135 @@ async function loadHourlyCandles() {
   // Live updates
   // ============================================================
 
-  async function refreshMarket() {
+
+async function refreshMarket() {
+  if (
+    !chartReady ||
+    isLoadingMarket ||
+    !lastCandleTime
+  ) {
+    return;
+  }
+
+  const symbolAtRequest = currentSymbol;
+  const intervalAtRequest = currentInterval;
+
+  try {
+    const query =
+      `/fapi/v1/klines?symbol=${encodeURIComponent(symbolAtRequest)}` +
+      `&interval=${encodeURIComponent(intervalAtRequest)}` +
+      "&limit=2";
+
+    const data = await binanceRequest(query);
+
     if (
-      !chartReady ||
-      isLoadingMarket ||
-      !lastCandleTime
+      symbolAtRequest !== currentSymbol ||
+      intervalAtRequest !== currentInterval
     ) {
       return;
     }
 
-    const symbolAtRequest = currentSymbol;
-    const intervalAtRequest = currentInterval;
+    if (!Array.isArray(data) || !data.length) return;
 
-    try {
-      const query =
-        `/fapi/v1/klines?symbol=${encodeURIComponent(symbolAtRequest)}` +
-        `&interval=${encodeURIComponent(intervalAtRequest)}` +
-        "&limit=2";
+    const item = data[data.length - 1];
 
-      const data = await binanceRequest(query);
+    const candle = {
+      time: Math.floor(Number(item[0]) / 1000),
+      open: Number(item[1]),
+      high: Number(item[2]),
+      low: Number(item[3]),
+      close: Number(item[4]),
+      volume: Number(item[5])
+    };
 
-      if (
-        symbolAtRequest !== currentSymbol ||
-        intervalAtRequest !== currentInterval
-      ) {
-        return;
-      }
-
-      if (!Array.isArray(data) || !data.length) return;
-
-      const item = data[data.length - 1];
-
-      const candle = {
-        time: Math.floor(Number(item[0]) / 1000),
-        open: Number(item[1]),
-        high: Number(item[2]),
-        low: Number(item[3]),
-        close: Number(item[4]),
-        volume: Number(item[5])
-      };
-
-      if (
-        !Number.isFinite(candle.time) ||
-        !Number.isFinite(candle.close)
-      ) {
-        return;
-      }
-
-      if (candle.time < lastCandleTime) return;
-
-      candleSeries.update({
-        time: candle.time,
-        open: candle.open,
-        high: candle.high,
-        low: candle.low,
-        close: candle.close
-      });
-
-      const theme = getChartTheme();
-
-      volumeSeries.update({
-        time: candle.time,
-        value: candle.volume,
-        color: candle.close >= candle.open
-          ? theme.volumeUp
-          : theme.volumeDown
-      });
-
-      if (candle.time > lastCandleTime) {
-        lastCandleTime = candle.time;
-        candles.push(candle);
-
-        if (candles.length > HISTORY_LIMIT) {
-          candles.shift();
-        }
-      } else {
-        const index = candles.findIndex(
-          (entry) => entry.time === candle.time
-        );
-
-        if (index !== -1) {
-          candles[index] = candle;
-        }
-      }
-
-      updateMarketInfo();
-
-      setText("lastUpdate", new Date().toLocaleTimeString());
-      setConnectionStatus("Binance Futures", "connected");
-
-    } catch (error) {
-      console.error("Live update error:", error);
-      setConnectionStatus("Ожидание данных...", "error");
+    if (
+      !Number.isFinite(candle.time) ||
+      !Number.isFinite(candle.close)
+    ) {
+      return;
     }
-  }
 
-  function startMarketUpdates() {
-    if (marketTimer) clearInterval(marketTimer);
+    if (candle.time < lastCandleTime) return;
 
-    marketTimer = setInterval(
-      refreshMarket,
-      UPDATE_INTERVAL
-    );
+    candleSeries.update({
+      time: candle.time,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close
+    });
+
+    const theme = getChartTheme();
+
+    volumeSeries.update({
+      time: candle.time,
+      value: candle.volume,
+      color: candle.close >= candle.open
+        ? theme.volumeUp
+        : theme.volumeDown
+    });
+
+    let newCandleStarted = false;
+
+    if (candle.time > lastCandleTime) {
+      newCandleStarted = true;
+
+      lastCandleTime = candle.time;
+      candles.push(candle);
+
+      if (candles.length > HISTORY_LIMIT) {
+        candles.shift();
+      }
+    } else {
+      const index = candles.findIndex(
+        (entry) => entry.time === candle.time
+      );
+
+      if (index !== -1) {
+        candles[index] = candle;
+      }
+    }
+
+    updateMarketInfo();
+
+    // Перестраиваем автоматические трендовые линии
+    // только после появления новой свечи 15m.
+    // Последняя свеча при расчёте исключается
+    // внутри renderAutomaticTrendlines().
+    if (
+      newCandleStarted &&
+      currentInterval === AUTO_TREND_CONFIG.interval &&
+      AUTO_TREND_CONFIG.enabled
+    ) {
+      renderAutomaticTrendlines();
+    }
+
+    setText("lastUpdate", new Date().toLocaleTimeString());
+    setConnectionStatus("Binance Futures", "connected");
+
+  } catch (error) {
+    console.error("Live update error:", error);
+    setConnectionStatus("Ожидание данных...", "error");
   }
-      if (hourlyLevelsTimer) {
-  clearInterval(hourlyLevelsTimer);
 }
 
-hourlyLevelsTimer = setInterval(
-  loadHourlyCandles,
-  5 * 60 * 1000
-);
+function startMarketUpdates() {
+  if (marketTimer) clearInterval(marketTimer);
+
+  marketTimer = setInterval(
+    refreshMarket,
+    UPDATE_INTERVAL
+  );
+
+  if (hourlyLevelsTimer) {
+    clearInterval(hourlyLevelsTimer);
+  }
+
+  hourlyLevelsTimer = setInterval(
+    loadHourlyCandles,
+    5 * 60 * 1000
+  );
+}
   
   // ============================================================
   // Market information
