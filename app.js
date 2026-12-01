@@ -1962,6 +1962,81 @@ function detectAutomaticTrendlineBreakout(
     return [];
   }
 
+// ============================================================
+// TEMPORARY TEST: automatic trendline breakouts
+// ============================================================
+
+window.testCryptoChartBreakouts = function () {
+  const originalState = automaticTrendState;
+  const originalKey = lastAutomaticBreakoutKey;
+
+  const testIndex = candles.length;
+  const testTime = Math.floor(Date.now() / 1000);
+
+  function runTest(type, direction, timeOffset) {
+    const trend = originalState[type];
+
+    if (!trend || !trend.first || !trend.second) {
+      console.warn(`TEST ${type}: trendline not found`);
+      return null;
+    }
+
+    const distance = trend.second.index - trend.first.index;
+
+    if (distance <= 0 || testIndex <= trend.second.index) {
+      console.warn(`TEST ${type}: invalid trendline indexes`);
+      return null;
+    }
+
+    const slope =
+      (trend.second.price - trend.first.price) / distance;
+
+    const expectedPrice =
+      trend.first.price +
+      slope * (testIndex - trend.first.index);
+
+    const testClose = direction === "BULLISH"
+      ? expectedPrice * 1.01
+      : expectedPrice * 0.99;
+
+    automaticTrendState = {
+      descending: type === "descending" ? trend : null,
+      ascending: type === "ascending" ? trend : null
+    };
+
+    lastAutomaticBreakoutKey = "";
+
+    const result = detectAutomaticTrendlineBreakout(
+      {
+        time: testTime + timeOffset,
+        close: testClose
+      },
+      testIndex
+    );
+
+    console.log(`TEST ${type}:`, result);
+
+    return result;
+  }
+
+  try {
+    console.log("===== BREAKOUT TEST START =====");
+
+    const bullish = runTest("descending", "BULLISH", 1);
+    const bearish = runTest("ascending", "BEARISH", 2);
+
+    console.log("BULLISH TEST:", bullish);
+    console.log("BEARISH TEST:", bearish);
+
+    console.log("===== BREAKOUT TEST FINISHED =====");
+
+    return { bullish, bearish };
+  } finally {
+    automaticTrendState = originalState;
+    lastAutomaticBreakoutKey = originalKey;
+  }
+};
+
   const trends = automaticTrendState;
 
   const breakoutTolerance =
