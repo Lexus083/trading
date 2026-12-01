@@ -3721,6 +3721,105 @@ window.testCryptoChartBreakouts = function () {
   }
 };
 
+  
+window.testCryptoChartBreakoutThreshold = function () {
+  const originalState = automaticTrendState;
+  const originalKey = lastAutomaticBreakoutKey;
+
+  const testIndex = candles.length;
+  const testTime = Math.floor(Date.now() / 1000);
+
+  const testCases = [
+    { type: "descending", direction: "BULLISH", percent: 0.50, expected: false },
+    { type: "descending", direction: "BULLISH", percent: 0.74, expected: false },
+    { type: "descending", direction: "BULLISH", percent: 0.76, expected: true },
+
+    { type: "ascending", direction: "BEARISH", percent: 0.50, expected: false },
+    { type: "ascending", direction: "BEARISH", percent: 0.74, expected: false },
+    { type: "ascending", direction: "BEARISH", percent: 0.76, expected: true }
+  ];
+
+  const results = [];
+
+  try {
+    console.log("===== THRESHOLD TEST START =====");
+
+    for (let i = 0; i < testCases.length; i++) {
+      const test = testCases[i];
+      const trend = originalState[test.type];
+
+      if (!trend || !trend.first || !trend.second) {
+        throw new Error("Трендовая линия не найдена: " + test.type);
+      }
+
+      const distance = trend.second.index - trend.first.index;
+
+      if (distance <= 0 || testIndex <= trend.second.index) {
+        throw new Error("Некорректные индексы линии: " + test.type);
+      }
+
+      const slope =
+        (trend.second.price - trend.first.price) / distance;
+
+      const linePrice =
+        trend.first.price +
+        slope * (testIndex - trend.first.index);
+
+      const deviation = test.percent / 100;
+
+      const close = test.direction === "BULLISH"
+        ? linePrice * (1 + deviation)
+        : linePrice * (1 - deviation);
+
+      automaticTrendState = {
+        descending: test.type === "descending" ? trend : null,
+        ascending: test.type === "ascending" ? trend : null
+      };
+
+      lastAutomaticBreakoutKey = "";
+
+      const events = detectAutomaticTrendlineBreakout(
+        {
+          time: testTime + i + 10,
+          close
+        },
+        testIndex
+      );
+
+      const detected = events.length > 0;
+      const passed = detected === test.expected;
+
+      const result = {
+        line: test.type,
+        direction: test.direction,
+        deviation: test.percent + "%",
+        expectedBreakout: test.expected,
+        actualBreakout: detected,
+        test: passed ? "PASS" : "FAIL"
+      };
+
+      results.push(result);
+      console.log("THRESHOLD TEST:", result);
+    }
+
+    const allPassed = results.every(item => item.test === "PASS");
+
+    console.log("===== THRESHOLD TEST SUMMARY =====");
+    console.table(results);
+    console.log(
+      allPassed
+        ? "ALL TESTS PASSED"
+        : "SOME TESTS FAILED"
+    );
+
+    return { allPassed, results };
+
+  } finally {
+    automaticTrendState = originalState;
+    lastAutomaticBreakoutKey = originalKey;
+  }
+};
+
 console.log("CryptoChart breakout test loaded");
 
 })();
