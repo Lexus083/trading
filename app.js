@@ -3820,6 +3820,153 @@ window.testCryptoChartBreakoutThreshold = function () {
   }
 };
 
+  
+window.testCryptoChartBreakoutDuplicates = function () {
+  const originalState = automaticTrendState;
+  const originalKey = lastAutomaticBreakoutKey;
+
+  const testIndex = candles.length;
+  const testTime = Math.floor(Date.now() / 1000) + 100;
+
+  const results = [];
+
+  function getTestCandle(type, time) {
+    const trend = originalState[type];
+
+    if (!trend || !trend.first || !trend.second) {
+      throw new Error("Линия не найдена: " + type);
+    }
+
+    const distance = trend.second.index - trend.first.index;
+
+    if (distance <= 0 || testIndex <= trend.second.index) {
+      throw new Error("Некорректные индексы: " + type);
+    }
+
+    const slope =
+      (trend.second.price - trend.first.price) / distance;
+
+    const linePrice =
+      trend.first.price +
+      slope * (testIndex - trend.first.index);
+
+    return {
+      time,
+      close: type === "descending"
+        ? linePrice * 1.01
+        : linePrice * 0.99
+    };
+  }
+
+  function checkSingleLine(type) {
+    automaticTrendState = {
+      descending: type === "descending"
+        ? originalState.descending : null,
+      ascending: type === "ascending"
+        ? originalState.ascending : null
+    };
+
+    lastAutomaticBreakoutKey = "";
+
+    const candle = getTestCandle(type, testTime + 1);
+
+    const first = detectAutomaticTrendlineBreakout(
+      candle, testIndex
+    );
+
+    const second = detectAutomaticTrendlineBreakout(
+      candle, testIndex
+    );
+
+    const passed = first.length === 1 && second.length === 0;
+
+    results.push({
+      test: "Повтор одного пробоя: " + type,
+      firstCall: first.length,
+      secondCall: second.length,
+      result: passed ? "PASS" : "FAIL"
+    });
+  }
+
+  try {
+    console.log("===== DUPLICATE TEST START =====");
+
+    checkSingleLine("descending");
+    checkSingleLine("ascending");
+
+    // Проверяем две линии на одной и той же свече.
+    automaticTrendState = originalState;
+    lastAutomaticBreakoutKey = "";
+
+    const sameCandle = {
+      time: testTime + 10
+    };
+
+    const descendingCandle = getTestCandle(
+      "descending", sameCandle.time
+    );
+
+    const ascendingCandle = getTestCandle(
+      "ascending", sameCandle.time
+    );
+
+    const bothFirst = detectAutomaticTrendlineBreakout(
+      {
+        time: sameCandle.time,
+        close: descendingCandle.close
+      },
+      testIndex
+    );
+
+    const bothSecond = detectAutomaticTrendlineBreakout(
+      {
+        time: sameCandle.time,
+        close: ascendingCandle.close
+      },
+      testIndex
+    );
+
+    const bothRepeat = detectAutomaticTrendlineBreakout(
+      {
+        time: sameCandle.time,
+        close: descendingCandle.close
+      },
+      testIndex
+    );
+
+    const combinedPassed =
+      bothFirst.length === 1 &&
+      bothSecond.length === 1 &&
+      bothRepeat.length === 0;
+
+    results.push({
+      test: "Две линии и повтор на одной свече",
+      firstCall: bothFirst.length,
+      secondCall: bothSecond.length,
+      repeatedCall: bothRepeat.length,
+      result: combinedPassed ? "PASS" : "FAIL"
+    });
+
+    console.table(results);
+
+    const allPassed = results.every(
+      item => item.result === "PASS"
+    );
+
+    console.log(
+      allPassed
+        ? "ALL DUPLICATE TESTS PASSED"
+        : "DUPLICATE PROTECTION NEEDS IMPROVEMENT"
+    );
+
+    return { allPassed, results };
+
+  } finally {
+    automaticTrendState = originalState;
+    lastAutomaticBreakoutKey = originalKey;
+  }
+};
+
 console.log("CryptoChart breakout test loaded");
 
 })();
