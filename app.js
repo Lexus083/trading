@@ -93,6 +93,8 @@ let automaticTrendState = {
 
 // Защита от повторной регистрации одного пробоя
 let lastAutomaticBreakoutKey = "";
+  // Храним отдельные ключи для каждого пробоя.
+let automaticBreakoutKeys = new Set();
   
   // ============================================================
   // GLOBAL: Detect confirmed automatic trendline breakouts
@@ -166,12 +168,20 @@ let lastAutomaticBreakoutKey = "";
 
       if (!direction) return;
 
-      const key =
-        `${currentSymbol}_${type}_${closedCandle.time}`;
+const key =
+  `${currentSymbol}_${type}_${closedCandle.time}`;
 
-      if (key === lastAutomaticBreakoutKey) return;
+// Проверяем, регистрировался ли этот пробой ранее.
+if (automaticBreakoutKeys.has(key)) return;
 
-      lastAutomaticBreakoutKey = key;
+// Запоминаем пробой отдельно от остальных.
+automaticBreakoutKeys.add(key);
+
+// Ограничиваем размер хранилища.
+if (automaticBreakoutKeys.size > 1000) {
+  const oldestKey = automaticBreakoutKeys.values().next().value;
+  automaticBreakoutKeys.delete(oldestKey);
+}
 
       const deviationPercent =
         (
