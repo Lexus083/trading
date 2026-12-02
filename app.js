@@ -1888,18 +1888,73 @@ function validateTrendTouches(first, second, sourceCandles, type) {
   const breakoutTolerance =
     AUTO_TREND_CONFIG.breakoutPercent / 100;
 
-  // Обе опорные точки считаем касаниями
   let touches = 2;
   let lastTouchIndex = second.index;
   let broken = false;
 
-  // Проверяем только свечи ПОСЛЕ второй опорной точки
+  // ----------------------------------------------------------
+  // 1. Проверяем участок МЕЖДУ опорными точками.
+  // Если закрытие свечи уже нарушало будущую линию,
+  // такую пару экстремумов не используем.
+  // ----------------------------------------------------------
+
+  for (
+    let i = first.index + 1;
+    i < second.index;
+    i++
+  ) {
+    const candle = sourceCandles[i];
+
+    if (!candle) continue;
+
+    const expectedPrice =
+      first.price + slope * (i - first.index);
+
+    if (
+      !Number.isFinite(expectedPrice) ||
+      expectedPrice <= 0
+    ) {
+      continue;
+    }
+
+    if (
+      type === "high" &&
+      candle.close >= expectedPrice * (1 + breakoutTolerance)
+    ) {
+      broken = true;
+      break;
+    }
+
+    if (
+      type === "low" &&
+      candle.close <= expectedPrice * (1 - breakoutTolerance)
+    ) {
+      broken = true;
+      break;
+    }
+  }
+
+  if (broken) {
+    return {
+      valid: false,
+      touches,
+      broken: true
+    };
+  }
+
+  // ----------------------------------------------------------
+  // 2. Проверяем участок ПОСЛЕ второй опорной точки.
+  // Одновременно считаем дополнительные касания.
+  // ----------------------------------------------------------
+
   for (
     let i = second.index + 1;
     i < sourceCandles.length;
     i++
   ) {
     const candle = sourceCandles[i];
+
+    if (!candle) continue;
 
     const expectedPrice =
       first.price + slope * (i - first.index);
