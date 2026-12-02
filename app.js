@@ -94,6 +94,26 @@ let automaticTrendState = {
   // Храним отдельные ключи для каждого пробоя.
   let automaticBreakoutKeys = new Set();
 
+  window.getCryptoChartTrendDiagnostics = function () {
+  return {
+    symbol: currentSymbol,
+    interval: currentInterval,
+
+    descending: automaticTrendState.descending,
+    ascending: automaticTrendState.ascending,
+
+    invalidated: [
+      ...automaticInvalidatedTrendKeys
+    ],
+
+    breakoutKeys: [
+      ...automaticBreakoutKeys
+    ],
+
+    renderedLines: automaticTrendSeries.length
+  };
+};
+  
   let automaticInvalidatedTrendKeys = new Set();
 
     function getAutomaticTrendKey(trend, type) {
