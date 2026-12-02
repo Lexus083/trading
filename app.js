@@ -92,127 +92,161 @@ let automaticTrendState = {
 };
 
   // Храним отдельные ключи для каждого пробоя.
-let automaticBreakoutKeys = new Set();
-  
-  // ============================================================
-  // GLOBAL: Detect confirmed automatic trendline breakouts
-  // ============================================================
+  let automaticBreakoutKeys = new Set();
 
-  function detectAutomaticTrendlineBreakout(
-    closedCandle,
-    closedCandleIndex
-  ) {
-    if (
-      !closedCandle ||
-      !Number.isFinite(closedCandle.close) ||
-      !Number.isFinite(closedCandle.time)
-    ) {
-      return [];
-    }
+  let automaticInvalidatedTrendKeys = new Set();
 
-    const trends = automaticTrendState;
-
-    const breakoutTolerance =
-      AUTO_TREND_CONFIG.breakoutPercent / 100;
-
-    const events = [];
-
-    function checkTrend(trend, type) {
-      if (!trend) return;
-
-      const { first, second } = trend;
-
-      if (!first || !second) return;
-
-      if (closedCandleIndex <= second.index) return;
-
-      const distance = second.index - first.index;
-
-      if (distance <= 0) return;
-
-      const slope =
-        (second.price - first.price) / distance;
-
-      const expectedPrice =
-        first.price +
-        slope * (closedCandleIndex - first.index);
-
-      if (
-        !Number.isFinite(expectedPrice) ||
-        expectedPrice <= 0
-      ) {
-        return;
-      }
-
-      let direction = null;
-
-      // Пробой нисходящей линии вверх.
-      if (
-        type === "descending" &&
-        closedCandle.close >=
-          expectedPrice * (1 + breakoutTolerance)
-      ) {
-        direction = "BULLISH";
-      }
-
-      // Пробой восходящей линии вниз.
-      if (
-        type === "ascending" &&
-        closedCandle.close <=
-          expectedPrice * (1 - breakoutTolerance)
-      ) {
-        direction = "BEARISH";
-      }
-
-      if (!direction) return;
-
-const key =
-  `${currentSymbol}_${type}_${closedCandle.time}`;
-
-// Проверяем, регистрировался ли этот пробой ранее.
-if (automaticBreakoutKeys.has(key)) return;
-
-// Запоминаем пробой отдельно от остальных.
-automaticBreakoutKeys.add(key);
-
-// Ограничиваем размер хранилища.
-if (automaticBreakoutKeys.size > 1000) {
-  const oldestKey = automaticBreakoutKeys.values().next().value;
-  automaticBreakoutKeys.delete(oldestKey);
-}
-
-      const deviationPercent =
-        (
-          (closedCandle.close - expectedPrice) /
-          expectedPrice
-        ) * 100;
-
-      const event = {
-        symbol: currentSymbol,
-        interval: AUTO_TREND_CONFIG.interval,
-        type,
-        direction,
-        candleTime: closedCandle.time,
-        candleClose: closedCandle.close,
-        trendlinePrice: expectedPrice,
-        deviationPercent,
-        requiredBreakoutPercent:
-          AUTO_TREND_CONFIG.breakoutPercent
-      };
-
-      events.push(event);
-
-      console.warn(
-        "AUTOMATIC TRENDLINE BREAKOUT CONFIRMED",
-        event
-      );
-    }
-
-    checkTrend(trends.descending, "descending");
-    checkTrend(trends.ascending, "ascending");
-
-    return events;
+    function getAutomaticTrendKey(trend, type) {
+  if (!trend || !trend.first || !trend.second) {
+    return null;
   }
+
+  return [
+    currentSymbol,
+    AUTO_TREND_CONFIG.interval,
+    type,
+    trend.first.time,
+    trend.second.time
+  ].join("_");
+}
+  
+// ============================================================
+// GLOBAL: Detect confirmed automatic trendline breakouts
+// ============================================================
+
+function detectAutomaticTrendlineBreakout(
+  closedCandle,
+  closedCandleIndex
+) {
+  if (
+    !closedCandle ||
+    !Number.isFinite(closedCandle.close) ||
+    !Number.isFinite(closedCandle.time)
+  ) {
+    return [];
+  }
+
+  const trends = automaticTrendState;
+
+  const breakoutTolerance =
+    AUTO_TREND_CONFIG.breakoutPercent / 100;
+
+  const events = [];
+
+  function checkTrend(trend, type) {
+    if (!trend) return;
+
+    const { first, second } = trend;
+
+    if (!first || !second) return;
+
+    if (closedCandleIndex <= second.index) return;
+
+    const distance = second.index - first.index;
+
+    if (distance <= 0) return;
+
+    const slope =
+      (second.price - first.price) / distance;
+
+    const expectedPrice =
+      first.price +
+      slope * (closedCandleIndex - first.index);
+
+    if (
+      !Number.isFinite(expectedPrice) ||
+      expectedPrice <= 0
+    ) {
+      return;
+    }
+
+    let direction = null;
+
+    if (
+      type === "descending" &&
+      closedCandle.close >=
+        expectedPrice * (1 + breakoutTolerance)
+    ) {
+      direction = "BULLISH";
+    }
+
+    if (
+      type === "ascending" &&
+      closedCandle.close <=
+        expectedPrice * (1 - breakoutTolerance)
+    ) {
+      direction = "BEARISH";
+    }
+
+    if (!direction) return;
+
+    const key =
+      `${currentSymbol}_${type}_${closedCandle.time}`;
+
+    if (automaticBreakoutKeys.has(key)) return;
+
+    automaticBreakoutKeys.add(key);
+
+    if (automaticBreakoutKeys.size > 1000) {
+      const oldestKey =
+        automaticBreakoutKeys.values().next().value;
+
+      automaticBreakoutKeys.delete(oldestKey);
+    }
+
+    // Помечаем именно эту структуру как пробитую.
+    const trendKey =
+      getAutomaticTrendKey(trend, type);
+
+    if (trendKey) {
+      automaticInvalidatedTrendKeys.add(trendKey);
+    }
+
+    // Ограничиваем размер хранилища.
+    if (automaticInvalidatedTrendKeys.size > 1000) {
+      const oldestKey =
+        automaticInvalidatedTrendKeys.values().next().value;
+
+      automaticInvalidatedTrendKeys.delete(oldestKey);
+    }
+
+    const deviationPercent =
+      (
+        (closedCandle.close - expectedPrice) /
+        expectedPrice
+      ) * 100;
+
+    const event = {
+      symbol: currentSymbol,
+      interval: AUTO_TREND_CONFIG.interval,
+      type,
+      direction,
+      candleTime: closedCandle.time,
+      candleClose: closedCandle.close,
+      trendlinePrice: expectedPrice,
+      deviationPercent,
+      requiredBreakoutPercent:
+        AUTO_TREND_CONFIG.breakoutPercent
+    };
+
+    events.push(event);
+
+    console.warn(
+      "AUTOMATIC TRENDLINE BREAKOUT CONFIRMED",
+      event
+    );
+  }
+
+  checkTrend(trends.descending, "descending");
+  checkTrend(trends.ascending, "ascending");
+
+  // Перестраиваем линии только после подтверждённого пробоя.
+  if (events.length > 0) {
+    renderAutomaticTrendlines();
+  }
+
+  return events;
+}
 
   // ============================================================
   // State
@@ -1919,11 +1953,11 @@ function clearAutomaticTrendlines() {
 function renderAutomaticTrendlines() {
   clearAutomaticTrendlines();
 
-    automaticTrendState = {
+  automaticTrendState = {
     descending: null,
     ascending: null
   };
-  
+
   if (
     !chart ||
     !candleSeries ||
@@ -1934,8 +1968,7 @@ function renderAutomaticTrendlines() {
     return;
   }
 
-  // Последняя свеча может быть незакрытой.
-  // Для поиска экстремумов используем только закрытые свечи.
+  // Используем только закрытые свечи.
   const analysisCandles = candles.slice(0, -1);
 
   const { highs, lows } =
@@ -1946,13 +1979,136 @@ function renderAutomaticTrendlines() {
     lows,
     analysisCandles
   );
-  
-  // Сохраняем линии для проверки пробоя
-  // при закрытии следующей свечи
+
+  // Проверяем, не были ли структуры уже пробиты.
+  let descending = trends.descending;
+  let ascending = trends.ascending;
+
+  if (
+    descending &&
+    automaticInvalidatedTrendKeys.has(
+      getAutomaticTrendKey(descending, "descending")
+    )
+  ) {
+    descending = null;
+  }
+
+  if (
+    ascending &&
+    automaticInvalidatedTrendKeys.has(
+      getAutomaticTrendKey(ascending, "ascending")
+    )
+  ) {
+    ascending = null;
+  }
+
+  // Сохраняем только актуальные линии.
   automaticTrendState = {
-    descending: trends.descending,
-    ascending: trends.ascending
+    descending,
+    ascending
   };
+
+  console.log("AUTO TREND DIAGNOSTICS", {
+    interval: currentInterval,
+    candles: analysisCandles.length,
+    swingHighs: highs.length,
+    swingLows: lows.length,
+    descendingFound: Boolean(descending),
+    ascendingFound: Boolean(ascending),
+    descending,
+    ascending,
+    descendingTouches: descending?.touches || 0,
+    ascendingTouches: ascending?.touches || 0
+  });
+
+  function drawTrend(trend, color) {
+    if (!trend) return;
+
+    const { first, second } = trend;
+
+    const barsBetween =
+      second.index - first.index;
+
+    if (
+      barsBetween < AUTO_TREND_CONFIG.minDistance ||
+      barsBetween > AUTO_TREND_CONFIG.maxLength
+    ) {
+      return;
+    }
+
+    const slope =
+      (second.price - first.price) / barsBetween;
+
+    const secondsPerBar =
+      (second.time - first.time) / barsBetween;
+
+    if (
+      !Number.isFinite(secondsPerBar) ||
+      secondsPerBar <= 0
+    ) {
+      return;
+    }
+
+    const availableBars =
+      analysisCandles.length - first.index;
+
+    const lineLength = Math.min(
+      AUTO_TREND_CONFIG.maxLength,
+      Math.max(
+        AUTO_TREND_CONFIG.minLength,
+        availableBars
+      )
+    );
+
+    const endTime =
+      first.time + lineLength * secondsPerBar;
+
+    const endPrice =
+      first.price + slope * lineLength;
+
+    if (
+      !Number.isFinite(endPrice) ||
+      endPrice <= 0
+    ) {
+      return;
+    }
+
+    const lineSeries = chart.addSeries(
+      LightweightCharts.LineSeries,
+      {
+        color,
+        lineWidth: AUTO_TREND_CONFIG.lineWidth,
+        lineStyle: LightweightCharts.LineStyle.Solid,
+        crosshairMarkerVisible: false,
+        lastValueVisible: false,
+        priceLineVisible: false
+      }
+    );
+
+    lineSeries.setData([
+      {
+        time: first.time,
+        value: first.price
+      },
+      {
+        time: endTime,
+        value: endPrice
+      }
+    ]);
+
+    automaticTrendSeries.push(lineSeries);
+  }
+
+  drawTrend(
+    descending,
+    AUTO_TREND_CONFIG.descendingColor
+  );
+
+  drawTrend(
+    ascending,
+    AUTO_TREND_CONFIG.ascendingColor
+  );
+}
 
 // ============================================================
 // Find automatic descending and ascending trendlines
