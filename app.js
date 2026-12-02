@@ -99,6 +99,10 @@ let automaticTrendState = {
     symbol: currentSymbol,
     interval: currentInterval,
 
+    breakoutPercent: AUTO_TREND_CONFIG.breakoutPercent,
+trendEnabled: AUTO_TREND_CONFIG.enabled,
+configuredInterval: AUTO_TREND_CONFIG.interval,
+    
     descending: automaticTrendState.descending,
     ascending: automaticTrendState.ascending,
 
