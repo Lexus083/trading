@@ -884,9 +884,13 @@ candleSeries = chart.addSeries(
       observer.observe(container);
     }
 
-    chart.subscribeClick(handleChartClick);
+chart.subscribeClick(handleChartClick);
 
-    applyTheme();
+chart.subscribeCrosshairMove((param) => {
+  updateRulerPreview(param);
+});
+
+applyTheme();
   }
 
 // ============================================================
@@ -3018,35 +3022,48 @@ function updateRulerPreview(param) {
   renderRuler();
 }
   
-  function setActiveTool(tool) {
-    activeTool = tool;
-    drawingStart = null;
-    drawingDragState = null;
 
-    document.querySelectorAll("[data-tool]")
-      .forEach((button) => {
-        button.classList.toggle(
-          "active",
-          button.dataset.tool === tool
-        );
-      });
+function setActiveTool(tool) {
+  const previousTool = activeTool;
 
-    const container = $("chart");
-
-    if (container) {
-      container.style.cursor =
-        tool === "cursor" ? "default" : "crosshair";
-    }
-
-    if (tool === "cursor") {
-      showToast("Выбор и перемещение рисунков.");
-    }
-
-    if (tool && tool !== "cursor" && tool !== "delete") {
-      selectedDrawingId = null;
-      showToast("Выберите точку на графике.");
-    }
+  if (previousTool === "ruler" && tool !== "ruler") {
+    clearRuler();
   }
+
+  if (tool === "ruler") {
+    clearRuler();
+  }
+
+  activeTool = tool;
+  drawingStart = null;
+  drawingDragState = null;
+
+  document.querySelectorAll("[data-tool]")
+    .forEach((button) => {
+      button.classList.toggle(
+        "active",
+        button.dataset.tool === tool
+      );
+    });
+
+  const container = $("chart");
+
+  if (container) {
+    container.style.cursor =
+      tool === "cursor" ? "default" : "crosshair";
+  }
+
+  if (tool === "cursor") {
+    showToast("Выбор и перемещение рисунков.");
+  }
+
+  if (tool === "ruler") {
+    showToast("Линейка: выберите первую точку.");
+  } else if (tool && tool !== "cursor" && tool !== "delete") {
+    selectedDrawingId = null;
+    showToast("Выберите точку на графике.");
+  }
+}
 
   function getChartPoint(param) {
     if (!param || !param.point || !param.time) {
