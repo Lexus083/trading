@@ -259,6 +259,59 @@ function detectAutomaticTrendlineBreakout(
         AUTO_TREND_CONFIG.breakoutPercent
     };
 
+    // Сохраняем геометрию пробитой линии.
+    if (trendKey) {
+      loadAutomaticBrokenTrends();
+
+      const brokenItem = {
+        key: trendKey,
+        symbol: currentSymbol,
+        interval: AUTO_TREND_CONFIG.interval,
+        type,
+
+        trend: {
+          first: {
+            index: first.index,
+            time: first.time,
+            price: first.price
+          },
+          second: {
+            index: second.index,
+            time: second.time,
+            price: second.price
+          }
+        },
+
+        event: {
+          candleTime: closedCandle.time,
+          candleClose: closedCandle.close,
+          trendlinePrice: expectedPrice,
+          deviationPercent,
+          direction
+        },
+
+        createdAt: Date.now()
+      };
+
+      const existingIndex =
+        automaticBrokenTrends.findIndex(
+          (item) => item.key === trendKey
+        );
+
+      if (existingIndex >= 0) {
+        automaticBrokenTrends[existingIndex] = brokenItem;
+      } else {
+        automaticBrokenTrends.push(brokenItem);
+      }
+
+      saveAutomaticBrokenTrends();
+
+      console.log(
+        "BROKEN TRENDLINE SAVED",
+        brokenItem
+      );
+    }
+
     events.push(event);
 
     console.warn(
