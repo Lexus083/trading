@@ -2526,7 +2526,25 @@ function findAutomaticTrend(highs, lows, sourceCandles) {
       ) {
         continue;
       }
+const elapsedHours =
+  (second.time - first.time) / 3600;
 
+if (
+  !Number.isFinite(elapsedHours) ||
+  elapsedHours <= 0
+) {
+  continue;
+}
+
+const movePercentPer24h =
+  (movePercent * 24) / elapsedHours;
+
+if (
+  movePercentPer24h <
+  AUTO_TREND_CONFIG.minMovePercentPer24h
+) {
+  continue;
+}
       const validation = validateTrendTouches(
         first,
         second,
