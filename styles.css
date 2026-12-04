@@ -636,3 +636,54 @@ select:focus {
   opacity: 0.5;
   cursor: not-allowed;
 }
+/* ============================================================
+   CryptoChart — ruler measurement
+   ============================================================ */
+
+#chart {
+  position: relative;
+}
+
+.ruler-label {
+  position: absolute;
+  z-index: 10;
+  display: block;
+  max-width: 260px;
+  padding: 9px 12px;
+  color: #ffffff;
+  background: rgba(21, 26, 33, 0.96);
+  border: 1px solid #f0b90b;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3);
+}
+
+.ruler-label.hidden {
+  display: none;
+}
+
+.ruler-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.ruler-overlay line {
+  stroke: #f0b90b;
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.ruler-overlay circle {
+  fill: #f0b90b;
+  stroke: #ffffff;
+  stroke-width: 1.5;
+}
