@@ -2020,6 +2020,7 @@ function renderSupportResistance() {
 // Validate automatic trendline touches
 // ============================================================
 
+
 function validateTrendTouches(first, second, sourceCandles, type) {
   const distance = second.index - first.index;
 
@@ -2027,7 +2028,8 @@ function validateTrendTouches(first, second, sourceCandles, type) {
     return {
       valid: false,
       touches: 0,
-      broken: false
+      broken: false,
+      breakout: null
     };
   }
 
@@ -2042,62 +2044,42 @@ function validateTrendTouches(first, second, sourceCandles, type) {
 
   let touches = 2;
   let lastTouchIndex = second.index;
-  let broken = false;
 
-  // ----------------------------------------------------------
-  // 1. Проверяем участок МЕЖДУ опорными точками.
-  // Если закрытие свечи уже нарушало будущую линию,
-  // такую пару экстремумов не используем.
-  // ----------------------------------------------------------
-
+  // Проверяем участок между опорными точками.
   for (
     let i = first.index + 1;
     i < second.index;
     i++
   ) {
     const candle = sourceCandles[i];
-
     if (!candle) continue;
 
     const expectedPrice =
       first.price + slope * (i - first.index);
 
-    if (
-      !Number.isFinite(expectedPrice) ||
-      expectedPrice <= 0
-    ) {
+    if (!Number.isFinite(expectedPrice) || expectedPrice <= 0) {
       continue;
     }
 
-    if (
-      type === "high" &&
-      candle.close >= expectedPrice * (1 + breakoutTolerance)
-    ) {
-      broken = true;
-      break;
-    }
+    const brokenBeforeSecond =
+      type === "high"
+        ? candle.close >= expectedPrice * (1 + breakoutTolerance)
+        : candle.close <= expectedPrice * (1 - breakoutTolerance);
 
-    if (
-      type === "low" &&
-      candle.close <= expectedPrice * (1 - breakoutTolerance)
-    ) {
-      broken = true;
-      break;
+    if (brokenBeforeSecond) {
+      return {
+        valid: false,
+        touches,
+        broken: true,
+        breakout: null,
+        brokenBeforeSecond: true
+      };
     }
   }
 
-  if (broken) {
-    return {
-      valid: false,
-      touches,
-      broken: true
-    };
-  }
-
-  // ----------------------------------------------------------
-  // 2. Проверяем участок ПОСЛЕ второй опорной точки.
-  // Одновременно считаем дополнительные касания.
-  // ----------------------------------------------------------
+  // Проверяем участок после второй опорной точки.
+  // Сохраняем параметры исторического пробоя.
+  let breakout = null;
 
   for (
     let i = second.index + 1;
@@ -2105,34 +2087,40 @@ function validateTrendTouches(first, second, sourceCandles, type) {
     i++
   ) {
     const candle = sourceCandles[i];
-
     if (!candle) continue;
 
     const expectedPrice =
       first.price + slope * (i - first.index);
 
-    if (
-      !Number.isFinite(expectedPrice) ||
-      expectedPrice <= 0
-    ) {
+    if (!Number.isFinite(expectedPrice) || expectedPrice <= 0) {
       continue;
     }
 
-    // Пробой нисходящей линии сопротивления
+    let direction = null;
+
     if (
       type === "high" &&
       candle.close >= expectedPrice * (1 + breakoutTolerance)
     ) {
-      broken = true;
-      break;
+      direction = "BULLISH";
     }
 
-    // Пробой восходящей линии поддержки
     if (
       type === "low" &&
       candle.close <= expectedPrice * (1 - breakoutTolerance)
     ) {
-      broken = true;
+      direction = "BEARISH";
+    }
+
+    if (direction) {
+      breakout = {
+        index: i,
+        time: candle.time,
+        candleClose: candle.close,
+        trendlinePrice: expectedPrice,
+        direction
+      };
+
       break;
     }
 
@@ -2152,18 +2140,18 @@ function validateTrendTouches(first, second, sourceCandles, type) {
   }
 
   return {
-    valid:
-      !broken &&
+    valid: !breakout &&
       touches >= AUTO_TREND_CONFIG.minTouches,
     touches,
-    broken
+    broken: Boolean(breakout),
+    breakout,
+    brokenBeforeSecond: false
   };
 }
   
 // ============================================================
 // Render automatic trendlines
 // ============================================================
-
 
 function clearAutomaticTrendlines() {
   if (chart) {
