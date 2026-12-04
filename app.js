@@ -289,6 +289,7 @@ function detectAutomaticTrendlineBreakout(
 
   let symbols = [];
   let candles = [];
+  const symbolPriceFormats = new Map();
   let drawings = [];
   let hourlyCandles = [];
   let supportResistanceLines = [];
@@ -639,6 +640,29 @@ function detectAutomaticTrendlineBreakout(
       const data = await binanceRequest(
         "/fapi/v1/exchangeInfo"
       );
+      symbolPriceFormats.clear();
+
+data.symbols.forEach((item) => {
+  const priceFilter = item.filters?.find(
+    (filter) => filter.filterType === "PRICE_FILTER"
+  );
+
+  const tickSize = Number(priceFilter?.tickSize);
+
+  if (!Number.isFinite(tickSize) || tickSize <= 0) {
+    return;
+  }
+
+  const tickText = String(priceFilter.tickSize);
+  const precision = tickText.includes("e-")
+    ? Number(tickText.split("e-")[1])
+    : (tickText.split(".")[1] || "").replace(/0+$/, "").length;
+
+  symbolPriceFormats.set(item.symbol, {
+    precision,
+    minMove: tickSize
+  });
+});
 
       symbols = data.symbols
         .filter((item) => (
@@ -660,6 +684,19 @@ function detectAutomaticTrendlineBreakout(
       }
 
       renderSymbols();
+      if (candleSeries) {
+  const priceFormat = symbolPriceFormats.get(currentSymbol);
+
+  if (priceFormat) {
+    candleSeries.applyOptions({
+      priceFormat: {
+        type: "price",
+        precision: priceFormat.precision,
+        minMove: priceFormat.minMove
+      }
+    });
+  }
+}
       updateSymbolInterface();
 
     } catch (error) {
@@ -791,17 +828,26 @@ function detectAutomaticTrendlineBreakout(
       handleScale: true
     });
 
-    candleSeries = chart.addSeries(
-      LightweightCharts.CandlestickSeries,
-      {
-        upColor: theme.up,
-        downColor: theme.down,
-        borderUpColor: theme.up,
-        borderDownColor: theme.down,
-        wickUpColor: theme.up,
-        wickDownColor: theme.down
+const priceFormat = symbolPriceFormats.get(currentSymbol);
+
+candleSeries = chart.addSeries(
+  LightweightCharts.CandlestickSeries,
+  {
+    upColor: theme.up,
+    downColor: theme.down,
+    borderUpColor: theme.up,
+    borderDownColor: theme.down,
+    wickUpColor: theme.up,
+    wickDownColor: theme.down,
+    ...(priceFormat ? {
+      priceFormat: {
+        type: "price",
+        precision: priceFormat.precision,
+        minMove: priceFormat.minMove
       }
-    );
+    } : {})
+  }
+);
 
     volumeSeries = chart.addSeries(
       LightweightCharts.HistogramSeries,
