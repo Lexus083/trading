@@ -2099,7 +2099,132 @@ function renderSupportResistance() {
 // Validate automatic trendline touches
 // ============================================================
 
+
 function validateTrendTouches(first, second, sourceCandles, type) {
+  const distance = second.index - first.index;
+
+  if (distance <= 0) {
+    return {
+      valid: false,
+      touches: 0,
+      broken: false,
+      breakout: null
+    };
+  }
+
+  const slope =
+    (second.price - first.price) / distance;
+
+  const tolerance =
+    AUTO_TREND_CONFIG.touchTolerancePercent / 100;
+
+  const breakoutTolerance =
+    AUTO_TREND_CONFIG.breakoutPercent / 100;
+
+  let touches = 2;
+  let lastTouchIndex = second.index;
+  let breakout = null;
+
+  // Проверяем участок между опорными точками.
+  for (
+    let i = first.index + 1;
+    i < second.index;
+    i++
+  ) {
+    const candle = sourceCandles[i];
+    if (!candle) continue;
+
+    const expectedPrice =
+      first.price + slope * (i - first.index);
+
+    if (!Number.isFinite(expectedPrice) || expectedPrice <= 0) {
+      continue;
+    }
+
+    const brokenBeforeSecond =
+      type === "high"
+        ? candle.close >= expectedPrice * (1 + breakoutTolerance)
+        : candle.close <= expectedPrice * (1 - breakoutTolerance);
+
+    if (brokenBeforeSecond) {
+      return {
+        valid: false,
+        touches,
+        broken: false,
+        breakout: null
+      };
+    }
+  }
+
+  // Ищем касания и первый подтверждённый пробой.
+  for (
+    let i = second.index + 1;
+    i < sourceCandles.length;
+    i++
+  ) {
+    const candle = sourceCandles[i];
+    if (!candle) continue;
+
+    const expectedPrice =
+      first.price + slope * (i - first.index);
+
+    if (!Number.isFinite(expectedPrice) || expectedPrice <= 0) {
+      continue;
+    }
+
+    let direction = null;
+
+    if (
+      type === "high" &&
+      candle.close >= expectedPrice * (1 + breakoutTolerance)
+    ) {
+      direction = "BULLISH";
+    }
+
+    if (
+      type === "low" &&
+      candle.close <= expectedPrice * (1 - breakoutTolerance)
+    ) {
+      direction = "BEARISH";
+    }
+
+    if (direction) {
+      breakout = {
+        index: i,
+        time: candle.time,
+        candleClose: candle.close,
+        trendlinePrice: expectedPrice,
+        direction
+      };
+
+      break;
+    }
+
+    const touchPrice =
+      type === "high" ? candle.high : candle.low;
+
+    const deviation =
+      Math.abs(touchPrice - expectedPrice) / expectedPrice;
+
+    if (
+      deviation <= tolerance &&
+      i - lastTouchIndex >= 3
+    ) {
+      touches++;
+      lastTouchIndex = i;
+    }
+  }
+
+  return {
+    valid:
+      !breakout &&
+      touches >= AUTO_TREND_CONFIG.minTouches,
+    touches,
+    broken: Boolean(breakout),
+    breakout
+  };
+}
+
   
 // ============================================================
 // Render automatic trendlines
