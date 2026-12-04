@@ -3066,61 +3066,88 @@ function updateRulerPreview(param) {
     };
   }
 
-  async function handleChartClick(param) {
-    if (!activeTool || !chart || !candleSeries) return;
 
-    const point = getChartPoint(param);
-    if (!point) return;
+async function handleChartClick(param) {
+  if (!activeTool || !chart || !candleSeries) return;
 
-    if (activeTool === "cursor") return;
+  const point = getChartPoint(param);
+  if (!point) return;
 
-    if (activeTool === "delete") {
-      deleteNearestDrawing(point);
-      return;
-    }
+  if (activeTool === "cursor") return;
 
-    if (activeTool === "horizontal") {
-      drawings.push({
-        id: generateId(),
-        type: "horizontal",
-        color: getSelectedDrawingColor(),
-        points: [point],
-        createdAt: Date.now(),
-        interval: currentInterval
-      });
+  if (activeTool === "delete") {
+    deleteNearestDrawing(point);
+    return;
+  }
 
-      setActiveTool("cursor");
-
-      renderDrawings();
-      await saveDrawings();
-
-      return;
-    }
-
-    if (activeTool === "trend" || activeTool === "ray") {
-      if (!drawingStart) {
-        drawingStart = point;
-        showToast("Выберите вторую точку.");
-        return;
+  // Ruler: select two points without saving a drawing
+  if (activeTool === "ruler") {
+    if (!rulerStart) {
+      if (rulerSvg) {
+        rulerSvg.remove();
+        rulerSvg = null;
+        rulerElements = null;
       }
 
-      drawings.push({
-        id: generateId(),
-        type: activeTool,
-        color: getSelectedDrawingColor(),
-        points: [drawingStart, point],
-        createdAt: Date.now(),
-        interval: currentInterval
-      });
+      rulerStart = point;
+      rulerEnd = point;
 
-      drawingStart = null;
-
-      setActiveTool("cursor");
-
-      renderDrawings();
-      await saveDrawings();
+      renderRuler();
+      showToast("Линейка: выберите вторую точку.");
+      return;
     }
+
+    rulerEnd = point;
+    renderRuler();
+
+    setActiveTool("cursor");
+
+    showToast("Измерение готово. Нажмите линейку, чтобы измерить снова.");
+    return;
   }
+
+  if (activeTool === "horizontal") {
+    drawings.push({
+      id: generateId(),
+      type: "horizontal",
+      color: getSelectedDrawingColor(),
+      points: [point],
+      createdAt: Date.now(),
+      interval: currentInterval
+    });
+
+    setActiveTool("cursor");
+
+    renderDrawings();
+    await saveDrawings();
+
+    return;
+  }
+
+  if (activeTool === "trend" || activeTool === "ray") {
+    if (!drawingStart) {
+      drawingStart = point;
+      showToast("Выберите вторую точку.");
+      return;
+    }
+
+    drawings.push({
+      id: generateId(),
+      type: activeTool,
+      color: getSelectedDrawingColor(),
+      points: [drawingStart, point],
+      createdAt: Date.now(),
+      interval: currentInterval
+    });
+
+    drawingStart = null;
+
+    setActiveTool("cursor");
+
+    renderDrawings();
+    await saveDrawings();
+  }
+}
 
   function deleteNearestDrawing(point) {
     if (!drawings.length) {
