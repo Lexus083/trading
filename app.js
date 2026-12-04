@@ -119,6 +119,12 @@ configuredInterval: AUTO_TREND_CONFIG.interval,
 };
   
   let automaticInvalidatedTrendKeys = new Set();
+  // Сохранённые пробитые автоматические трендовые линии
+const AUTO_BROKEN_TRENDS_STORAGE =
+  "cryptoChartBrokenTrendlines";
+
+let automaticBrokenTrends = null;
+let automaticTrendMarkers = null;
 
     function getAutomaticTrendKey(trend, type) {
   if (!trend || !trend.first || !trend.second) {
@@ -345,6 +351,43 @@ let rulerElements = null;
       console.warn("Storage save error:", error);
     }
   }
+
+  
+function loadAutomaticBrokenTrends() {
+  if (automaticBrokenTrends !== null) return;
+
+  const saved = readJSON(
+    AUTO_BROKEN_TRENDS_STORAGE,
+    []
+  );
+
+  automaticBrokenTrends = Array.isArray(saved)
+    ? saved.filter((item) => (
+        item &&
+        typeof item.key === "string" &&
+        typeof item.symbol === "string" &&
+        item.trend?.first &&
+        item.trend?.second &&
+        item.event?.candleTime
+      )).slice(-200)
+    : [];
+
+  automaticBrokenTrends.forEach((item) => {
+    automaticInvalidatedTrendKeys.add(item.key);
+  });
+}
+
+function saveAutomaticBrokenTrends() {
+  if (!Array.isArray(automaticBrokenTrends)) return;
+
+  automaticBrokenTrends =
+    automaticBrokenTrends.slice(-200);
+
+  saveJSON(
+    AUTO_BROKEN_TRENDS_STORAGE,
+    automaticBrokenTrends
+  );
+}
 
   function generateId() {
     return (
