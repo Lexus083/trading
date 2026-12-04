@@ -2788,6 +2788,236 @@ function findAutomaticTrend(highs, lows, sourceCandles) {
     return $("drawColor")?.value || "#f0b90b";
   }
 
+  // ============================================================
+// Ruler measurement
+// ============================================================
+
+function clearRuler() {
+  rulerStart = null;
+  rulerEnd = null;
+
+  if (rulerSvg) {
+    rulerSvg.remove();
+    rulerSvg = null;
+  }
+
+  rulerElements = null;
+
+  const label = $("rulerLabel");
+  if (label) {
+    label.classList.add("hidden");
+    label.textContent = "";
+  }
+}
+
+function createRulerOverlay() {
+  const container = $("chart");
+  if (!container) return false;
+
+  if (rulerSvg && rulerSvg.isConnected) {
+    return true;
+  }
+
+  const ns = "http://www.w3.org/2000/svg";
+
+  rulerSvg = document.createElementNS(ns, "svg");
+  rulerSvg.setAttribute("class", "ruler-overlay");
+
+  const line = document.createElementNS(ns, "line");
+
+  const startCircle = document.createElementNS(ns, "circle");
+  startCircle.setAttribute("r", "4");
+
+  const endCircle = document.createElementNS(ns, "circle");
+  endCircle.setAttribute("r", "4");
+
+  rulerSvg.appendChild(line);
+  rulerSvg.appendChild(startCircle);
+  rulerSvg.appendChild(endCircle);
+
+  container.appendChild(rulerSvg);
+
+  rulerElements = {
+    line,
+    startCircle,
+    endCircle
+  };
+
+  return true;
+}
+
+function formatRulerDuration(seconds) {
+  let remaining = Math.max(0, Math.floor(seconds));
+
+  const days = Math.floor(remaining / 86400);
+  remaining %= 86400;
+
+  const hours = Math.floor(remaining / 3600);
+  remaining %= 3600;
+
+  const minutes = Math.floor(remaining / 60);
+
+  const parts = [];
+
+  if (days) parts.push(`${days}д`);
+  if (hours) parts.push(`${hours}ч`);
+  if (minutes) parts.push(`${minutes}м`);
+
+  if (!parts.length) {
+    return `${Math.floor(seconds)}с`;
+  }
+
+  return parts.join(" ");
+}
+
+function getRulerBarDistance(start, end) {
+  const firstIndex = candles.findIndex(
+    (candle) => candle.time === start.time
+  );
+
+  const secondIndex = candles.findIndex(
+    (candle) => candle.time === end.time
+  );
+
+  if (firstIndex < 0 || secondIndex < 0) {
+    return "—";
+  }
+
+  return String(Math.abs(secondIndex - firstIndex));
+}
+
+function renderRuler() {
+  if (!rulerStart || !rulerEnd || !chart || !candleSeries) {
+    return;
+  }
+
+  if (!createRulerOverlay()) return;
+
+  const container = $("chart");
+
+  const x1 = chart.timeScale().timeToCoordinate(
+    rulerStart.time
+  );
+
+  const x2 = chart.timeScale().timeToCoordinate(
+    rulerEnd.time
+  );
+
+  const y1 = candleSeries.priceToCoordinate(
+    rulerStart.price
+  );
+
+  const y2 = candleSeries.priceToCoordinate(
+    rulerEnd.price
+  );
+
+  if (
+    !Number.isFinite(x1) ||
+    !Number.isFinite(x2) ||
+    !Number.isFinite(y1) ||
+    !Number.isFinite(y2)
+  ) {
+    return;
+  }
+
+  rulerSvg.setAttribute(
+    "width",
+    String(container.clientWidth)
+  );
+
+  rulerSvg.setAttribute(
+    "height",
+    String(container.clientHeight)
+  );
+
+  rulerSvg.setAttribute(
+    "viewBox",
+    `0 0 ${container.clientWidth} ${container.clientHeight}`
+  );
+
+  rulerElements.line.setAttribute("x1", x1);
+  rulerElements.line.setAttribute("y1", y1);
+  rulerElements.line.setAttribute("x2", x2);
+  rulerElements.line.setAttribute("y2", y2);
+
+  rulerElements.startCircle.setAttribute("cx", x1);
+  rulerElements.startCircle.setAttribute("cy", y1);
+
+  rulerElements.endCircle.setAttribute("cx", x2);
+  rulerElements.endCircle.setAttribute("cy", y2);
+
+  const priceDifference =
+    rulerEnd.price - rulerStart.price;
+
+  const percentDifference =
+    rulerStart.price !== 0
+      ? (priceDifference / rulerStart.price) * 100
+      : 0;
+
+  const timeDifference = Math.abs(
+    rulerEnd.time - rulerStart.time
+  );
+
+  const barDistance = getRulerBarDistance(
+    rulerStart,
+    rulerEnd
+  );
+
+  const priceSign = priceDifference > 0 ? "+" : "";
+
+  const percentSign = percentDifference > 0 ? "+" : "";
+
+  const label = $("rulerLabel");
+
+  if (!label) return;
+
+  label.textContent =
+    `Δ цены: ${priceSign}${formatPrice(priceDifference)}` +
+    ` (${percentSign}${percentDifference.toFixed(2)}%)` +
+    ` · Свечей: ${barDistance}` +
+    ` · Время: ${formatRulerDuration(timeDifference)}`;
+
+  label.classList.remove("hidden");
+
+  const labelLeft = Math.max(
+    4,
+    Math.min(
+      container.clientWidth - label.offsetWidth - 4,
+      x2 + 12
+    )
+  );
+
+  const labelTop = Math.max(
+    4,
+    Math.min(
+      container.clientHeight - label.offsetHeight - 4,
+      y2 + 12
+    )
+  );
+
+  label.style.left = `${labelLeft}px`;
+  label.style.top = `${labelTop}px`;
+}
+
+function updateRulerPreview(param) {
+  if (
+    activeTool !== "ruler" ||
+    !rulerStart ||
+    !param ||
+    !param.point ||
+    !param.time
+  ) {
+    return;
+  }
+
+  const point = getChartPoint(param);
+
+  if (!point) return;
+
+  rulerEnd = point;
+  renderRuler();
+}
+  
   function setActiveTool(tool) {
     activeTool = tool;
     drawingStart = null;
