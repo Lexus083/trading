@@ -2549,18 +2549,92 @@ function renderAutomaticTrendlines() {
 // Find automatic descending and ascending trendlines
 // ============================================================
 
+
 function findAutomaticTrend(highs, lows, sourceCandles) {
   let descending = null;
   let ascending = null;
 
+  let brokenDescending = null;
+  let brokenAscending = null;
+
   const maxCandidates = 60;
 
-  // ----------------------------------------------------------
-  // Find best descending trendline — Lower Highs
-  // ----------------------------------------------------------
+  let bestDescendingScore = -Infinity;
+  let bestAscendingScore = -Infinity;
+  let bestBrokenDescendingScore = -Infinity;
+  let bestBrokenAscendingScore = -Infinity;
+
+  // Сохраняем историческую линию после подтверждённого пробоя.
+  function saveBrokenCandidate(candidate, type) {
+    if (!candidate || !candidate.breakout) return;
+
+    loadAutomaticBrokenTrends();
+
+    const key = getAutomaticTrendKey(candidate, type);
+
+    if (!key) return;
+
+    // Не сохраняем одну и ту же линию повторно.
+    if (
+      automaticBrokenTrends.some(
+        (item) => item.key === key
+      )
+    ) {
+      return;
+    }
+
+    const breakout = candidate.breakout;
+
+    const deviationPercent =
+      (
+        (breakout.candleClose - breakout.trendlinePrice) /
+        breakout.trendlinePrice
+      ) * 100;
+
+    const item = {
+      key,
+      symbol: currentSymbol,
+      interval: AUTO_TREND_CONFIG.interval,
+      type,
+
+      trend: {
+        first: {
+          index: candidate.first.index,
+          time: candidate.first.time,
+          price: candidate.first.price
+        },
+        second: {
+          index: candidate.second.index,
+          time: candidate.second.time,
+          price: candidate.second.price
+        }
+      },
+
+      event: {
+        candleTime: breakout.time,
+        candleClose: breakout.candleClose,
+        trendlinePrice: breakout.trendlinePrice,
+        deviationPercent,
+        direction: breakout.direction
+      },
+
+      createdAt: Date.now()
+    };
+
+    automaticBrokenTrends.push(item);
+    saveAutomaticBrokenTrends();
+
+    console.log(
+      "HISTORICAL BROKEN TREND SAVED",
+      item
+    );
+  }
+
+  // ==========================================================
+  // DESCENDING — Lower Highs
+  // ==========================================================
 
   const recentHighs = highs.slice(-maxCandidates);
-  let bestDescendingScore = -Infinity;
 
   for (let i = recentHighs.length - 1; i >= 1; i--) {
     const second = recentHighs[i];
@@ -2577,9 +2651,7 @@ function findAutomaticTrend(highs, lows, sourceCandles) {
         continue;
       }
 
-      if (second.price >= first.price) {
-        continue;
-      }
+      if (second.price >= first.price) continue;
 
       const movePercent =
         ((first.price - second.price) / first.price) * 100;
@@ -2590,7 +2662,6 @@ function findAutomaticTrend(highs, lows, sourceCandles) {
         continue;
       }
 
-      // Minimum price movement per 24 hours.
       const elapsedHours =
         (second.time - first.time) / 3600;
 
@@ -2618,34 +2689,46 @@ function findAutomaticTrend(highs, lows, sourceCandles) {
         "high"
       );
 
-      if (!validation.valid) {
-        continue;
-      }
-
       const recency =
         second.index / sourceCandles.length;
 
       const score =
         validation.touches * 10 + recency;
 
-      if (score > bestDescendingScore) {
-        bestDescendingScore = score;
+      if (validation.valid) {
+        if (score > bestDescendingScore) {
+          bestDescendingScore = score;
 
-        descending = {
-          first,
-          second,
-          touches: validation.touches
-        };
+          descending = {
+            first,
+            second,
+            touches: validation.touches
+          };
+        }
+      } else if (
+        validation.broken &&
+        validation.breakout &&
+        validation.touches >= AUTO_TREND_CONFIG.minTouches
+      ) {
+        if (score > bestBrokenDescendingScore) {
+          bestBrokenDescendingScore = score;
+
+          brokenDescending = {
+            first,
+            second,
+            touches: validation.touches,
+            breakout: validation.breakout
+          };
+        }
       }
     }
   }
 
-  // ----------------------------------------------------------
-  // Find best ascending trendline — Higher Lows
-  // ----------------------------------------------------------
+  // ==========================================================
+  // ASCENDING — Higher Lows
+  // ==========================================================
 
   const recentLows = lows.slice(-maxCandidates);
-  let bestAscendingScore = -Infinity;
 
   for (let i = recentLows.length - 1; i >= 1; i--) {
     const second = recentLows[i];
@@ -2662,9 +2745,7 @@ function findAutomaticTrend(highs, lows, sourceCandles) {
         continue;
       }
 
-      if (second.price <= first.price) {
-        continue;
-      }
+      if (second.price <= first.price) continue;
 
       const movePercent =
         ((second.price - first.price) / first.price) * 100;
@@ -2675,7 +2756,6 @@ function findAutomaticTrend(highs, lows, sourceCandles) {
         continue;
       }
 
-      // Minimum price movement per 24 hours.
       const elapsedHours =
         (second.time - first.time) / 3600;
 
@@ -2703,33 +2783,51 @@ function findAutomaticTrend(highs, lows, sourceCandles) {
         "low"
       );
 
-      if (!validation.valid) {
-        continue;
-      }
-
       const recency =
         second.index / sourceCandles.length;
 
       const score =
         validation.touches * 10 + recency;
 
-      if (score > bestAscendingScore) {
-        bestAscendingScore = score;
+      if (validation.valid) {
+        if (score > bestAscendingScore) {
+          bestAscendingScore = score;
 
-        ascending = {
-          first,
-          second,
-          touches: validation.touches
-        };
+          ascending = {
+            first,
+            second,
+            touches: validation.touches
+          };
+        }
+      } else if (
+        validation.broken &&
+        validation.breakout &&
+        validation.touches >= AUTO_TREND_CONFIG.minTouches
+      ) {
+        if (score > bestBrokenAscendingScore) {
+          bestBrokenAscendingScore = score;
+
+          brokenAscending = {
+            first,
+            second,
+            touches: validation.touches,
+            breakout: validation.breakout
+          };
+        }
       }
     }
   }
+
+  // Сохраняем лучшие исторические линии отдельно.
+  saveBrokenCandidate(brokenDescending, "descending");
+  saveBrokenCandidate(brokenAscending, "ascending");
 
   return {
     descending,
     ascending
   };
 }
+
   
   // ============================================================
   // Drawing list
