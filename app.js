@@ -2495,7 +2495,6 @@ function findAutomaticTrend(highs, lows, sourceCandles) {
   // ----------------------------------------------------------
 
   const recentHighs = highs.slice(-maxCandidates);
-
   let bestDescendingScore = -Infinity;
 
   for (let i = recentHighs.length - 1; i >= 1; i--) {
@@ -2513,7 +2512,6 @@ function findAutomaticTrend(highs, lows, sourceCandles) {
         continue;
       }
 
-      // Второй максимум должен быть ниже первого
       if (second.price >= first.price) {
         continue;
       }
@@ -2526,43 +2524,28 @@ function findAutomaticTrend(highs, lows, sourceCandles) {
       ) {
         continue;
       }
-      const elapsedSeconds = second.time - first.time;
 
-if (
-  !Number.isFinite(elapsedSeconds) ||
-  elapsedSeconds <= 0
-) {
-  continue;
-}
+      // Minimum price movement per 24 hours.
+      const elapsedHours =
+        (second.time - first.time) / 3600;
 
-const movePercentPer24h =
-  (movePercent * 86400) / elapsedSeconds;
+      if (
+        !Number.isFinite(elapsedHours) ||
+        elapsedHours <= 0
+      ) {
+        continue;
+      }
 
-if (
-  movePercentPer24h <
-  AUTO_TREND_CONFIG.minMovePercentPer24h
-) {
-  continue;
-}
-const elapsedHours =
-  (second.time - first.time) / 3600;
+      const movePercentPer24h =
+        (movePercent * 24) / elapsedHours;
 
-if (
-  !Number.isFinite(elapsedHours) ||
-  elapsedHours <= 0
-) {
-  continue;
-}
+      if (
+        movePercentPer24h <
+        AUTO_TREND_CONFIG.minMovePercentPer24h
+      ) {
+        continue;
+      }
 
-const movePercentPer24h =
-  (movePercent * 24) / elapsedHours;
-
-if (
-  movePercentPer24h <
-  AUTO_TREND_CONFIG.minMovePercentPer24h
-) {
-  continue;
-}
       const validation = validateTrendTouches(
         first,
         second,
@@ -2574,7 +2557,6 @@ if (
         continue;
       }
 
-      // Оцениваем количество касаний и актуальность линии
       const recency =
         second.index / sourceCandles.length;
 
@@ -2598,7 +2580,6 @@ if (
   // ----------------------------------------------------------
 
   const recentLows = lows.slice(-maxCandidates);
-
   let bestAscendingScore = -Infinity;
 
   for (let i = recentLows.length - 1; i >= 1; i--) {
@@ -2616,7 +2597,6 @@ if (
         continue;
       }
 
-      // Второй минимум должен быть выше первого
       if (second.price <= first.price) {
         continue;
       }
@@ -2629,43 +2609,28 @@ if (
       ) {
         continue;
       }
-      const elapsedSeconds = second.time - first.time;
 
-if (
-  !Number.isFinite(elapsedSeconds) ||
-  elapsedSeconds <= 0
-) {
-  continue;
-}
+      // Minimum price movement per 24 hours.
+      const elapsedHours =
+        (second.time - first.time) / 3600;
 
-const movePercentPer24h =
-  (movePercent * 86400) / elapsedSeconds;
+      if (
+        !Number.isFinite(elapsedHours) ||
+        elapsedHours <= 0
+      ) {
+        continue;
+      }
 
-if (
-  movePercentPer24h <
-  AUTO_TREND_CONFIG.minMovePercentPer24h
-) {
-  continue;
-}
-const elapsedHours =
-  (second.time - first.time) / 3600;
+      const movePercentPer24h =
+        (movePercent * 24) / elapsedHours;
 
-if (
-  !Number.isFinite(elapsedHours) ||
-  elapsedHours <= 0
-) {
-  continue;
-}
+      if (
+        movePercentPer24h <
+        AUTO_TREND_CONFIG.minMovePercentPer24h
+      ) {
+        continue;
+      }
 
-const movePercentPer24h =
-  (movePercent * 24) / elapsedHours;
-
-if (
-  movePercentPer24h <
-  AUTO_TREND_CONFIG.minMovePercentPer24h
-) {
-  continue;
-}
       const validation = validateTrendTouches(
         first,
         second,
@@ -2700,7 +2665,6 @@ if (
     ascending
   };
 }
-
   
   // ============================================================
   // Drawing list
