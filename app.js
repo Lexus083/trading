@@ -297,11 +297,16 @@ function detectAutomaticTrendlineBreakout(
   let hourlyLevelsTimer = null;
   let renderedDrawingSeries = [];
 
-  let activeTool = "cursor";
-  let drawingStart = null;
+let activeTool = "cursor";
+let drawingStart = null;
+let selectedDrawingId = null;
+let drawingDragState = null;
 
-  let selectedDrawingId = null;
-  let drawingDragState = null;
+// Ruler measurement
+let rulerStart = null;
+let rulerEnd = null;
+let rulerSvg = null;
+let rulerElements = null;
 
   let isLoadingMarket = false;
   let isLoadingDrawings = false;
