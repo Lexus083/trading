@@ -49,6 +49,7 @@ const AUTO_TREND_CONFIG = {
 
   minDistance: 10,
   minMovePercent: 0.3,
+  minMovePercentPer24h: 0.25,
   minTouches: 2,
   touchTolerancePercent: 0.15,
   breakoutPercent: 0.75,
