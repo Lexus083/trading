@@ -2526,6 +2526,24 @@ function findAutomaticTrend(highs, lows, sourceCandles) {
       ) {
         continue;
       }
+      const elapsedSeconds = second.time - first.time;
+
+if (
+  !Number.isFinite(elapsedSeconds) ||
+  elapsedSeconds <= 0
+) {
+  continue;
+}
+
+const movePercentPer24h =
+  (movePercent * 86400) / elapsedSeconds;
+
+if (
+  movePercentPer24h <
+  AUTO_TREND_CONFIG.minMovePercentPer24h
+) {
+  continue;
+}
 const elapsedHours =
   (second.time - first.time) / 3600;
 
@@ -2611,6 +2629,24 @@ if (
       ) {
         continue;
       }
+      const elapsedSeconds = second.time - first.time;
+
+if (
+  !Number.isFinite(elapsedSeconds) ||
+  elapsedSeconds <= 0
+) {
+  continue;
+}
+
+const movePercentPer24h =
+  (movePercent * 86400) / elapsedSeconds;
+
+if (
+  movePercentPer24h <
+  AUTO_TREND_CONFIG.minMovePercentPer24h
+) {
+  continue;
+}
 const elapsedHours =
   (second.time - first.time) / 3600;
 
