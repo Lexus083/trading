@@ -443,6 +443,85 @@ function saveAutomaticBrokenTrends() {
   );
 }
 
+function saveDetectedHistoricalTrend(trend, type) {
+  if (
+    !trend ||
+    !trend.first ||
+    !trend.second ||
+    !trend.breakout
+  ) {
+    return;
+  }
+
+  const breakout = trend.breakout;
+  const expectedPrice = Number(breakout.trendlinePrice);
+  const candleClose = Number(breakout.candleClose);
+
+  if (
+    !Number.isFinite(breakout.time) ||
+    !Number.isFinite(expectedPrice) ||
+    expectedPrice <= 0 ||
+    !Number.isFinite(candleClose)
+  ) {
+    return;
+  }
+
+  loadAutomaticBrokenTrends();
+
+  const key = getAutomaticTrendKey(trend, type);
+
+  if (!key) return;
+
+  const brokenItem = {
+    key,
+    symbol: currentSymbol,
+    interval: AUTO_TREND_CONFIG.interval,
+    type,
+
+    trend: {
+      first: {
+        index: trend.first.index,
+        time: trend.first.time,
+        price: trend.first.price
+      },
+      second: {
+        index: trend.second.index,
+        time: trend.second.time,
+        price: trend.second.price
+      }
+    },
+
+    event: {
+      candleTime: breakout.time,
+      candleClose,
+      trendlinePrice: expectedPrice,
+      deviationPercent:
+        ((candleClose - expectedPrice) / expectedPrice) * 100,
+      direction: breakout.direction
+    },
+
+    createdAt: Date.now()
+  };
+
+  const existingIndex =
+    automaticBrokenTrends.findIndex(
+      (item) => item.key === key
+    );
+
+  if (existingIndex >= 0) {
+    automaticBrokenTrends[existingIndex] = brokenItem;
+  } else {
+    automaticBrokenTrends.push(brokenItem);
+  }
+
+  saveAutomaticBrokenTrends();
+
+  console.log(
+    "HISTORICAL BROKEN TREND SAVED",
+    brokenItem
+  );
+}
+
   function generateId() {
     return (
       Date.now().toString(36) +
