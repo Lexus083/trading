@@ -2163,25 +2163,161 @@ function validateTrendTouches(first, second, sourceCandles, type) {
 // Render automatic trendlines
 // ============================================================
 
-function clearAutomaticTrendlines() {
-  if (!chart) return;
 
-  automaticTrendSeries.forEach((series) => {
+function clearAutomaticTrendlines() {
+  if (chart) {
+    automaticTrendSeries.forEach((series) => {
+      try {
+        chart.removeSeries(series);
+      } catch (error) {
+        console.warn(
+          "Cannot remove automatic trendline:",
+          error
+        );
+      }
+    });
+  }
+
+  automaticTrendSeries = [];
+
+  if (automaticTrendMarkers) {
     try {
-      chart.removeSeries(series);
+      automaticTrendMarkers.setMarkers([]);
     } catch (error) {
       console.warn(
-        "Cannot remove automatic trendline:",
+        "Cannot clear automatic trend markers:",
         error
       );
     }
+  }
+}
+
+function drawSavedBrokenAutomaticTrendlines() {
+  if (
+    !chart ||
+    !candleSeries ||
+    currentInterval !== AUTO_TREND_CONFIG.interval
+  ) {
+    return;
+  }
+
+  loadAutomaticBrokenTrends();
+
+  const availableTimes = new Set(
+    candles.map((candle) => candle.time)
+  );
+
+  const items = automaticBrokenTrends.filter(
+    (item) =>
+      item.symbol === currentSymbol &&
+      item.interval === currentInterval
+  );
+
+  const markers = [];
+
+  items.forEach((item) => {
+    const first = item.trend.first;
+    const second = item.trend.second;
+    const event = item.event;
+
+    const firstTime = Number(first.time);
+    const secondTime = Number(second.time);
+    const eventTime = Number(event.candleTime);
+
+    const firstPrice = Number(first.price);
+    const secondPrice = Number(second.price);
+    const eventPrice = Number(event.trendlinePrice);
+
+    if (
+      !Number.isFinite(firstTime) ||
+      !Number.isFinite(secondTime) ||
+      !Number.isFinite(eventTime) ||
+      !Number.isFinite(firstPrice) ||
+      !Number.isFinite(secondPrice) ||
+      !Number.isFinite(eventPrice) ||
+      !(firstTime < secondTime && secondTime < eventTime) ||
+      !availableTimes.has(eventTime)
+    ) {
+      return;
+    }
+
+    const color =
+      item.type === "descending"
+        ? AUTO_TREND_CONFIG.descendingColor
+        : AUTO_TREND_CONFIG.ascendingColor;
+
+    const lineSeries = chart.addSeries(
+      LightweightCharts.LineSeries,
+      {
+        color,
+        lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        crosshairMarkerVisible: false,
+        lastValueVisible: false,
+        priceLineVisible: false
+      }
+    );
+
+    lineSeries.setData([
+      {
+        time: firstTime,
+        value: firstPrice
+      },
+      {
+        time: secondTime,
+        value: secondPrice
+      },
+      {
+        time: eventTime,
+        value: eventPrice
+      }
+    ]);
+
+    automaticTrendSeries.push(lineSeries);
+
+    const bullish = event.direction === "BULLISH";
+
+    markers.push({
+      time: eventTime,
+      position: bullish ? "belowBar" : "aboveBar",
+      color: bullish ? "#00c853" : "#ff5252",
+      shape: bullish ? "arrowUp" : "arrowDown",
+      text: "ПРОБИТА"
+    });
   });
 
-  automaticTrendSeries = [];
+  markers.sort((a, b) => a.time - b.time);
+
+  if (
+    typeof LightweightCharts.createSeriesMarkers ===
+    "function"
+  ) {
+    if (automaticTrendMarkers) {
+      automaticTrendMarkers.setMarkers(markers);
+    } else if (markers.length) {
+      automaticTrendMarkers =
+        LightweightCharts.createSeriesMarkers(
+          candleSeries,
+          markers
+        );
+    }
+  } else if (markers.length) {
+    console.warn(
+      "Series markers plugin is unavailable."
+    );
+  }
+
+  console.log("BROKEN TRENDLINES RENDERED", {
+    symbol: currentSymbol,
+    count: items.length,
+    visibleMarkers: markers.length
+  });
 }
+
 
 function renderAutomaticTrendlines() {
   clearAutomaticTrendlines();
+    loadAutomaticBrokenTrends();
 
   automaticTrendState = {
     descending: null,
@@ -2338,6 +2474,9 @@ function renderAutomaticTrendlines() {
     ascending,
     AUTO_TREND_CONFIG.ascendingColor
   );
+
+  // Отображаем сохранённые пробитые линии.
+  drawSavedBrokenAutomaticTrendlines();
 }
 
 // ============================================================
