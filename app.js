@@ -2879,37 +2879,43 @@ addTrendDiagnostic(
 
   // Сохраняем лучшие исторические линии отдельно.
   
-  if (currentSymbol === "BLUAIUSDT") {
-    console.groupCollapsed(
-      "AUTO TREND CANDIDATE ANALYSIS"
-    );
 
-    for (const side of ["descending", "ascending"]) {
-      const rows = candidateDiagnostics[side];
+if (currentSymbol === "BLUAIUSDT") {
+  const rows = candidateDiagnostics.ascending;
 
-      console.log(
-        `${side}: найдено кандидатов — ${rows.length}`
-      );
+  const compact = (item) => ({
+    firstTime: item.firstTime,
+    secondTime: item.secondTime,
+    firstPrice: item.firstPrice,
+    secondPrice: item.secondPrice,
+    bars: item.bars,
+    touches: item.touches,
+    movePercent: item.movePercent,
+    speed24h: item.speed24h,
+    score: item.score,
+    status: item.status,
+    breakoutTime: item.breakoutTime
+  });
 
-      console.log("ТОП-10 ПО ТЕКУЩЕМУ РЕЙТИНГУ");
+  const byScore = [...rows]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 10)
+    .map(compact);
 
-      console.table(
-        [...rows]
-          .sort((a, b) => b.score - a.score)
-          .slice(0, 10)
-      );
+  const bySpeed = [...rows]
+    .sort((a, b) => b.speed24h - a.speed24h)
+    .slice(0, 10)
+    .map(compact);
 
-      console.log("ТОП-10 ПО СКОРОСТИ НАКЛОНА");
+  console.log(
+    "ASCENDING CANDIDATES FULL DATA",
+    JSON.stringify({
+      byScore,
+      bySpeed
+    }, null, 2)
+  );
+}
 
-      console.table(
-        [...rows]
-          .sort((a, b) => b.speed24h - a.speed24h)
-          .slice(0, 10)
-      );
-    }
-
-    console.groupEnd();
-  }
 
   saveBrokenCandidate(brokenDescending, "descending");
   saveBrokenCandidate(brokenAscending, "ascending");
