@@ -2458,6 +2458,10 @@ function renderAutomaticTrendlines() {
   console.log("AUTO TREND CLASS DIAGNOSTICS", {
     symbol: currentSymbol,
     interval: currentInterval,
+    descendingPrimary,
+    descendingLocal,
+    ascendingPrimary,
+    ascendingLocal,
 
     descendingPrimary: Boolean(descendingPrimary),
     descendingPrimaryTouches:
