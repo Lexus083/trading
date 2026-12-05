@@ -2384,9 +2384,10 @@ function drawSavedBrokenAutomaticTrendlines() {
 }
 
 
+
 function renderAutomaticTrendlines() {
   clearAutomaticTrendlines();
-    loadAutomaticBrokenTrends();
+  loadAutomaticBrokenTrends();
 
   automaticTrendState = {
     descending: null,
@@ -2415,48 +2416,67 @@ function renderAutomaticTrendlines() {
     analysisCandles
   );
 
-  // Проверяем, не были ли структуры уже пробиты.
-  let descending = trends.descending;
-  let ascending = trends.ascending;
+  // Исключаем уже пробитые линии.
+  function getValidTrend(trend, type) {
+    if (!trend) return null;
 
-  if (
-    descending &&
-    automaticInvalidatedTrendKeys.has(
-      getAutomaticTrendKey(descending, "descending")
-    )
-  ) {
-    descending = null;
+    const key = getAutomaticTrendKey(trend, type);
+
+    if (automaticInvalidatedTrendKeys.has(key)) {
+      return null;
+    }
+
+    return trend;
   }
 
-  if (
-    ascending &&
-    automaticInvalidatedTrendKeys.has(
-      getAutomaticTrendKey(ascending, "ascending")
-    )
-  ) {
-    ascending = null;
-  }
+  // Основные нисходящие и восходящие линии.
+  const descendingPrimary =
+    getValidTrend(trends.descendingPrimary, "descending");
 
-  // Сохраняем только актуальные линии.
+  const ascendingPrimary =
+    getValidTrend(trends.ascendingPrimary, "ascending");
+
+  // Локальные нисходящие и восходящие линии.
+  const descendingLocal =
+    getValidTrend(trends.descendingLocal, "descending");
+
+  const ascendingLocal =
+    getValidTrend(trends.ascendingLocal, "ascending");
+
+  // Сохраняем прежние ссылки для логики автоматических сигналов.
+  const descending =
+    getValidTrend(trends.descending, "descending");
+
+  const ascending =
+    getValidTrend(trends.ascending, "ascending");
+
   automaticTrendState = {
     descending,
     ascending
   };
 
-  console.log("AUTO TREND DIAGNOSTICS", {
+  console.log("AUTO TREND CLASS DIAGNOSTICS", {
+    symbol: currentSymbol,
     interval: currentInterval,
-    candles: analysisCandles.length,
-    swingHighs: highs.length,
-    swingLows: lows.length,
-    descendingFound: Boolean(descending),
-    ascendingFound: Boolean(ascending),
-    descending,
-    ascending,
-    descendingTouches: descending?.touches || 0,
-    ascendingTouches: ascending?.touches || 0
+
+    descendingPrimary: Boolean(descendingPrimary),
+    descendingPrimaryTouches:
+      descendingPrimary?.touches || 0,
+
+    descendingLocal: Boolean(descendingLocal),
+    descendingLocalTouches:
+      descendingLocal?.touches || 0,
+
+    ascendingPrimary: Boolean(ascendingPrimary),
+    ascendingPrimaryTouches:
+      ascendingPrimary?.touches || 0,
+
+    ascendingLocal: Boolean(ascendingLocal),
+    ascendingLocalTouches:
+      ascendingLocal?.touches || 0
   });
 
-  function drawTrend(trend, color) {
+  function drawTrend(trend, color, trendClass) {
     if (!trend) return;
 
     const { first, second } = trend;
@@ -2512,7 +2532,7 @@ function renderAutomaticTrendlines() {
       LightweightCharts.LineSeries,
       {
         color,
-        lineWidth: AUTO_TREND_CONFIG.lineWidth,
+        lineWidth: trendClass === "primary" ? 3 : 2,
         lineStyle: LightweightCharts.LineStyle.Solid,
         crosshairMarkerVisible: false,
         lastValueVisible: false,
@@ -2534,17 +2554,33 @@ function renderAutomaticTrendlines() {
     automaticTrendSeries.push(lineSeries);
   }
 
+  // Основные линии — толще.
   drawTrend(
-    descending,
-    AUTO_TREND_CONFIG.descendingColor
+    descendingPrimary,
+    AUTO_TREND_CONFIG.descendingColor,
+    "primary"
   );
 
   drawTrend(
-    ascending,
-    AUTO_TREND_CONFIG.ascendingColor
+    ascendingPrimary,
+    AUTO_TREND_CONFIG.ascendingColor,
+    "primary"
   );
 
-  // Отображаем сохранённые пробитые линии.
+  // Локальные линии — обычной толщины.
+  drawTrend(
+    descendingLocal,
+    AUTO_TREND_CONFIG.descendingColor,
+    "local"
+  );
+
+  drawTrend(
+    ascendingLocal,
+    AUTO_TREND_CONFIG.ascendingColor,
+    "local"
+  );
+
+  // Исторические пробитые линии остаются пунктирными.
   drawSavedBrokenAutomaticTrendlines();
 }
 
