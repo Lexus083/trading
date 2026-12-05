@@ -2632,6 +2632,59 @@ let bestBrokenAscendingScore = -Infinity;
     ? "primary"
     : "local";
 }
+  function areDuplicateTrends(firstTrend, secondTrend) {
+  if (!firstTrend || !secondTrend) return false;
+
+  const a = firstTrend;
+  const b = secondTrend;
+
+  const sharedFirst =
+    a.first.index === b.first.index;
+
+  const sharedSecond =
+    a.second.index === b.second.index;
+
+  const aDistance = a.second.index - a.first.index;
+  const bDistance = b.second.index - b.first.index;
+
+  if (aDistance <= 0 || bDistance <= 0) {
+    return false;
+  }
+
+  const slopeA =
+    (a.second.price - a.first.price) / aDistance;
+
+  const slopeB =
+    (b.second.price - b.first.price) / bDistance;
+
+  const slopeDifference =
+    Math.abs(slopeA - slopeB) /
+    Math.max(Math.abs(slopeA), Math.abs(slopeB), 1e-12);
+
+  const overlapStart = Math.max(
+    a.first.index,
+    b.first.index
+  );
+
+  const overlapEnd = Math.min(
+    a.second.index,
+    b.second.index
+  );
+
+  const overlapLength = Math.max(
+    0,
+    overlapEnd - overlapStart
+  );
+
+  const overlapRatio =
+    overlapLength / Math.min(aDistance, bDistance);
+
+  return (
+    (sharedFirst || sharedSecond) &&
+    slopeDifference <= 0.05 &&
+    overlapRatio >= 0.8
+  );
+}
   
   const candidateDiagnostics = {
     descending: [],
