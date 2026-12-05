@@ -2717,6 +2717,13 @@ const ascendingLocalCandidates = [];
     ascendingLocalCandidates.find(
       candidate => !areDuplicateTrends(ascendingPrimary, candidate)
     ) || null;
+
+  console.log("AUTO TREND CANDIDATE COUNTS", {
+  descendingPrimary: descendingPrimaryCandidates.length,
+  descendingLocal: descendingLocalCandidates.length,
+  ascendingPrimary: ascendingPrimaryCandidates.length,
+  ascendingLocal: ascendingLocalCandidates.length
+});
   
   const candidateDiagnostics = {
     descending: [],
