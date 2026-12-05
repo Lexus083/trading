@@ -2564,6 +2564,45 @@ function findAutomaticTrend(highs, lows, sourceCandles) {
   let bestBrokenDescendingScore = -Infinity;
   let bestBrokenAscendingScore = -Infinity;
 
+  const candidateDiagnostics = {
+    descending: [],
+    ascending: []
+  };
+
+  function addTrendDiagnostic(
+    side,
+    first,
+    second,
+    distance,
+    movePercent,
+    movePercentPer24h,
+    validation,
+    score
+  ) {
+    candidateDiagnostics[side].push({
+      firstTime: new Date(first.time * 1000).toISOString(),
+      secondTime: new Date(second.time * 1000).toISOString(),
+      firstPrice: first.price,
+      secondPrice: second.price,
+      bars: distance,
+      touches: validation.touches,
+      movePercent: Number(movePercent.toFixed(3)),
+      speed24h: Number(movePercentPer24h.toFixed(3)),
+      score: Number(score.toFixed(3)),
+      status: validation.valid
+        ? "active"
+        : validation.broken
+          ? "broken"
+          : "rejected",
+      breakoutTime: validation.breakout
+        ? new Date(
+            validation.breakout.time * 1000
+          ).toISOString()
+        : null
+    });
+  }
+
+
   // Сохраняем историческую линию после подтверждённого пробоя.
   function saveBrokenCandidate(candidate, type) {
     if (!candidate || !candidate.breakout) return;
@@ -2694,7 +2733,17 @@ function findAutomaticTrend(highs, lows, sourceCandles) {
 
       const score =
         validation.touches * 10 + recency;
-
+addTrendDiagnostic(
+  "descending",
+  first,
+  second,
+  distance,
+  movePercent,
+  movePercentPer24h,
+  validation,
+  score
+);
+      
       if (validation.valid) {
         if (score > bestDescendingScore) {
           bestDescendingScore = score;
@@ -2788,7 +2837,17 @@ function findAutomaticTrend(highs, lows, sourceCandles) {
 
       const score =
         validation.touches * 10 + recency;
-
+addTrendDiagnostic(
+  "ascending",
+  first,
+  second,
+  distance,
+  movePercent,
+  movePercentPer24h,
+  validation,
+  score
+);
+      
       if (validation.valid) {
         if (score > bestAscendingScore) {
           bestAscendingScore = score;
@@ -2819,6 +2878,39 @@ function findAutomaticTrend(highs, lows, sourceCandles) {
   }
 
   // Сохраняем лучшие исторические линии отдельно.
+  
+  if (currentSymbol === "BLUAIUSDT") {
+    console.groupCollapsed(
+      "AUTO TREND CANDIDATE ANALYSIS"
+    );
+
+    for (const side of ["descending", "ascending"]) {
+      const rows = candidateDiagnostics[side];
+
+      console.log(
+        `${side}: найдено кандидатов — ${rows.length}`
+      );
+
+      console.log("ТОП-10 ПО ТЕКУЩЕМУ РЕЙТИНГУ");
+
+      console.table(
+        [...rows]
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 10)
+      );
+
+      console.log("ТОП-10 ПО СКОРОСТИ НАКЛОНА");
+
+      console.table(
+        [...rows]
+          .sort((a, b) => b.speed24h - a.speed24h)
+          .slice(0, 10)
+      );
+    }
+
+    console.groupEnd();
+  }
+
   saveBrokenCandidate(brokenDescending, "descending");
   saveBrokenCandidate(brokenAscending, "ascending");
 
