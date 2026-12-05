@@ -51,7 +51,10 @@ const AUTO_TREND_CONFIG = {
   minMovePercent: 0.3,
   minMovePercentPer24h: 0.25,
   minTouches: 3,
-  
+
+  // Для локальной восходящей линии достаточно двух опорных точек.
+  localAscendingMinTouches: 2,
+
   primaryMinDistance: 96,
   primaryMinTouches: 5,
   touchTolerancePercent: 0.15,
@@ -2103,7 +2106,13 @@ function renderSupportResistance() {
 // ============================================================
 
 
-function validateTrendTouches(first, second, sourceCandles, type) {
+function validateTrendTouches(
+  first,
+  second,
+  sourceCandles,
+  type,
+  minTouches = AUTO_TREND_CONFIG.minTouches
+) {
   const distance = second.index - first.index;
 
   if (distance <= 0) {
@@ -2221,7 +2230,7 @@ function validateTrendTouches(first, second, sourceCandles, type) {
   return {
     valid:
       !breakout &&
-      touches >= AUTO_TREND_CONFIG.minTouches,
+      touches >= minTouches,
     touches,
     broken: Boolean(breakout),
     breakout
@@ -2979,7 +2988,8 @@ if (validation.valid) {
         first,
         second,
         sourceCandles,
-        "low"
+        "low",
+        AUTO_TREND_CONFIG.localAscendingMinTouches
       );
 
       const recency =
