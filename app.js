@@ -2691,6 +2691,33 @@ const ascendingLocalCandidates = [];
   );
 }
   
+  // ============================================================
+  // Выбор основных и локальных трендовых линий
+  // Исключаем локальную линию, если она дублирует основную
+  // ============================================================
+
+  descendingPrimaryCandidates.sort((a, b) => b.score - a.score);
+  descendingLocalCandidates.sort((a, b) => b.score - a.score);
+
+  ascendingPrimaryCandidates.sort((a, b) => b.score - a.score);
+  ascendingLocalCandidates.sort((a, b) => b.score - a.score);
+
+  // Нисходящие линии
+  descendingPrimary = descendingPrimaryCandidates[0] || null;
+
+  descendingLocal =
+    descendingLocalCandidates.find(
+      candidate => !areDuplicateTrends(descendingPrimary, candidate)
+    ) || null;
+
+  // Восходящие линии
+  ascendingPrimary = ascendingPrimaryCandidates[0] || null;
+
+  ascendingLocal =
+    ascendingLocalCandidates.find(
+      candidate => !areDuplicateTrends(ascendingPrimary, candidate)
+    ) || null;
+  
   const candidateDiagnostics = {
     descending: [],
     ascending: []
