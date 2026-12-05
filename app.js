@@ -2521,22 +2521,20 @@ console.log("AUTO TREND CLASS DETAILS", {
       return;
     }
 
+    // Заканчиваем линию на последней закрытой свече.
+    // Не продлеваем локальные тренды в будущее искусственно.
     const availableBars =
-      analysisCandles.length - first.index;
+      analysisCandles.length - 1 - first.index;
 
-    const lineLength = Math.min(
-      AUTO_TREND_CONFIG.maxLength,
-      Math.max(
-        AUTO_TREND_CONFIG.minLength,
-        availableBars
-      )
-    );
+    if (availableBars <= 0) return;
 
-    const endTime =
-      first.time + lineLength * secondsPerBar;
+    const lastClosedCandle =
+      analysisCandles[analysisCandles.length - 1];
+
+    const endTime = lastClosedCandle.time;
 
     const endPrice =
-      first.price + slope * lineLength;
+      first.price + slope * availableBars;
 
     if (
       !Number.isFinite(endPrice) ||
