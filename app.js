@@ -2556,17 +2556,39 @@ function renderAutomaticTrendlines() {
 function findAutomaticTrend(highs, lows, sourceCandles) {
   let descending = null;
   let ascending = null;
+  
+  let descendingPrimary = null;
+  let descendingLocal = null;
 
+  let ascendingPrimary = null;
+  let ascendingLocal = null;
+  
   let brokenDescending = null;
   let brokenAscending = null;
 
   const maxCandidates = 60;
 
-  let bestDescendingScore = -Infinity;
-  let bestAscendingScore = -Infinity;
-  let bestBrokenDescendingScore = -Infinity;
-  let bestBrokenAscendingScore = -Infinity;
+let bestDescendingScore = -Infinity;
+let bestAscendingScore = -Infinity;
 
+let bestPrimaryDescendingScore = -Infinity;
+let bestLocalDescendingScore = -Infinity;
+
+let bestPrimaryAscendingScore = -Infinity;
+let bestLocalAscendingScore = -Infinity;
+
+let bestBrokenDescendingScore = -Infinity;
+let bestBrokenAscendingScore = -Infinity;
+  
+  function getTrendClass(distance, touches) {
+  return (
+    distance >= AUTO_TREND_CONFIG.primaryMinDistance &&
+    touches >= AUTO_TREND_CONFIG.primaryMinTouches
+  )
+    ? "primary"
+    : "local";
+}
+  
   const candidateDiagnostics = {
     descending: [],
     ascending: []
@@ -2747,17 +2769,37 @@ addTrendDiagnostic(
   score
 );
       
-      if (validation.valid) {
-        if (score > bestDescendingScore) {
-          bestDescendingScore = score;
+if (validation.valid) {
+  const trendClass = getTrendClass(
+    distance,
+    validation.touches
+  );
 
-          descending = {
-            first,
-            second,
-            touches: validation.touches
-          };
-        }
-      } else if (
+  const candidate = {
+    first,
+    second,
+    touches: validation.touches,
+    trendClass
+  };
+
+  if (score > bestDescendingScore) {
+    bestDescendingScore = score;
+    descending = candidate;
+  }
+
+  if (trendClass === "primary") {
+    if (score > bestPrimaryDescendingScore) {
+      bestPrimaryDescendingScore = score;
+      descendingPrimary = candidate;
+    }
+  } else {
+    if (score > bestLocalDescendingScore) {
+      bestLocalDescendingScore = score;
+      descendingLocal = candidate;
+    }
+  }
+} 
+      else if (
         validation.broken &&
         validation.breakout &&
         validation.touches >= AUTO_TREND_CONFIG.minTouches
@@ -2851,17 +2893,36 @@ addTrendDiagnostic(
   score
 );
       
-      if (validation.valid) {
-        if (score > bestAscendingScore) {
-          bestAscendingScore = score;
+if (validation.valid) {
+  const trendClass = getTrendClass(
+    distance,
+    validation.touches
+  );
 
-          ascending = {
-            first,
-            second,
-            touches: validation.touches
-          };
-        }
-      } else if (
+  const candidate = {
+    first,
+    second,
+    touches: validation.touches,
+    trendClass
+  };
+
+  if (score > bestAscendingScore) {
+    bestAscendingScore = score;
+    ascending = candidate;
+  }
+
+  if (trendClass === "primary") {
+    if (score > bestPrimaryAscendingScore) {
+      bestPrimaryAscendingScore = score;
+      ascendingPrimary = candidate;
+    }
+  } else {
+    if (score > bestLocalAscendingScore) {
+      bestLocalAscendingScore = score;
+      ascendingLocal = candidate;
+    }
+  }
+} else if (
         validation.broken &&
         validation.breakout &&
         validation.touches >= AUTO_TREND_CONFIG.minTouches
@@ -2938,10 +2999,16 @@ console.log(
   saveBrokenCandidate(brokenDescending, "descending");
   saveBrokenCandidate(brokenAscending, "ascending");
 
-  return {
-    descending,
-    ascending
-  };
+return {
+  descending,
+  ascending,
+
+  descendingPrimary,
+  descendingLocal,
+
+  ascendingPrimary,
+  ascendingLocal
+};
 }
 
   
