@@ -2623,6 +2623,11 @@ let bestLocalAscendingScore = -Infinity;
 
 let bestBrokenDescendingScore = -Infinity;
 let bestBrokenAscendingScore = -Infinity;
+const descendingPrimaryCandidates = [];
+const descendingLocalCandidates = [];
+
+const ascendingPrimaryCandidates = [];
+const ascendingLocalCandidates = [];
   
   function getTrendClass(distance, touches) {
   return (
