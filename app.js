@@ -2882,7 +2882,22 @@ addTrendDiagnostic(
 
 if (currentSymbol === "BLUAIUSDT") {
   const rows = candidateDiagnostics.ascending;
+  
+const activeAscending = rows
+  .filter(item => item.status === "active")
+  .sort((a, b) => b.score - a.score)
+  .slice(0, 10);
 
+console.log(
+  "ACTIVE ASCENDING COUNT:",
+  rows.filter(item => item.status === "active").length
+);
+
+console.log(
+  "TOP ACTIVE ASCENDING",
+  JSON.stringify(activeAscending, null, 2)
+);
+  
   const compact = (item) => ({
     firstTime: item.firstTime,
     secondTime: item.secondTime,
