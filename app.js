@@ -2890,15 +2890,15 @@ if (validation.valid) {
   }
 
   if (trendClass === "primary") {
-    if (score > bestPrimaryDescendingScore) {
-      bestPrimaryDescendingScore = score;
-      descendingPrimary = candidate;
-    }
+    descendingPrimaryCandidates.push({
+      ...candidate,
+      score
+    });
   } else {
-    if (score > bestLocalDescendingScore) {
-      bestLocalDescendingScore = score;
-      descendingLocal = candidate;
-    }
+    descendingLocalCandidates.push({
+      ...candidate,
+      score
+    });
   }
 } 
       else if (
@@ -3014,15 +3014,15 @@ if (validation.valid) {
   }
 
   if (trendClass === "primary") {
-    if (score > bestPrimaryAscendingScore) {
-      bestPrimaryAscendingScore = score;
-      ascendingPrimary = candidate;
-    }
+    ascendingPrimaryCandidates.push({
+      ...candidate,
+      score
+    });
   } else {
-    if (score > bestLocalAscendingScore) {
-      bestLocalAscendingScore = score;
-      ascendingLocal = candidate;
-    }
+    ascendingLocalCandidates.push({
+      ...candidate,
+      score
+    });
   }
 } else if (
         validation.broken &&
