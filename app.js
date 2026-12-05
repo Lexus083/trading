@@ -2455,30 +2455,34 @@ function renderAutomaticTrendlines() {
     ascending
   };
 
-  console.log("AUTO TREND CLASS DIAGNOSTICS", {
-    symbol: currentSymbol,
-    interval: currentInterval,
-    descendingPrimary,
-    descendingLocal,
-    ascendingPrimary,
-    ascendingLocal,
 
-    descendingPrimary: Boolean(descendingPrimary),
-    descendingPrimaryTouches:
-      descendingPrimary?.touches || 0,
+function describeTrend(trend) {
+  if (!trend) return null;
 
-    descendingLocal: Boolean(descendingLocal),
-    descendingLocalTouches:
-      descendingLocal?.touches || 0,
+  return {
+    first: {
+      time: new Date(trend.first.time * 1000).toISOString(),
+      price: trend.first.price
+    },
+    second: {
+      time: new Date(trend.second.time * 1000).toISOString(),
+      price: trend.second.price
+    },
+    bars: trend.second.index - trend.first.index,
+    touches: trend.touches,
+    trendClass: trend.trendClass
+  };
+}
 
-    ascendingPrimary: Boolean(ascendingPrimary),
-    ascendingPrimaryTouches:
-      ascendingPrimary?.touches || 0,
+console.log("AUTO TREND CLASS DETAILS", {
+  symbol: currentSymbol,
+  interval: currentInterval,
+  descendingPrimary: describeTrend(descendingPrimary),
+  descendingLocal: describeTrend(descendingLocal),
+  ascendingPrimary: describeTrend(ascendingPrimary),
+  ascendingLocal: describeTrend(ascendingLocal)
+});
 
-    ascendingLocal: Boolean(ascendingLocal),
-    ascendingLocalTouches:
-      ascendingLocal?.touches || 0
-  });
 
   function drawTrend(trend, color, trendClass) {
     if (!trend) return;
