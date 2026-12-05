@@ -47,10 +47,10 @@ const AUTO_TREND_CONFIG = {
   pivotLeft: 2,
   pivotRight: 2,
 
-  minDistance: 10,
-  minMovePercent: 0.3,
-  minMovePercentPer24h: 0.25,
-  minTouches: 2,
+minDistance: 24,
+minMovePercent: 0.3,
+minMovePercentPer24h: 0.25,
+minTouches: 3,
   touchTolerancePercent: 0.15,
   breakoutPercent: 0.75,
   
