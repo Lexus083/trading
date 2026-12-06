@@ -1082,6 +1082,7 @@ function validateTrendTouches(
   valid: boolean;
   touches: number;
   broken: boolean;
+  breakStage: "between_pivots" | "after_second" | null;
 } {
   const distance = second.index - first.index;
 
@@ -1090,6 +1091,7 @@ function validateTrendTouches(
       valid: false,
       touches: 0,
       broken: false,
+      breakStage: null,
     };
   }
 
@@ -1134,6 +1136,7 @@ function validateTrendTouches(
         valid: false,
         touches,
         broken: true,
+        breakStage: "between_pivots",
       };
     }
   }
@@ -1167,6 +1170,7 @@ function validateTrendTouches(
         valid: false,
         touches,
         broken: true,
+        breakStage: "after_second",
       };
     }
 
@@ -1189,6 +1193,7 @@ function validateTrendTouches(
     valid: touches >= minTouches,
     touches,
     broken: false,
+    breakStage: null,
   };
 }
 
@@ -1226,6 +1231,7 @@ function findAutomaticTrend(
       touches: number;
       valid: boolean;
       broken: boolean;
+      breakStage: "between_pivots" | "after_second" | null;
       firstPrice: number;
       secondPrice: number;
     }>;
@@ -1234,6 +1240,7 @@ function findAutomaticTrend(
       touches: number;
       valid: boolean;
       broken: boolean;
+      breakStage: "between_pivots" | "after_second" | null;
       firstPrice: number;
       secondPrice: number;
     }>;
@@ -1287,6 +1294,7 @@ function findAutomaticTrend(
       touches: number;
       valid: boolean;
       broken: boolean;
+      breakStage: "between_pivots" | "after_second" | null;
       firstPrice: number;
       secondPrice: number;
     }>,
@@ -1295,6 +1303,7 @@ function findAutomaticTrend(
       touches: number;
       valid: boolean;
       broken: boolean;
+      breakStage: "between_pivots" | "after_second" | null;
       firstPrice: number;
       secondPrice: number;
     }>,
@@ -1476,6 +1485,7 @@ function findAutomaticTrend(
           touches: validation.touches,
           valid: validation.valid,
           broken: validation.broken,
+          breakStage: validation.breakStage,
           firstPrice: first.price,
           secondPrice: second.price,
         });
@@ -1487,6 +1497,7 @@ function findAutomaticTrend(
           touches: validation.touches,
           valid: validation.valid,
           broken: validation.broken,
+          breakStage: validation.breakStage,
           firstPrice: first.price,
           secondPrice: second.price,
         });
