@@ -1267,7 +1267,12 @@ function findAutomaticTrend(
     primaryDistancePassed: 0,
     primaryTouchesPassed: 0,
     localPassed: 0,
-    validatedCandidates: [],
+    validatedCandidates: [] as Array<{
+      distance: number;
+      touches: number;
+      firstPrice: number;
+      secondPrice: number;
+    }>,
     maxTouches: 0,
     maxDistance: 0,
   };
