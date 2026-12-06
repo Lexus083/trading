@@ -2745,7 +2745,7 @@ async function main(): Promise<void> {
     // --------------------------------------------------------
 
     for (const row of drawingRows) {
-	if (String(row.symbol).toUpperCase() !== "ZECUSDT") continue;
+
       const drawings = parseDrawings(row.drawings);
 
       for (const drawing of drawings) {
@@ -2783,7 +2783,7 @@ async function main(): Promise<void> {
     const userSymbols = new Map<string, Set<string>>();
 
     for (const row of drawingRows) {
-	if (String(row.symbol).toUpperCase() !== "ZECUSDT") continue;
+
       if (!connectionMap.has(row.user_id)) continue;
 
       const symbol = String(row.symbol).toUpperCase();
@@ -2814,7 +2814,7 @@ async function main(): Promise<void> {
       stats.automatic.users++;
 
 		for (const symbol of symbols) {
-			if (symbol !== "ZECUSDT") continue;
+
 
   stats.automatic.symbols++;
 
