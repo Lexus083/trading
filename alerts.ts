@@ -2186,7 +2186,11 @@ async function processAutomaticTrend(
         secondPrice: trend.second.price,
         bars: trend.second.index - trend.first.index,
         touches: trend.touches,
-        trendClass: trend.trendClass,
+        trendClass:
+          trend.second.index - trend.first.index >= AUTO_TREND_CONFIG.primaryMinDistance &&
+          trend.touches >= AUTO_TREND_CONFIG.primaryMinTouches
+            ? "primary"
+            : "local",
       }) : null;
 
       stats.diagnostics.push({
