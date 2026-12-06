@@ -1,0 +1,2628 @@
+import "dotenv/config";
+import { createClient } from "@supabase/supabase-js";
+
+// ============================================================
+// CryptoChart — Telegram alerts
+// Manual drawings + automatic trendlines + support/resistance
+// ============================================================
+
+const SUPABASE_URL = process.env.SUPABASE_URL!;
+const SERVICE_ROLE_KEY = process.env.SERVICE_ROLE_KEY!;
+const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN!;
+const ALERTS_CRON_SECRET = process.env.ALERTS_CRON_SECRET ?? "";
+
+type RunMode = "DRY_RUN" | "BASELINE_ONLY" | "LIVE";
+
+// Пока оставляем безопасный тестовый режим.
+const RUN_MODE: RunMode = "DRY_RUN";
+
+// Все режимы, кроме LIVE, блокируют отправку сообщений.
+const DRY_RUN = RUN_MODE === "DRY_RUN" || RUN_MODE === "BASELINE_ONLY";
+
+const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
+
+const VALID_INTERVALS = ["1m", "5m", "15m", "1h", "4h", "1d"];
+
+// ============================================================
+// AUTOMATIC TREND CONFIG
+// ============================================================
+
+const AUTO_TREND_CONFIG = {
+  enabled: true,
+  interval: "15m",
+
+  minLength: 200,
+  maxLength: 2000,
+
+  pivotLeft: 2,
+  pivotRight: 2,
+
+  minDistance: 24,
+  minMovePercent: 0.3,
+  minMovePercentPer24h: 0.25,
+  minTouches: 3,
+  localAscendingMinTouches: 2,
+  primaryMinDistance: 96,
+  primaryMinTouches: 5,
+  touchTolerancePercent: 0.15,
+  breakoutPercent: 0.75,
+
+  maxCandidates: 60,
+  historyLimit: 2500,
+};
+
+// ============================================================
+// SUPPORT / RESISTANCE CONFIG
+// ============================================================
+
+const SUPPORT_RESISTANCE_CONFIG = {
+  enabled: true,
+
+  sourceInterval: "1h",
+
+  pivotLeft: 2,
+  pivotRight: 2,
+
+  clusterPercent: 0.25,
+  zoneHalfWidthPercent: 0.12,
+
+  minTouches: 2,
+  maxZonesPerSide: 3,
+
+  historyLimit: 1000,
+};
+
+// ============================================================
+// TYPES
+// ============================================================
+
+type DrawingPoint = {
+  time: number;
+  price: number;
+};
+
+type Drawing = {
+  id: string;
+  type: "horizontal" | "trend" | "ray";
+  points: DrawingPoint[];
+  interval?: string | null;
+};
+
+type Candle = {
+  openTime: number;
+  closeTime: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+};
+
+type SwingPoint = {
+  index: number;
+  time: number;
+  price: number;
+};
+
+type Trend = {
+  first: SwingPoint;
+  second: SwingPoint;
+  touches: number;
+};
+
+type PriceZone = {
+  center: number;
+  lower: number;
+  upper: number;
+  touches: number;
+};
+
+type DrawingRow = {
+  user_id: string;
+  symbol: string;
+  interval: string;
+  drawings: Drawing[] | string;
+};
+
+type TelegramConnection = {
+  user_id: string;
+  chat_id: string;
+};
+
+type AlertDirection = "above" | "below";
+
+type AlertStats = {
+  checked: number;
+  sent: number;
+  skipped: number;
+  diagnostics: unknown[];
+};
+
+type AutoStats = {
+  checked: number;
+  sent: number;
+  skipped: number;
+  diagnostics: unknown[];
+};
+
+// ============================================================
+// RESPONSE
+// ============================================================
+
+function jsonResponse(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+// ============================================================
+// DRAWINGS
+// ============================================================
+
+function parseDrawings(value: Drawing[] | string): Drawing[] {
+  try {
+    const parsed = typeof value === "string"
+      ? JSON.parse(value)
+      : value;
+
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function validDrawing(drawing: Drawing): boolean {
+  if (!drawing || typeof drawing !== "object") return false;
+
+  if (!["horizontal", "trend", "ray"].includes(drawing.type)) {
+    return false;
+  }
+
+  if (!drawing.id || !Array.isArray(drawing.points)) {
+    return false;
+  }
+
+  if (
+    drawing.type === "horizontal" &&
+    drawing.points.length < 1
+  ) {
+    return false;
+  }
+
+  if (
+    drawing.type !== "horizontal" &&
+    drawing.points.length !== 2
+  ) {
+    return false;
+  }
+
+  return drawing.points.every((p) =>
+    Number.isFinite(Number(p.time)) &&
+    Number.isFinite(Number(p.price))
+  );
+}
+
+// ============================================================
+// MANUAL LINE PRICE
+// ============================================================
+
+function getLinePrice(
+  drawing: Drawing,
+  timeSeconds: number,
+): number | null {
+  const points = drawing.points;
+
+  if (drawing.type === "horizontal") {
+    return Number(points[0].price);
+  }
+
+  const p1 = points[0];
+  const p2 = points[1];
+
+  const t1 = Number(p1.time);
+  const t2 = Number(p2.time);
+
+  const price1 = Number(p1.price);
+  const price2 = Number(p2.price);
+
+  if (t1 === t2) return null;
+
+  if (drawing.type === "trend") {
+    const minTime = Math.min(t1, t2);
+    const maxTime = Math.max(t1, t2);
+
+    if (timeSeconds < minTime || timeSeconds > maxTime) {
+      return null;
+    }
+  }
+
+  if (drawing.type === "ray") {
+    if (t2 > t1 && timeSeconds < t2) return null;
+    if (t2 < t1 && timeSeconds > t2) return null;
+  }
+
+  const ratio = (timeSeconds - t1) / (t2 - t1);
+
+  return price1 + ratio * (price2 - price1);
+}
+
+// ============================================================
+// CANDLES
+// ============================================================
+
+function parseCandles(
+  raw: unknown[][],
+  now: number,
+): Candle[] {
+  return raw
+    .map((k) => ({
+      openTime: Number(k[0]),
+      open: Number(k[1]),
+      high: Number(k[2]),
+      low: Number(k[3]),
+      close: Number(k[4]),
+      closeTime: Number(k[6]),
+    }))
+    .filter((c) =>
+      Number.isFinite(c.openTime) &&
+      Number.isFinite(c.open) &&
+      Number.isFinite(c.high) &&
+      Number.isFinite(c.low) &&
+      Number.isFinite(c.close) &&
+      Number.isFinite(c.closeTime) &&
+      c.closeTime < now
+    )
+    .sort((a, b) => a.openTime - b.openTime);
+}
+
+// Получаем последние N закрытых свечей.
+// Binance запрашивается порциями по 1000 свечей.
+
+async function getCandles(
+  symbol: string,
+  interval: string,
+  requestedLimit = 1000,
+): Promise<Candle[]> {
+  const result = new Map<number, Candle>();
+
+  let endTime: number | null = null;
+
+  while (result.size < requestedLimit) {
+    const remaining = requestedLimit - result.size;
+    const pageLimit = Math.min(1000, remaining);
+
+    const url = new URL(
+      "https://fapi.binance.com/fapi/v1/klines",
+    );
+
+    url.searchParams.set("symbol", symbol);
+    url.searchParams.set("interval", interval);
+    url.searchParams.set("limit", String(pageLimit));
+
+    if (endTime !== null) {
+      url.searchParams.set("endTime", String(endTime));
+    }
+
+    const response = await fetch(url);
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+
+      throw new Error(
+        `Binance ${symbol} ${interval}: HTTP ${response.status}: ${errorBody.slice(0, 300)}`,
+      );
+    }
+
+    const raw = await response.json() as unknown[][];
+
+    if (!raw.length) break;
+
+    const parsed = parseCandles(raw, Date.now());
+
+    for (const candle of parsed) {
+      result.set(candle.openTime, candle);
+    }
+
+    const oldestOpenTime = Number(raw[0][0]);
+
+    if (
+      !Number.isFinite(oldestOpenTime) ||
+      oldestOpenTime <= 0 ||
+      raw.length < pageLimit
+    ) {
+      break;
+    }
+
+    endTime = oldestOpenTime - 1;
+  }
+
+  return [...result.values()]
+    .sort((a, b) => a.openTime - b.openTime)
+    .slice(-requestedLimit);
+}
+
+// ============================================================
+// CANDLE CACHE
+// ============================================================
+
+async function getCachedCandles(
+  symbol: string,
+  interval: string,
+  limit: number,
+  cache: Map<string, Candle[]>,
+): Promise<Candle[]> {
+  const cacheKey = `${symbol}:${interval}:${limit}`;
+
+  const cached = cache.get(cacheKey);
+
+  if (cached) return cached;
+
+  const candles = await getCandles(
+    symbol,
+    interval,
+    limit,
+  );
+
+  cache.set(cacheKey, candles);
+
+  return candles;
+}
+
+// ============================================================
+// SUPABASE PAGINATION
+// ============================================================
+
+async function getAllRows<T>(
+  table: string,
+  query: string,
+): Promise<T[]> {
+  const result: T[] = [];
+  const pageSize = 1000;
+
+  for (
+    let offset = 0;
+    ;
+    offset += pageSize
+  ) {
+    const url = new URL(
+      `${SUPABASE_URL}/rest/v1/${table}`,
+    );
+
+    url.search = `${query}&limit=${pageSize}&offset=${offset}`;
+
+    const response = await fetch(url, {
+      headers: {
+        apikey: SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error(
+        `Supabase read ${table}: ${response.status} ${await response.text()}`,
+      );
+    }
+
+    const rows = await response.json() as T[];
+
+    result.push(...rows);
+
+    if (rows.length < pageSize) break;
+  }
+
+  return result;
+}
+
+// ============================================================
+// ALERT STATE
+// ============================================================
+
+async function getAlertState(
+  userId: string,
+  symbol: string,
+  interval: string,
+  drawingId: string,
+): Promise<number | null> {
+  const params = new URLSearchParams({
+    select: "last_candle_open_time",
+    user_id: `eq.${userId}`,
+    symbol: `eq.${symbol}`,
+    interval: `eq.${interval}`,
+    drawing_id: `eq.${drawingId}`,
+    limit: "1",
+  });
+
+  const response = await fetch(
+    `${SUPABASE_URL}/rest/v1/telegram_alert_state?${params}`,
+    {
+      headers: {
+        apikey: SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
+      },
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Read alert state: ${await response.text()}`,
+    );
+  }
+
+  const rows = await response.json();
+
+  if (!rows.length) return null;
+
+  return Number(rows[0].last_candle_open_time);
+}
+
+async function saveAlertState(
+  userId: string,
+  symbol: string,
+  interval: string,
+  drawingId: string,
+  candleOpenTime: number,
+): Promise<void> {
+if (RUN_MODE === "DRY_RUN") {
+  console.log(
+    `[DRY RUN] State not saved: ${symbol} ${interval} ${drawingId}`,
+  );
+  return;
+}
+
+  const response = await fetch(
+    `${SUPABASE_URL}/rest/v1/telegram_alert_state?on_conflict=user_id,symbol,interval,drawing_id`,
+    {
+      method: "POST",
+      headers: {
+        apikey: SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
+        "Content-Type": "application/json",
+        Prefer: "resolution=merge-duplicates,return=minimal",
+      },
+      body: JSON.stringify({
+        user_id: userId,
+        symbol,
+        interval,
+        drawing_id: drawingId,
+        last_candle_open_time: candleOpenTime,
+        updated_at: new Date().toISOString(),
+      }),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Save alert state: ${await response.text()}`,
+    );
+  }
+}
+
+// ============================================================
+// ALERT EVENTS
+// ============================================================
+
+async function getOrCreateEvent(
+  userId: string,
+  symbol: string,
+  interval: string,
+  drawingId: string,
+  candleOpenTime: number,
+  direction: AlertDirection,
+): Promise<{ id: number; status: string }> {
+
+  if (DRY_RUN) {
+    throw new Error(
+      "DRY_RUN protection: event creation is disabled",
+    );
+  }
+
+  const query = new URLSearchParams({
+    on_conflict:
+      "user_id,symbol,interval,drawing_id,candle_open_time,direction",
+  });
+
+  const response = await fetch(
+    `${SUPABASE_URL}/rest/v1/telegram_alert_events?${query}`,
+    {
+      method: "POST",
+      headers: {
+        apikey: SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
+        "Content-Type": "application/json",
+        Prefer: "resolution=ignore-duplicates,return=representation",
+      },
+      body: JSON.stringify({
+        user_id: userId,
+        symbol,
+        interval,
+        drawing_id: drawingId,
+        candle_open_time: candleOpenTime,
+        direction,
+        status: "pending",
+      }),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Create alert event: ${await response.text()}`,
+    );
+  }
+
+  const inserted = await response.json();
+
+  if (inserted.length) {
+    return {
+      id: Number(inserted[0].id),
+      status: inserted[0].status,
+    };
+  }
+
+  const params = new URLSearchParams({
+    select: "id,status",
+    user_id: `eq.${userId}`,
+    symbol: `eq.${symbol}`,
+    interval: `eq.${interval}`,
+    drawing_id: `eq.${drawingId}`,
+    candle_open_time: `eq.${candleOpenTime}`,
+    direction: `eq.${direction}`,
+    limit: "1",
+  });
+
+  const existingResponse = await fetch(
+    `${SUPABASE_URL}/rest/v1/telegram_alert_events?${params}`,
+    {
+      headers: {
+        apikey: SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
+      },
+    },
+  );
+
+  if (!existingResponse.ok) {
+    throw new Error(
+      `Read alert event: ${await existingResponse.text()}`,
+    );
+  }
+
+  const existing = await existingResponse.json();
+
+  if (!existing.length) {
+    throw new Error(
+      "Alert event not found after duplicate insert",
+    );
+  }
+
+  return {
+    id: Number(existing[0].id),
+    status: existing[0].status,
+  };
+}
+
+async function updateEvent(
+  eventId: number,
+  status: "pending" | "sent" | "failed",
+  errorMessage: string | null = null,
+): Promise<void> {
+  if (DRY_RUN) {
+    console.log(
+      `[DRY RUN] Event not updated: id=${eventId}, status=${status}`,
+    );
+    return;
+  }
+
+  const params = new URLSearchParams({
+    id: `eq.${eventId}`,
+  });
+
+  const response = await fetch(
+    `${SUPABASE_URL}/rest/v1/telegram_alert_events?${params}`,
+    {
+      method: "PATCH",
+      headers: {
+        apikey: SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        status,
+        error_message: errorMessage,
+        sent_at: status === "sent"
+          ? new Date().toISOString()
+          : null,
+      }),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Update event: ${await response.text()}`,
+    );
+  }
+}
+
+// ============================================================
+// TELEGRAM
+// ============================================================
+
+function formatPrice(value: number): string {
+  return Number(value.toPrecision(10)).toString();
+}
+
+async function sendTelegramText(
+  chatId: string,
+  message: string,
+): Promise<void> {
+  if (DRY_RUN) {
+    console.log("================================");
+    console.log("[DRY RUN] Telegram message NOT sent");
+    console.log("Chat ID:", chatId);
+    console.log("Message:", message);
+    console.log("================================");
+    return;
+  }
+
+  const response = await fetch(
+    `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: message,
+      }),
+    },
+  );
+
+  const result = await response.json();
+
+  if (!response.ok || !result.ok) {
+    throw new Error(
+      `Telegram error: ${JSON.stringify(result)}`,
+    );
+  }
+}
+
+// Существующий формат уведомлений о ручных рисунках.
+
+async function sendTelegram(
+  chatId: string,
+  symbol: string,
+  interval: string,
+  direction: AlertDirection,
+  candle: Candle,
+  linePrice: number,
+): Promise<void> {
+  const directionText = direction === "above"
+    ? "ПРОБИЛА ЛИНИЮ ВВЕРХ"
+    : "ПРОБИЛА ЛИНИЮ ВНИЗ";
+
+  const emoji = direction === "above" ? "🟢" : "🔴";
+
+  const textMessage = [
+    `${emoji} CryptoChart — уведомление`,
+    "",
+    `Пара: ${symbol}`,
+    `Таймфрейм: ${interval}`,
+    `Событие: ${directionText}`,
+    "",
+    `Цена закрытия: ${formatPrice(candle.close)}`,
+    `Цена линии: ${formatPrice(linePrice)}`,
+    "",
+    `Свеча закрылась: ${new Date(candle.closeTime).toISOString()}`,
+  ].join("\n");
+
+  await sendTelegramText(chatId, textMessage);
+}
+
+// Новый формат автоматических сигналов.
+
+async function sendAutomaticTelegram(
+  chatId: string,
+  symbol: string,
+  interval: string,
+  direction: AlertDirection,
+  candle: Candle,
+  levelPrice: number,
+  signalName: string,
+  deviationPercent?: number,
+): Promise<void> {
+  const emoji = direction === "above" ? "🟢" : "🔴";
+
+  const directionText = direction === "above"
+    ? "ПРОБОЙ ВВЕРХ"
+    : "ПРОБОЙ ВНИЗ";
+
+  const lines = [
+    `${emoji} CryptoChart — автоматический сигнал`,
+    "",
+    `Пара: ${symbol}`,
+    `Таймфрейм: ${interval}`,
+    `Тип сигнала: ${signalName}`,
+    `Событие: ${directionText}`,
+    "",
+    `Цена закрытия: ${formatPrice(candle.close)}`,
+    `Граница уровня / цена линии: ${formatPrice(levelPrice)}`,
+  ];
+
+  if (deviationPercent !== undefined) {
+    lines.push(
+      `Отклонение: ${deviationPercent.toFixed(3)}%`,
+    );
+  }
+
+  lines.push(
+    "",
+    `Свеча закрылась: ${new Date(candle.closeTime).toISOString()}`,
+  );
+
+  await sendTelegramText(chatId, lines.join("\n"));
+}
+
+// ============================================================
+// MANUAL DRAWING PROCESSOR
+// ============================================================
+
+async function processDrawing(
+  row: DrawingRow,
+  drawing: Drawing,
+  chatId: string | undefined,
+  candleCache: Map<string, Candle[]>,
+  stats: AlertStats,
+): Promise<void> {
+  const userId = row.user_id;
+  const symbol = row.symbol;
+  const interval = drawing.interval!;
+
+  const state = await getAlertState(
+    userId,
+    symbol,
+    interval,
+    drawing.id,
+  );
+
+  const candles = await getCachedCandles(
+    symbol,
+    interval,
+    1000,
+    candleCache,
+  );
+
+  if (!candles.length) return;
+  // ============================================================
+  // BASELINE ONLY — MANUAL DRAWINGS
+  // Обновляем состояние без поиска пробоев.
+  // ============================================================
+
+  if (RUN_MODE === "BASELINE_ONLY") {
+    const latest = candles[candles.length - 1];
+
+    await saveAlertState(
+      userId,
+      symbol,
+      interval,
+      drawing.id,
+      latest.openTime,
+    );
+
+    console.log(
+      `[BASELINE ONLY] Manual: ${symbol} ${interval} ` +
+      `${drawing.id} -> ${new Date(latest.openTime).toISOString()}`,
+    );
+
+    return;
+  }
+
+  // In DRY_RUN, inspect only the latest closed candle
+  // without changing the saved alert state.
+  const effectiveState = DRY_RUN
+    ? candles.length >= 2
+      ? candles[candles.length - 2].openTime
+      : null
+    : state;
+
+  if (effectiveState === null) {
+    await saveAlertState(
+      userId,
+      symbol,
+      interval,
+      drawing.id,
+      candles[candles.length - 1].openTime,
+    );
+
+    stats.skipped++;
+    return;
+  }
+
+    if (effectiveState < candles[0].openTime) {
+    await saveAlertState(
+      userId,
+      symbol,
+      interval,
+      drawing.id,
+      candles[candles.length - 1].openTime,
+    );
+
+    stats.skipped++;
+    return;
+  }
+
+  const stateIndex = candles.findIndex(
+    (c) => c.openTime === effectiveState,
+  );
+
+  if (stateIndex === -1) {
+    const latest = candles[candles.length - 1];
+
+    if (latest.openTime > effectiveState) {
+      await saveAlertState(
+        userId,
+        symbol,
+        interval,
+        drawing.id,
+        latest.openTime,
+      );
+    }
+
+    stats.skipped++;
+    return;
+  }
+
+  for (
+    let i = stateIndex + 1;
+    i < candles.length;
+    i++
+  ) {
+    const previous = candles[i - 1];
+    const current = candles[i];
+
+    const previousLine = getLinePrice(
+      drawing,
+      previous.closeTime / 1000,
+    );
+
+    const currentLine = getLinePrice(
+      drawing,
+      current.closeTime / 1000,
+    );
+
+    if (
+      previousLine === null ||
+      currentLine === null
+    ) {
+      await saveAlertState(
+        userId,
+        symbol,
+        interval,
+        drawing.id,
+        current.openTime,
+      );
+
+      continue;
+    }
+
+    let direction: AlertDirection | null = null;
+
+    if (
+      previous.close <= previousLine &&
+      current.close > currentLine
+    ) {
+      direction = "above";
+    } else if (
+      previous.close >= previousLine &&
+      current.close < currentLine
+    ) {
+      direction = "below";
+    }
+
+    if (
+      i >= Math.max(stateIndex + 1, candles.length - 5)
+    ) {
+      stats.diagnostics.push({
+        symbol,
+        interval,
+        drawing_id: drawing.id,
+        previous_close: previous.close,
+        previous_line_price: previousLine,
+        current_close: current.close,
+        current_line_price: currentLine,
+        detected_direction: direction,
+      });
+    }
+
+    if (direction && chatId) {
+      if (DRY_RUN) {
+        const diagnostic = {
+          mode: "DRY_RUN",
+          type: "MANUAL",
+          userId,
+          symbol,
+          interval,
+          drawingId: drawing.id,
+          direction,
+          candleOpenTime: current.openTime,
+          candleClose: current.close,
+          linePrice: currentLine,
+        };
+
+        stats.diagnostics.push(diagnostic);
+
+        console.log(
+          "[DRY RUN] Manual signal detected:",
+          JSON.stringify(diagnostic, null, 2),
+        );
+      } else {
+        const event = await getOrCreateEvent(
+          userId,
+          symbol,
+          interval,
+          drawing.id,
+          current.openTime,
+          direction,
+        );
+
+        if (event.status !== "sent") {
+          try {
+            await updateEvent(event.id, "pending");
+
+            await sendTelegram(
+              chatId,
+              symbol,
+              interval,
+              direction,
+              current,
+              currentLine,
+            );
+
+            await updateEvent(event.id, "sent");
+
+            stats.sent++;
+          } catch (error) {
+            await updateEvent(
+              event.id,
+              "failed",
+              String(error),
+            );
+
+            throw error;
+          }
+        }
+      }
+    }
+
+    await saveAlertState(
+      userId,
+      symbol,
+      interval,
+      drawing.id,
+      current.openTime,
+    );
+
+    stats.checked++;
+  }
+}
+
+// ============================================================
+// SWING POINTS
+// ============================================================
+
+function findSwingPoints(
+  sourceCandles: Candle[],
+  pivotLeft: number,
+  pivotRight: number,
+): {
+  highs: SwingPoint[];
+  lows: SwingPoint[];
+} {
+  const highs: SwingPoint[] = [];
+  const lows: SwingPoint[] = [];
+
+  for (
+    let i = pivotLeft;
+    i < sourceCandles.length - pivotRight;
+    i++
+  ) {
+    const current = sourceCandles[i];
+
+    let isHigh = true;
+    let isLow = true;
+
+    for (
+      let j = i - pivotLeft;
+      j <= i + pivotRight;
+      j++
+    ) {
+      if (j === i) continue;
+
+      if (sourceCandles[j].high >= current.high) {
+        isHigh = false;
+      }
+
+      if (sourceCandles[j].low <= current.low) {
+        isLow = false;
+      }
+
+      if (!isHigh && !isLow) break;
+    }
+
+    if (isHigh) {
+      highs.push({
+        index: i,
+        time: current.openTime / 1000,
+        price: current.high,
+      });
+    }
+
+    if (isLow) {
+      lows.push({
+        index: i,
+        time: current.openTime / 1000,
+        price: current.low,
+      });
+    }
+  }
+
+  return { highs, lows };
+}
+
+// ============================================================
+// VALIDATE AUTOMATIC TRENDLINE TOUCHES
+// ============================================================
+
+
+function validateTrendTouches(
+  first: SwingPoint,
+  second: SwingPoint,
+  sourceCandles: Candle[],
+  type: "high" | "low",
+  minTouches: number = AUTO_TREND_CONFIG.minTouches,
+): {
+  valid: boolean;
+  touches: number;
+  broken: boolean;
+} {
+  const distance = second.index - first.index;
+
+  if (distance <= 0) {
+    return {
+      valid: false,
+      touches: 0,
+      broken: false,
+    };
+  }
+
+  const slope =
+    (second.price - first.price) / distance;
+
+  const tolerance =
+    AUTO_TREND_CONFIG.touchTolerancePercent / 100;
+
+  const breakoutTolerance =
+    AUTO_TREND_CONFIG.breakoutPercent / 100;
+
+  let touches = 2;
+  let lastTouchIndex = second.index;
+
+  // Проверяем участок между опорными точками.
+  for (
+    let i = first.index + 1;
+    i < second.index;
+    i++
+  ) {
+    const candle = sourceCandles[i];
+    if (!candle) continue;
+
+    const expectedPrice =
+      first.price + slope * (i - first.index);
+
+    if (
+      !Number.isFinite(expectedPrice) ||
+      expectedPrice <= 0
+    ) {
+      continue;
+    }
+
+    const broken =
+      type === "high"
+        ? candle.close >= expectedPrice * (1 + breakoutTolerance)
+        : candle.close <= expectedPrice * (1 - breakoutTolerance);
+
+    if (broken) {
+      return {
+        valid: false,
+        touches,
+        broken: false,
+      };
+    }
+  }
+
+  // Проверяем касания после второй опорной точки.
+  for (
+    let i = second.index + 1;
+    i < sourceCandles.length;
+    i++
+  ) {
+    const candle = sourceCandles[i];
+    if (!candle) continue;
+
+    const expectedPrice =
+      first.price + slope * (i - first.index);
+
+    if (
+      !Number.isFinite(expectedPrice) ||
+      expectedPrice <= 0
+    ) {
+      continue;
+    }
+
+    const broken =
+      type === "high"
+        ? candle.close >= expectedPrice * (1 + breakoutTolerance)
+        : candle.close <= expectedPrice * (1 - breakoutTolerance);
+
+    if (broken) {
+      return {
+        valid: false,
+        touches,
+        broken: true,
+      };
+    }
+
+    const touchPrice =
+      type === "high" ? candle.high : candle.low;
+
+    const deviation =
+      Math.abs(touchPrice - expectedPrice) / expectedPrice;
+
+    if (
+      deviation <= tolerance &&
+      i - lastTouchIndex >= 3
+    ) {
+      touches++;
+      lastTouchIndex = i;
+    }
+  }
+
+  return {
+    valid: touches >= minTouches,
+    touches,
+    broken: false,
+  };
+}
+
+
+// ============================================================
+// FIND AUTOMATIC TRENDLINES
+// ============================================================
+
+
+function findAutomaticTrend(
+  highs: SwingPoint[],
+  lows: SwingPoint[],
+  sourceCandles: Candle[],
+): {
+  descending: Trend | null;
+  ascending: Trend | null;
+  descendingPrimary: Trend | null;
+  descendingLocal: Trend | null;
+  ascendingPrimary: Trend | null;
+  ascendingLocal: Trend | null;
+} {
+  let descending: Trend | null = null;
+  let ascending: Trend | null = null;
+
+  let descendingPrimary: Trend | null = null;
+  let descendingLocal: Trend | null = null;
+  let ascendingPrimary: Trend | null = null;
+  let ascendingLocal: Trend | null = null;
+
+  let bestDescendingScore = -Infinity;
+  let bestAscendingScore = -Infinity;
+
+  const maxCandidates = AUTO_TREND_CONFIG.maxCandidates;
+
+  const descendingPrimaryCandidates: Array<{
+    trend: Trend;
+    score: number;
+  }> = [];
+
+  const descendingLocalCandidates: Array<{
+    trend: Trend;
+    score: number;
+  }> = [];
+  const descendingDebug = {
+    pairsChecked: 0,
+    directionPassed: 0,
+    distancePassed: 0,
+    movementPassed: 0,
+    validationPassed: 0,
+    primaryPassed: 0,
+    localPassed: 0,
+    maxTouches: 0,
+    maxDistance: 0,
+  };
+  const ascendingPrimaryCandidates: Array<{
+    trend: Trend;
+    score: number;
+  }> = [];
+
+  const ascendingLocalCandidates: Array<{
+    trend: Trend;
+    score: number;
+  }> = [];
+
+  // Проверка, являются ли две линии практически одинаковыми.
+  function areDuplicateTrends(a: Trend, b: Trend): boolean {
+    const sharedFirst =
+      a.first.index === b.first.index;
+
+    const sharedSecond =
+      a.second.index === b.second.index;
+
+    const aDistance =
+      a.second.index - a.first.index;
+
+    const bDistance =
+      b.second.index - b.first.index;
+
+    if (aDistance <= 0 || bDistance <= 0) {
+      return false;
+    }
+
+    const slopeA =
+      (a.second.price - a.first.price) / aDistance;
+
+    const slopeB =
+      (b.second.price - b.first.price) / bDistance;
+
+    const slopeDifference =
+      Math.abs(slopeA - slopeB) /
+      Math.max(
+        Math.abs(slopeA),
+        Math.abs(slopeB),
+        1e-12,
+      );
+
+    const overlapStart = Math.max(
+      a.first.index,
+      b.first.index,
+    );
+
+    const overlapEnd = Math.min(
+      a.second.index,
+      b.second.index,
+    );
+
+    const overlapLength = Math.max(
+      0,
+      overlapEnd - overlapStart,
+    );
+
+    const overlapRatio =
+      overlapLength / Math.min(aDistance, bDistance);
+
+    return (
+      (sharedFirst || sharedSecond) &&
+      slopeDifference <= 0.05 &&
+      overlapRatio >= 0.8
+    );
+  }
+
+  // Классификация линии по правилам сайта.
+  function getTrendClass(
+    distance: number,
+    touches: number,
+  ): "primary" | "local" {
+    return (
+      distance >= AUTO_TREND_CONFIG.primaryMinDistance &&
+      touches >= AUTO_TREND_CONFIG.primaryMinTouches
+    )
+      ? "primary"
+      : "local";
+  }
+
+  // ============================================================
+  // DESCENDING — Lower Highs
+  // ============================================================
+
+  const recentHighs = highs.slice(-maxCandidates);
+
+  for (
+    let i = recentHighs.length - 1;
+    i >= 1;
+    i--
+  ) {
+      const second = recentHighs[i];
+
+      for (let j = i - 1; j >= 0; j--) {
+        const first = recentHighs[j];
+
+        descendingDebug.pairsChecked++;
+
+      const distance =
+        second.index - first.index;
+
+      if (
+        distance < AUTO_TREND_CONFIG.minDistance ||
+        distance > AUTO_TREND_CONFIG.maxLength
+      ) {
+        continue;
+      }
+
+      descendingDebug.distancePassed++;
+      descendingDebug.maxDistance = Math.max(
+        descendingDebug.maxDistance,
+        distance,
+      );
+
+      if (second.price >= first.price) {
+        continue;
+      }
+
+      const movePercent =
+        ((first.price - second.price) / first.price) * 100;
+
+      if (
+        movePercent < AUTO_TREND_CONFIG.minMovePercent
+      ) {
+        continue;
+      }
+
+      const elapsedHours =
+        (second.time - first.time) / 3600;
+
+      if (
+        !Number.isFinite(elapsedHours) ||
+        elapsedHours <= 0
+      ) {
+        continue;
+      }
+
+      const movePercentPer24h =
+        (movePercent * 24) / elapsedHours;
+
+      if (
+        movePercentPer24h <
+        AUTO_TREND_CONFIG.minMovePercentPer24h
+      ) {
+        continue;
+      }
+
+      const validation = validateTrendTouches(
+        first,
+        second,
+        sourceCandles,
+        "high",
+      );
+
+      if (!validation.valid) {
+        continue;
+      }
+
+      const recency =
+        second.index / sourceCandles.length;
+
+      const score =
+        validation.touches * 10 + recency;
+
+      const candidate: Trend = {
+        first,
+        second,
+        touches: validation.touches,
+      };
+
+      if (score > bestDescendingScore) {
+        bestDescendingScore = score;
+        descending = candidate;
+      }
+
+      const trendClass = getTrendClass(
+        distance,
+        validation.touches,
+      );
+
+      if (trendClass === "primary") {
+        descendingPrimaryCandidates.push({
+          trend: candidate,
+          score,
+        });
+      } else {
+        descendingLocalCandidates.push({
+          trend: candidate,
+          score,
+        });
+      }
+    }
+  }
+
+  // ============================================================
+  // ASCENDING — Higher Lows
+  // ============================================================
+
+  const recentLows = lows.slice(-maxCandidates);
+
+  for (
+    let i = recentLows.length - 1;
+    i >= 1;
+    i--
+  ) {
+    const second = recentLows[i];
+
+    for (let j = i - 1; j >= 0; j--) {
+      const first = recentLows[j];
+
+      const distance =
+        second.index - first.index;
+
+      if (
+        distance < AUTO_TREND_CONFIG.minDistance ||
+        distance > AUTO_TREND_CONFIG.maxLength
+      ) {
+        continue;
+      }
+
+      if (second.price <= first.price) {
+        continue;
+      }
+
+      const movePercent =
+        ((second.price - first.price) / first.price) * 100;
+
+      if (
+        movePercent < AUTO_TREND_CONFIG.minMovePercent
+      ) {
+        continue;
+      }
+
+      const elapsedHours =
+        (second.time - first.time) / 3600;
+
+      if (
+        !Number.isFinite(elapsedHours) ||
+        elapsedHours <= 0
+      ) {
+        continue;
+      }
+
+      const movePercentPer24h =
+        (movePercent * 24) / elapsedHours;
+
+      if (
+        movePercentPer24h <
+        AUTO_TREND_CONFIG.minMovePercentPer24h
+      ) {
+        continue;
+      }
+
+      const validation = validateTrendTouches(
+        first,
+        second,
+        sourceCandles,
+        "low",
+        AUTO_TREND_CONFIG.localAscendingMinTouches,
+      );
+
+      if (!validation.valid) {
+        continue;
+      }
+
+      const recency =
+        second.index / sourceCandles.length;
+
+      const score =
+        validation.touches * 10 + recency;
+
+      const candidate: Trend = {
+        first,
+        second,
+        touches: validation.touches,
+      };
+
+      if (score > bestAscendingScore) {
+        bestAscendingScore = score;
+        ascending = candidate;
+      }
+
+      const trendClass = getTrendClass(
+        distance,
+        validation.touches,
+      );
+
+      if (trendClass === "primary") {
+        ascendingPrimaryCandidates.push({
+          trend: candidate,
+          score,
+        });
+      } else {
+        ascendingLocalCandidates.push({
+          trend: candidate,
+          score,
+        });
+      }
+    }
+  }
+
+  // ============================================================
+  // SELECT PRIMARY AND LOCAL TRENDS
+  // ============================================================
+
+  descendingPrimaryCandidates.sort(
+    (a, b) => b.score - a.score,
+  );
+
+  descendingLocalCandidates.sort(
+    (a, b) => b.score - a.score,
+  );
+
+  ascendingPrimaryCandidates.sort(
+    (a, b) => b.score - a.score,
+  );
+
+  ascendingLocalCandidates.sort(
+    (a, b) => b.score - a.score,
+  );
+
+  descendingPrimary =
+    descendingPrimaryCandidates[0]?.trend ?? null;
+
+  ascendingPrimary =
+    ascendingPrimaryCandidates[0]?.trend ?? null;
+
+  // Локальная линия не должна дублировать основную.
+  descendingLocal =
+    descendingLocalCandidates.find(
+      (item) =>
+        !descendingPrimary ||
+        !areDuplicateTrends(
+          item.trend,
+          descendingPrimary,
+        ),
+    )?.trend ?? null;
+
+  ascendingLocal =
+    ascendingLocalCandidates.find(
+      (item) =>
+        !ascendingPrimary ||
+        !areDuplicateTrends(
+          item.trend,
+          ascendingPrimary,
+        ),
+    )?.trend ?? null;
+
+  return {
+    descending,
+    ascending,
+    descendingPrimary,
+    descendingLocal,
+    ascendingPrimary,
+    ascendingLocal,
+  };
+}
+
+
+// ============================================================
+// SUPPORT / RESISTANCE ZONES
+// ============================================================
+
+function buildPriceZones(
+  points: SwingPoint[],
+  side: "support" | "resistance",
+  currentPrice: number,
+): PriceZone[] {
+  if (
+    !points.length ||
+    !Number.isFinite(currentPrice) ||
+    currentPrice <= 0
+  ) {
+    return [];
+  }
+
+  const sorted = [...points].sort(
+    (a, b) => a.price - b.price,
+  );
+
+  const clusters: {
+    total: number;
+    count: number;
+    points: SwingPoint[];
+  }[] = [];
+
+  sorted.forEach((point) => {
+    let cluster = clusters.find((item) => {
+      const average = item.total / item.count;
+
+      const distance =
+        Math.abs(point.price - average) / average * 100;
+
+      return distance <=
+        SUPPORT_RESISTANCE_CONFIG.clusterPercent;
+    });
+
+    if (!cluster) {
+      cluster = {
+        total: 0,
+        count: 0,
+        points: [],
+      };
+
+      clusters.push(cluster);
+    }
+
+    cluster.total += point.price;
+    cluster.count++;
+    cluster.points.push(point);
+  });
+
+  const zones = clusters
+    .filter((cluster) =>
+      cluster.count >= SUPPORT_RESISTANCE_CONFIG.minTouches
+    )
+    .map((cluster) => {
+      const center = cluster.total / cluster.count;
+
+      const halfWidth =
+        center *
+        SUPPORT_RESISTANCE_CONFIG.zoneHalfWidthPercent /
+        100;
+
+      return {
+        center,
+        lower: center - halfWidth,
+        upper: center + halfWidth,
+        touches: cluster.count,
+      };
+    });
+
+  let filtered: PriceZone[];
+
+  if (side === "support") {
+    filtered = zones
+      .filter((zone) => zone.center < currentPrice)
+      .sort((a, b) => b.center - a.center);
+  } else {
+    filtered = zones
+      .filter((zone) => zone.center > currentPrice)
+      .sort((a, b) => a.center - b.center);
+  }
+
+  return filtered.slice(
+    0,
+    SUPPORT_RESISTANCE_CONFIG.maxZonesPerSide,
+  );
+}
+
+function calculateSupportResistance(
+  sourceCandles: Candle[],
+  currentPrice: number,
+): {
+  supports: PriceZone[];
+  resistances: PriceZone[];
+} {
+  if (
+    sourceCandles.length < 20 ||
+    !Number.isFinite(currentPrice)
+  ) {
+    return {
+      supports: [],
+      resistances: [],
+    };
+  }
+
+  const { highs, lows } = findSwingPoints(
+    sourceCandles,
+    SUPPORT_RESISTANCE_CONFIG.pivotLeft,
+    SUPPORT_RESISTANCE_CONFIG.pivotRight,
+  );
+
+  const supports = buildPriceZones(
+    lows,
+    "support",
+    currentPrice,
+  );
+
+  const resistances = buildPriceZones(
+    highs,
+    "resistance",
+    currentPrice,
+  );
+
+  return {
+    supports,
+    resistances,
+  };
+}
+
+// ============================================================
+// AUTOMATIC EVENT SENDER
+// ============================================================
+
+async function sendAutomaticEvent(
+  userId: string,
+  chatId: string,
+  symbol: string,
+  interval: string,
+  drawingId: string,
+  direction: AlertDirection,
+  candle: Candle,
+  levelPrice: number,
+  signalName: string,
+  stats: AutoStats,
+  deviationPercent?: number,
+): Promise<void> {
+  if (DRY_RUN) {
+    const diagnostic = {
+      mode: "DRY_RUN",
+      userId,
+      symbol,
+      interval,
+      drawingId,
+      direction,
+      candleOpenTime: candle.openTime,
+      candleClose: candle.close,
+      levelPrice,
+      signalName,
+      deviationPercent,
+    };
+
+    stats.diagnostics.push(diagnostic);
+
+    console.log(
+      "[DRY RUN] Automatic signal detected:",
+      JSON.stringify(diagnostic, null, 2),
+    );
+
+    return;
+  }
+
+  const event = await getOrCreateEvent(
+    userId,
+    symbol,
+    interval,
+    drawingId,
+    candle.openTime,
+    direction,
+  );
+
+  if (event.status === "sent") return;
+
+  try {
+    await updateEvent(event.id, "pending");
+
+    await sendAutomaticTelegram(
+      chatId,
+      symbol,
+      interval,
+      direction,
+      candle,
+      levelPrice,
+      signalName,
+      deviationPercent,
+    );
+
+    await updateEvent(event.id, "sent");
+
+    stats.sent++;
+  } catch (error) {
+    await updateEvent(
+      event.id,
+      "failed",
+      String(error),
+    );
+
+    throw error;
+  }
+}
+
+// ============================================================
+// AUTOMATIC TREND PROCESSOR
+// ============================================================
+
+
+async function processAutomaticTrend(
+  userId: string,
+  symbol: string,
+  chatId: string,
+  type: "descending" | "ascending",
+  candles: Candle[],
+  stats: AutoStats,
+): Promise<void> {
+  if (!AUTO_TREND_CONFIG.enabled) return;
+
+  if (candles.length < 30) {
+    stats.skipped++;
+    return;
+  }
+
+  const interval = AUTO_TREND_CONFIG.interval;
+
+  // Общий идентификатор состояния обработки свечей.
+  const stateDrawingId = type === "descending"
+    ? "AUTO_TREND_DESCENDING"
+    : "AUTO_TREND_ASCENDING";
+
+  const state = await getAlertState(
+    userId,
+    symbol,
+    interval,
+    stateDrawingId,
+  );
+
+  const latest = candles[candles.length - 1];
+
+  // DRY_RUN: проверяем только последнюю закрытую свечу.
+  const effectiveState = DRY_RUN
+    ? candles.length >= 2
+      ? candles[candles.length - 2].openTime
+      : null
+    : state;
+
+  // Первый запуск — только baseline.
+  if (effectiveState === null) {
+    await saveAlertState(
+      userId,
+      symbol,
+      interval,
+      stateDrawingId,
+      latest.openTime,
+    );
+
+    stats.skipped++;
+    return;
+  }
+
+  if (effectiveState < candles[0].openTime) {
+    await saveAlertState(
+      userId,
+      symbol,
+      interval,
+      stateDrawingId,
+      latest.openTime,
+    );
+
+    stats.skipped++;
+    return;
+  }
+
+  const stateIndex = candles.findIndex(
+    (c) => c.openTime === effectiveState,
+  );
+
+  if (stateIndex === -1) {
+    if (
+      state !== null &&
+      latest.openTime > state
+    ) {
+      await saveAlertState(
+        userId,
+        symbol,
+        interval,
+        stateDrawingId,
+        latest.openTime,
+      );
+    }
+
+    stats.skipped++;
+    return;
+  }
+
+  // Проверяем каждую новую закрытую свечу.
+  for (
+    let i = stateIndex + 1;
+    i < candles.length;
+    i++
+  ) {
+    const current = candles[i];
+
+    // Для поиска линии используем только свечи,
+    // закрывшиеся ДО проверяемой свечи.
+    const sourceCandles = candles.slice(0, i);
+
+    if (sourceCandles.length < 30) {
+      await saveAlertState(
+        userId,
+        symbol,
+        interval,
+        stateDrawingId,
+        current.openTime,
+      );
+
+      continue;
+    }
+
+    const { highs, lows } = findSwingPoints(
+      sourceCandles,
+      AUTO_TREND_CONFIG.pivotLeft,
+      AUTO_TREND_CONFIG.pivotRight,
+    );
+
+    const trends = findAutomaticTrend(
+      highs,
+      lows,
+      sourceCandles,
+    );
+
+    // Получаем обе линии нужного направления.
+    const candidates: Array<{
+      trend: Trend;
+      lineClass: "primary" | "local";
+      drawingId: string;
+    }> = type === "descending"
+      ? [
+          {
+            trend: trends.descendingPrimary,
+            lineClass: "primary",
+            drawingId: "AUTO_TREND_DESCENDING_PRIMARY",
+          },
+          {
+            trend: trends.descendingLocal,
+            lineClass: "local",
+            drawingId: "AUTO_TREND_DESCENDING_LOCAL",
+          },
+        ].filter(
+          (
+            item,
+          ): item is {
+            trend: Trend;
+            lineClass: "primary" | "local";
+            drawingId: string;
+          } => item.trend !== null,
+        )
+      : [
+          {
+            trend: trends.ascendingPrimary,
+            lineClass: "primary",
+            drawingId: "AUTO_TREND_ASCENDING_PRIMARY",
+          },
+          {
+            trend: trends.ascendingLocal,
+            lineClass: "local",
+            drawingId: "AUTO_TREND_ASCENDING_LOCAL",
+          },
+        ].filter(
+          (
+            item,
+          ): item is {
+            trend: Trend;
+            lineClass: "primary" | "local";
+            drawingId: string;
+          } => item.trend !== null,
+        );
+
+    const breakoutTolerance =
+      AUTO_TREND_CONFIG.breakoutPercent / 100;
+
+    // Проверяем каждую найденную линию отдельно.
+    for (const candidate of candidates) {
+      const trend = candidate.trend;
+
+      let direction: AlertDirection | null = null;
+      let expectedPrice = 0;
+      let deviationPercent = 0;
+
+      const distance =
+        trend.second.index - trend.first.index;
+
+      if (
+        distance > 0 &&
+        i > trend.second.index
+      ) {
+        const slope =
+          (trend.second.price - trend.first.price) /
+          distance;
+
+        expectedPrice =
+          trend.first.price +
+          slope * (i - trend.first.index);
+
+        if (
+          Number.isFinite(expectedPrice) &&
+          expectedPrice > 0
+        ) {
+          deviationPercent =
+            ((current.close - expectedPrice) / expectedPrice) * 100;
+
+          if (
+            type === "descending" &&
+            current.close >=
+              expectedPrice * (1 + breakoutTolerance)
+          ) {
+            direction = "above";
+          }
+
+          if (
+            type === "ascending" &&
+            current.close <=
+              expectedPrice * (1 - breakoutTolerance)
+          ) {
+            direction = "below";
+          }
+        }
+      }
+
+      // Диагностика последних свечей.
+      if (
+        i >= Math.max(
+          stateIndex + 1,
+          candles.length - 3,
+        )
+      ) {
+        stats.diagnostics.push({
+          symbol,
+          interval,
+          type,
+          trend_class: candidate.lineClass,
+          trend_id: candidate.drawingId,
+          candle_open_time: current.openTime,
+          candle_close: current.close,
+          trend_found: true,
+          first: trend.first,
+          second: trend.second,
+          expected_price: expectedPrice || null,
+          deviation_percent: deviationPercent,
+          detected_direction: direction,
+        });
+      }
+
+      // Отправляем событие с отдельным ID линии.
+      if (direction) {
+        const signalName = type === "descending"
+          ? candidate.lineClass === "primary"
+            ? "Пробой основной нисходящей трендовой линии"
+            : "Пробой локальной нисходящей трендовой линии"
+          : candidate.lineClass === "primary"
+            ? "Пробой основной восходящей трендовой линии"
+            : "Пробой локальной восходящей трендовой линии";
+
+        await sendAutomaticEvent(
+          userId,
+          chatId,
+          symbol,
+          interval,
+          candidate.drawingId,
+          direction,
+          current,
+          expectedPrice,
+          signalName,
+          stats,
+          deviationPercent,
+        );
+      }
+    }
+
+    // Если ни одной линии нет, тоже сохраняем диагностику.
+    if (
+      candidates.length === 0 &&
+      i >= Math.max(
+        stateIndex + 1,
+        candles.length - 3,
+      )
+    ) {
+      stats.diagnostics.push({
+        symbol,
+        interval,
+        type,
+        trend_class: null,
+        trend_id: null,
+        candle_open_time: current.openTime,
+        candle_close: current.close,
+        trend_found: false,
+        first: null,
+        second: null,
+        expected_price: null,
+        deviation_percent: 0,
+        detected_direction: null,
+      });
+    }
+
+    // Состояние обновляем после проверки обеих линий.
+    await saveAlertState(
+      userId,
+      symbol,
+      interval,
+      stateDrawingId,
+      current.openTime,
+    );
+
+    stats.checked++;
+  }
+}
+
+
+// ============================================================
+// AUTOMATIC SUPPORT / RESISTANCE PROCESSOR
+// ============================================================
+
+async function processAutomaticZone(
+  userId: string,
+  symbol: string,
+  chatId: string,
+  side: "support" | "resistance",
+  candles: Candle[],
+  stats: AutoStats,
+): Promise<void> {
+  if (!SUPPORT_RESISTANCE_CONFIG.enabled) return;
+
+  if (candles.length < 20) {
+    stats.skipped++;
+    return;
+  }
+
+  const interval = SUPPORT_RESISTANCE_CONFIG.sourceInterval;
+
+  const drawingId = side === "support"
+    ? "AUTO_SR_SUPPORT"
+    : "AUTO_SR_RESISTANCE";
+
+  const state = await getAlertState(
+    userId,
+    symbol,
+    interval,
+    drawingId,
+  );
+
+  const latest = candles[candles.length - 1];
+
+  // DRY_RUN: inspect only the latest closed candle.
+  // Do not write a baseline into Supabase.
+  const effectiveState = DRY_RUN
+    ? candles.length >= 2
+      ? candles[candles.length - 2].openTime
+      : null
+    : state;
+
+  // Первый запуск — только baseline.
+
+  if (effectiveState === null) {
+    await saveAlertState(
+      userId,
+      symbol,
+      interval,
+      drawingId,
+      latest.openTime,
+    );
+
+    stats.skipped++;
+    return;
+  }
+
+  if (effectiveState < candles[0].openTime) {
+    await saveAlertState(
+      userId,
+      symbol,
+      interval,
+      drawingId,
+      latest.openTime,
+    );
+
+    stats.skipped++;
+    return;
+  }
+
+  const stateIndex = candles.findIndex(
+    (c) => c.openTime === effectiveState,
+  );
+
+  if (stateIndex === -1) {
+    if (state !== null && latest.openTime > state) {
+      await saveAlertState(
+        userId,
+        symbol,
+        interval,
+        drawingId,
+        latest.openTime,
+      );
+    }
+
+    stats.skipped++;
+    return;
+  }
+
+  for (
+    let i = stateIndex + 1;
+    i < candles.length;
+    i++
+  ) {
+    const current = candles[i];
+    const previous = candles[i - 1];
+
+    // Строим зоны только по свечам до проверяемой свечи.
+    // Предыдущая цена используется для выбора ближайших зон.
+
+    const sourceCandles = candles.slice(0, i);
+
+    const zones = calculateSupportResistance(
+      sourceCandles,
+      previous.close,
+    );
+
+    let crossedZone: PriceZone | null = null;
+    let direction: AlertDirection | null = null;
+
+    if (side === "support") {
+      crossedZone =
+        zones.supports.find(
+          (zone) =>
+            previous.close >= zone.lower &&
+            current.close < zone.lower,
+        ) ?? null;
+
+      if (crossedZone) {
+        direction = "below";
+      }
+    } else {
+      crossedZone =
+        zones.resistances.find(
+          (zone) =>
+            previous.close <= zone.upper &&
+            current.close > zone.upper,
+        ) ?? null;
+
+      if (crossedZone) {
+        direction = "above";
+      }
+    }
+
+    if (
+      i >= Math.max(stateIndex + 1, candles.length - 3)
+    ) {
+      stats.diagnostics.push({
+        symbol,
+        interval,
+        type: side,
+        candle_open_time: current.openTime,
+        previous_close: previous.close,
+        current_close: current.close,
+        zones: side === "support"
+          ? zones.supports
+          : zones.resistances,
+        crossed_zone: crossedZone,
+        detected_direction: direction,
+      });
+    }
+
+    if (direction && crossedZone) {
+      const signalName = side === "support"
+        ? "Пробой зоны поддержки"
+        : "Пробой зоны сопротивления";
+
+      const boundary = side === "support"
+        ? crossedZone.lower
+        : crossedZone.upper;
+
+      await sendAutomaticEvent(
+        userId,
+        chatId,
+        symbol,
+        interval,
+        drawingId,
+        direction,
+        current,
+        boundary,
+        signalName,
+        stats,
+      );
+    }
+
+    await saveAlertState(
+      userId,
+      symbol,
+      interval,
+      drawingId,
+      current.openTime,
+    );
+
+    stats.checked++;
+  }
+}
+
+// ============================================================
+// PROCESS ALL AUTOMATIC SIGNALS FOR ONE USER / SYMBOL
+// ============================================================
+
+async function processAutomaticSignals(
+  userId: string,
+  symbol: string,
+  chatId: string,
+  candleCache: Map<string, Candle[]>,
+  stats: AutoStats,
+): Promise<void> {
+  // 15m trendlines
+
+  const candles15m = await getCachedCandles(
+    symbol,
+    AUTO_TREND_CONFIG.interval,
+    AUTO_TREND_CONFIG.historyLimit,
+    candleCache,
+  );
+
+  // ============================================================
+  // BASELINE ONLY — AUTOMATIC SIGNALS
+  // Синхронизируем 15m и 1h без поиска пробоев.
+  // ============================================================
+
+  if (RUN_MODE === "BASELINE_ONLY") {
+    const candles1h = await getCachedCandles(
+      symbol,
+      SUPPORT_RESISTANCE_CONFIG.sourceInterval,
+      SUPPORT_RESISTANCE_CONFIG.historyLimit,
+      candleCache,
+    );
+
+    const latest15m = candles15m.length
+      ? candles15m[candles15m.length - 1]
+      : null;
+
+    const latest1h = candles1h.length
+      ? candles1h[candles1h.length - 1]
+      : null;
+
+    if (AUTO_TREND_CONFIG.enabled && latest15m) {
+      const trendIds = [
+        "AUTO_TREND_DESCENDING",
+        "AUTO_TREND_ASCENDING",
+      ];
+
+      for (const drawingId of trendIds) {
+        await saveAlertState(
+          userId,
+          symbol,
+          "15m",
+          drawingId,
+          latest15m.openTime,
+        );
+
+        console.log(
+          `[BASELINE ONLY] Auto: ${symbol} 15m ${drawingId} -> ` +
+          `${new Date(latest15m.openTime).toISOString()}`,
+        );
+      }
+    }
+
+    if (SUPPORT_RESISTANCE_CONFIG.enabled && latest1h) {
+      const zoneIds = [
+        "AUTO_SR_SUPPORT",
+        "AUTO_SR_RESISTANCE",
+      ];
+
+      for (const drawingId of zoneIds) {
+        await saveAlertState(
+          userId,
+          symbol,
+          "1h",
+          drawingId,
+          latest1h.openTime,
+        );
+
+        console.log(
+          `[BASELINE ONLY] Auto: ${symbol} 1h ${drawingId} -> ` +
+          `${new Date(latest1h.openTime).toISOString()}`,
+        );
+      }
+    }
+
+    return;
+  }
+  
+  await processAutomaticTrend(
+    userId,
+    symbol,
+    chatId,
+    "descending",
+    candles15m,
+    stats,
+  );
+
+  await processAutomaticTrend(
+    userId,
+    symbol,
+    chatId,
+    "ascending",
+    candles15m,
+    stats,
+  );
+
+  // 1H support / resistance
+
+  const candles1h = await getCachedCandles(
+    symbol,
+    SUPPORT_RESISTANCE_CONFIG.sourceInterval,
+    SUPPORT_RESISTANCE_CONFIG.historyLimit,
+    candleCache,
+  );
+
+  await processAutomaticZone(
+    userId,
+    symbol,
+    chatId,
+    "support",
+    candles1h,
+    stats,
+  );
+
+  await processAutomaticZone(
+    userId,
+    symbol,
+    chatId,
+    "resistance",
+    candles1h,
+    stats,
+  );
+}
+
+
+// ============================================================
+// MAIN LOCAL RUNNER — NODE.JS
+// ============================================================
+
+async function main(): Promise<void> {
+  if (
+    !SUPABASE_URL ||
+    !SERVICE_ROLE_KEY ||
+    !TELEGRAM_BOT_TOKEN
+  ) {
+    throw new Error("Missing server secrets in .env");
+  }
+
+  console.log("================================");
+  console.log("CryptoChart Local Alerts");
+  console.log("================================");
+  console.log("Mode:", RUN_MODE);
+  console.log("Started:", new Date().toISOString());
+
+  try {
+    const [drawingRows, connections] = await Promise.all([
+      getAllRows<DrawingRow>(
+        "chart_drawings",
+        "select=user_id,symbol,interval,drawings&interval=eq.ALL",
+      ),
+
+      getAllRows<TelegramConnection>(
+        "telegram_connections",
+        "select=user_id,chat_id",
+      ),
+    ]);
+
+    const connectionMap = new Map(
+      connections.map((c) => [
+        c.user_id,
+        c.chat_id,
+      ]),
+    );
+
+    const candleCache = new Map<string, Candle[]>();
+
+    const stats = {
+      rows: drawingRows.length,
+
+      drawings: 0,
+      checked: 0,
+      sent: 0,
+      skipped: 0,
+
+      diagnostics: [] as unknown[],
+      errors: [] as string[],
+
+      automatic: {
+        users: 0,
+        symbols: 0,
+        checked: 0,
+        sent: 0,
+        skipped: 0,
+        diagnostics: [] as unknown[],
+      },
+    };
+
+    // --------------------------------------------------------
+    // 1. EXISTING USER-DRAWN ALERTS
+    // --------------------------------------------------------
+
+    for (const row of drawingRows) {
+	if (String(row.symbol).toUpperCase() !== "ZECUSDT") continue;
+      const drawings = parseDrawings(row.drawings);
+
+      for (const drawing of drawings) {
+        if (!validDrawing(drawing)) continue;
+        if (!drawing.interval) continue;
+
+        if (!VALID_INTERVALS.includes(drawing.interval)) {
+          continue;
+        }
+
+        stats.drawings++;
+
+        try {
+          await processDrawing(
+            row,
+            drawing,
+            connectionMap.get(row.user_id),
+            candleCache,
+            stats,
+          );
+        } catch (error) {
+          const message =
+            `${row.symbol} ${drawing.interval} ${drawing.id}: ${String(error)}`;
+
+          stats.errors.push(message);
+          console.error(message);
+        }
+      }
+    }
+
+    // --------------------------------------------------------
+    // 2. BUILD USER -> SYMBOL LIST
+    // --------------------------------------------------------
+
+    const userSymbols = new Map<string, Set<string>>();
+
+    for (const row of drawingRows) {
+	if (String(row.symbol).toUpperCase() !== "ZECUSDT") continue;
+      if (!connectionMap.has(row.user_id)) continue;
+
+      const symbol = String(row.symbol).toUpperCase();
+
+      if (!/^[A-Z0-9]{3,30}$/.test(symbol)) {
+        continue;
+      }
+
+      if (!userSymbols.has(row.user_id)) {
+        userSymbols.set(
+          row.user_id,
+          new Set<string>(),
+        );
+      }
+
+      userSymbols.get(row.user_id)!.add(symbol);
+    }
+
+    // --------------------------------------------------------
+    // 3. AUTOMATIC ALERTS
+    // --------------------------------------------------------
+
+    for (const [userId, symbols] of userSymbols) {
+      const chatId = connectionMap.get(userId);
+
+      if (!chatId) continue;
+
+      stats.automatic.users++;
+
+		for (const symbol of symbols) {
+			if (symbol !== "ZECUSDT") continue;
+
+  stats.automatic.symbols++;
+
+        try {
+          await processAutomaticSignals(
+            userId,
+            symbol,
+            chatId,
+            candleCache,
+            stats.automatic,
+          );
+        } catch (error) {
+          const message =
+            `AUTO ${symbol} user ${userId}: ${String(error)}`;
+
+          stats.errors.push(message);
+          console.error(message);
+        }
+      }
+    }
+
+    console.log("================================");
+    console.log("Line alert check completed");
+    console.log(JSON.stringify(stats, null, 2));
+    console.log("================================");
+
+  } catch (error) {
+    console.error("Local alert execution failed:");
+    console.error(error);
+    throw error;
+  }
+}
+
+main().catch((error) => {
+  console.error("CryptoChart Local Alerts stopped:", error);
+  process.exitCode = 1;
+});
