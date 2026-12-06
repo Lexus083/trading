@@ -107,6 +107,13 @@ type Trend = {
   first: SwingPoint;
   second: SwingPoint;
   touches: number;
+  breakout?: {
+    index: number;
+    time: number;
+    candleClose: number;
+    trendlinePrice: number;
+    direction: "above" | "below";
+  };
 };
 
 type PriceZone = {
@@ -1083,6 +1090,13 @@ function validateTrendTouches(
   touches: number;
   broken: boolean;
   breakStage: "between_pivots" | "after_second" | null;
+  breakout: {
+    index: number;
+    time: number;
+    candleClose: number;
+    trendlinePrice: number;
+    direction: "above" | "below";
+  } | null;
 } {
   const distance = second.index - first.index;
 
@@ -1092,6 +1106,7 @@ function validateTrendTouches(
       touches: 0,
       broken: false,
       breakStage: null,
+      breakout: null,
     };
   }
 
@@ -1137,6 +1152,7 @@ function validateTrendTouches(
         touches,
         broken: true,
         breakStage: "between_pivots",
+        breakout: null,
       };
     }
   }
@@ -1171,6 +1187,13 @@ function validateTrendTouches(
         touches,
         broken: true,
         breakStage: "after_second",
+        breakout: {
+          index: i,
+          time: candle.openTime,
+          candleClose: candle.close,
+          trendlinePrice: expectedPrice,
+          direction: type === "high" ? "above" : "below",
+        },
       };
     }
 
@@ -1194,6 +1217,7 @@ function validateTrendTouches(
     touches,
     broken: false,
     breakStage: null,
+    breakout: null,
   };
 }
 
@@ -1210,6 +1234,8 @@ function findAutomaticTrend(
 ): {
   descending: Trend | null;
   ascending: Trend | null;
+  brokenDescending: Trend | null;
+  brokenAscending: Trend | null;
   descendingPrimary: Trend | null;
   descendingLocal: Trend | null;
   ascendingPrimary: Trend | null;
@@ -1257,6 +1283,11 @@ function findAutomaticTrend(
 } {
   let descending: Trend | null = null;
   let ascending: Trend | null = null;
+  let brokenDescending: Trend | null = null;
+  let brokenAscending: Trend | null = null;
+
+  let bestBrokenDescendingScore = -Infinity;
+  let bestBrokenAscendingScore = -Infinity;
 
   let descendingPrimary: Trend | null = null;
   let descendingLocal: Trend | null = null;
@@ -1517,6 +1548,30 @@ function findAutomaticTrend(
       if (!validation.valid) {
         if (validation.broken) {
           descendingDebug.rejectedByBreak++;
+
+          // Как и сайт, сохраняем пробитую линию отдельно от активных.
+          // Внутренний пробой между опорными точками исторической линией
+          // не считается: для него breakout остаётся null.
+          if (
+            validation.breakStage === "after_second" &&
+            validation.breakout &&
+            validation.touches >= AUTO_TREND_CONFIG.minTouches
+          ) {
+            const brokenCandidate: Trend = {
+              first,
+              second,
+              touches: validation.touches,
+              breakout: validation.breakout,
+            };
+            const brokenScore =
+              validation.touches * 10 +
+              second.index / sourceCandles.length;
+
+            if (brokenScore > bestBrokenDescendingScore) {
+              bestBrokenDescendingScore = brokenScore;
+              brokenDescending = brokenCandidate;
+            }
+          }
         } else {
           descendingDebug.rejectedByTouches++;
         }
@@ -1644,6 +1699,27 @@ function findAutomaticTrend(
       );
 
       if (!validation.valid) {
+        if (
+          validation.broken &&
+          validation.breakStage === "after_second" &&
+          validation.breakout &&
+          validation.touches >= AUTO_TREND_CONFIG.minTouches
+        ) {
+          const brokenCandidate: Trend = {
+            first,
+            second,
+            touches: validation.touches,
+            breakout: validation.breakout,
+          };
+          const brokenScore =
+            validation.touches * 10 +
+            second.index / sourceCandles.length;
+
+          if (brokenScore > bestBrokenAscendingScore) {
+            bestBrokenAscendingScore = brokenScore;
+            brokenAscending = brokenCandidate;
+          }
+        }
         continue;
       }
 
@@ -1733,6 +1809,8 @@ function findAutomaticTrend(
   return {
     descending,
     ascending,
+    brokenDescending,
+    brokenAscending,
     descendingPrimary,
     descendingLocal,
     ascendingPrimary,
