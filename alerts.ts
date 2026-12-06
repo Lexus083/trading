@@ -1219,7 +1219,15 @@ function findAutomaticTrend(
     rejectedByTouches: number;
     rejectedByBreak: number;
     primaryPassed: number;
+    primaryDistancePassed: number;
+    primaryTouchesPassed: number;
     localPassed: number;
+    validatedCandidates: Array<{
+      distance: number;
+      touches: number;
+      firstPrice: number;
+      secondPrice: number;
+    }>;
     maxTouches: number;
     maxDistance: number;
   };
@@ -1256,7 +1264,10 @@ function findAutomaticTrend(
     rejectedByTouches: 0,
     rejectedByBreak: 0,
     primaryPassed: 0,
+    primaryDistancePassed: 0,
+    primaryTouchesPassed: 0,
     localPassed: 0,
+    validatedCandidates: [],
     maxTouches: 0,
     maxDistance: 0,
   };
@@ -1434,6 +1445,19 @@ function findAutomaticTrend(
       }
 
       descendingDebug.validationPassed++;
+
+      if (distance >= AUTO_TREND_CONFIG.primaryMinDistance) {
+        descendingDebug.primaryDistancePassed++;
+      }
+      if (validation.touches >= AUTO_TREND_CONFIG.primaryMinTouches) {
+        descendingDebug.primaryTouchesPassed++;
+      }
+      descendingDebug.validatedCandidates.push({
+        distance,
+        touches: validation.touches,
+        firstPrice: first.price,
+        secondPrice: second.price,
+      });
 
       const recency =
         second.index / sourceCandles.length;
