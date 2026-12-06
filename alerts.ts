@@ -1221,6 +1221,14 @@ function findAutomaticTrend(
     primaryPassed: number;
     primaryDistancePassed: number;
     primaryTouchesPassed: number;
+    primaryValidationSamples: Array<{
+      distance: number;
+      touches: number;
+      valid: boolean;
+      broken: boolean;
+      firstPrice: number;
+      secondPrice: number;
+    }>;
     localPassed: number;
     validatedCandidates: Array<{
       distance: number;
@@ -1266,6 +1274,14 @@ function findAutomaticTrend(
     primaryPassed: 0,
     primaryDistancePassed: 0,
     primaryTouchesPassed: 0,
+    primaryValidationSamples: [] as Array<{
+      distance: number;
+      touches: number;
+      valid: boolean;
+      broken: boolean;
+      firstPrice: number;
+      secondPrice: number;
+    }>,
     localPassed: 0,
     validatedCandidates: [] as Array<{
       distance: number;
@@ -1434,6 +1450,20 @@ function findAutomaticTrend(
         sourceCandles,
         "high",
       );
+
+      if (
+        distance >= AUTO_TREND_CONFIG.primaryMinDistance &&
+        descendingDebug.primaryValidationSamples.length < 20
+      ) {
+        descendingDebug.primaryValidationSamples.push({
+          distance,
+          touches: validation.touches,
+          valid: validation.valid,
+          broken: validation.broken,
+          firstPrice: first.price,
+          secondPrice: second.price,
+        });
+      }
 
       descendingDebug.maxTouches = Math.max(
         descendingDebug.maxTouches,
