@@ -2161,6 +2161,57 @@ async function processAutomaticTrend(
       sourceCandles,
     );
 
+    // Сравнение с сайтом: app.js держит 2500 свечей вместе
+    // с текущей открытой, поэтому для трендов использует
+    // последние 2499 закрытых свечей.
+    // Здесь отдельно считаем сайт-эквивалентный набор,
+    // не меняя линию, по которой проверяется пробой current.
+    if (i === candles.length - 1) {
+      const siteEquivalentCandles = candles.slice(-2499);
+      const { highs: siteHighs, lows: siteLows } = findSwingPoints(
+        siteEquivalentCandles,
+        AUTO_TREND_CONFIG.pivotLeft,
+        AUTO_TREND_CONFIG.pivotRight,
+      );
+      const siteTrends = findAutomaticTrend(
+        siteHighs,
+        siteLows,
+        siteEquivalentCandles,
+      );
+
+      const describe = (trend: Trend | null) => trend ? ({
+        firstTime: new Date(trend.first.time * 1000).toISOString(),
+        firstPrice: trend.first.price,
+        secondTime: new Date(trend.second.time * 1000).toISOString(),
+        secondPrice: trend.second.price,
+        bars: trend.second.index - trend.first.index,
+        touches: trend.touches,
+        trendClass: trend.trendClass,
+      }) : null;
+
+      stats.diagnostics.push({
+        symbol,
+        interval,
+        type,
+        diagnostic_type: "SITE_TREND_COMPARISON",
+        candle_open_time: current.openTime,
+        localInputCandles: sourceCandles.length,
+        siteEquivalentCandles: siteEquivalentCandles.length,
+        localPreBreak: {
+          descendingPrimary: describe(trends.descendingPrimary),
+          descendingLocal: describe(trends.descendingLocal),
+          ascendingPrimary: describe(trends.ascendingPrimary),
+          ascendingLocal: describe(trends.ascendingLocal),
+        },
+        siteEquivalentClosed: {
+          descendingPrimary: describe(siteTrends.descendingPrimary),
+          descendingLocal: describe(siteTrends.descendingLocal),
+          ascendingPrimary: describe(siteTrends.ascendingPrimary),
+          ascendingLocal: describe(siteTrends.ascendingLocal),
+        },
+      });
+    }
+
     // Диагностика причин, по которым основная нисходящая линия
     // может не проходить фильтры сайта.
     if (
