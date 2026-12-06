@@ -17,7 +17,7 @@ type RunMode = "DRY_RUN" | "BASELINE_ONLY" | "LIVE";
 const RUN_MODE: RunMode = "BASELINE_ONLY";
 
 // Все режимы, кроме LIVE, блокируют отправку сообщений.
-const DRY_RUN = RUN_MODE === "DRY_RUN" || RUN_MODE === "BASELINE_ONLY";
+const DRY_RUN = RUN_MODE !== "LIVE";
 
 const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
 
