@@ -2177,6 +2177,31 @@ async function processAutomaticTrend(
       });
     }
 
+    // Отдельно фиксируем исторические линии, которые сайт тоже
+    // сохраняет после пробоя. Они не участвуют в поиске нового сигнала:
+    // сигнал текущей закрытой свечи по-прежнему проверяется ниже
+    // только относительно активных, ещё не пробитых линий.
+    const historicalBrokenTrend = type === "descending"
+      ? trends.brokenDescending
+      : trends.brokenAscending;
+
+    if (
+      historicalBrokenTrend &&
+      i >= Math.max(stateIndex + 1, candles.length - 3)
+    ) {
+      stats.diagnostics.push({
+        symbol,
+        interval,
+        type,
+        diagnostic_type: "HISTORICAL_BROKEN_TREND",
+        candle_open_time: current.openTime,
+        first: historicalBrokenTrend.first,
+        second: historicalBrokenTrend.second,
+        touches: historicalBrokenTrend.touches,
+        breakout: historicalBrokenTrend.breakout ?? null,
+      });
+    }
+
     // Получаем обе линии нужного направления.
     const candidates: Array<{
       trend: Trend;
