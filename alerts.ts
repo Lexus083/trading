@@ -1209,6 +1209,20 @@ function findAutomaticTrend(
   descendingLocal: Trend | null;
   ascendingPrimary: Trend | null;
   ascendingLocal: Trend | null;
+  descendingDebug: {
+    pairsChecked: number;
+    directionPassed: number;
+    distancePassed: number;
+    movementPassed: number;
+    validationChecked: number;
+    validationPassed: number;
+    rejectedByTouches: number;
+    rejectedByBreak: number;
+    primaryPassed: number;
+    localPassed: number;
+    maxTouches: number;
+    maxDistance: number;
+  };
 } {
   let descending: Trend | null = null;
   let ascending: Trend | null = null;
@@ -1237,7 +1251,10 @@ function findAutomaticTrend(
     directionPassed: 0,
     distancePassed: 0,
     movementPassed: 0,
+    validationChecked: 0,
     validationPassed: 0,
+    rejectedByTouches: 0,
+    rejectedByBreak: 0,
     primaryPassed: 0,
     localPassed: 0,
     maxTouches: 0,
@@ -1361,6 +1378,8 @@ function findAutomaticTrend(
         continue;
       }
 
+      descendingDebug.directionPassed++;
+
       const movePercent =
         ((first.price - second.price) / first.price) * 100;
 
@@ -1390,6 +1409,9 @@ function findAutomaticTrend(
         continue;
       }
 
+      descendingDebug.movementPassed++;
+      descendingDebug.validationChecked++;
+
       const validation = validateTrendTouches(
         first,
         second,
@@ -1397,9 +1419,21 @@ function findAutomaticTrend(
         "high",
       );
 
+      descendingDebug.maxTouches = Math.max(
+        descendingDebug.maxTouches,
+        validation.touches,
+      );
+
       if (!validation.valid) {
+        if (validation.broken) {
+          descendingDebug.rejectedByBreak++;
+        } else {
+          descendingDebug.rejectedByTouches++;
+        }
         continue;
       }
+
+      descendingDebug.validationPassed++;
 
       const recency =
         second.index / sourceCandles.length;
@@ -1424,11 +1458,13 @@ function findAutomaticTrend(
       );
 
       if (trendClass === "primary") {
+        descendingDebug.primaryPassed++;
         descendingPrimaryCandidates.push({
           trend: candidate,
           score,
         });
       } else {
+        descendingDebug.localPassed++;
         descendingLocalCandidates.push({
           trend: candidate,
           score,
@@ -1598,6 +1634,7 @@ function findAutomaticTrend(
     descendingLocal,
     ascendingPrimary,
     ascendingLocal,
+    descendingDebug,
   };
 }
 
@@ -1942,6 +1979,22 @@ async function processAutomaticTrend(
       lows,
       sourceCandles,
     );
+
+    // Диагностика причин, по которым основная нисходящая линия
+    // может не проходить фильтры сайта.
+    if (
+      type === "descending" &&
+      i >= Math.max(stateIndex + 1, candles.length - 3)
+    ) {
+      stats.diagnostics.push({
+        symbol,
+        interval,
+        type,
+        diagnostic_type: "DESCENDING_CANDIDATE_COUNTS",
+        candle_open_time: current.openTime,
+        ...trends.descendingDebug,
+      });
+    }
 
     // Получаем обе линии нужного направления.
     const candidates: Array<{
