@@ -2412,7 +2412,9 @@ async function sendAutomaticEvent(
     ) {
       await updateEventLineData(event.id, {
         type: "trend",
-        color: direction === "above" ? "#22c55e" : "#ef4444",
+        color: drawingId.startsWith("AUTO_TREND_DESCENDING")
+          ? "#ef4444"
+          : "#22c55e",
         points: [
           {
             time: Math.floor(trend.first.time),
