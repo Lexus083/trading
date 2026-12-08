@@ -381,6 +381,12 @@ let rulerElements = null;
   let authInitialized = false;
   let telegramStatusTimer = null;
 
+  let activeMainTab = "chart";
+  let alertChartsPage = 0;
+  let alertChartsTotal = 0;
+  let alertChartsLoading = false;
+  let alertMiniCharts = [];
+
   let marketTimer = null;
   let lastCandleTime = null;
   let marketRequestId = 0;
@@ -4105,6 +4111,311 @@ async function handleChartClick(param) {
   // Telegram connection
   // ============================================================
 
+  // ============================================================
+  // Telegram alert chart gallery
+  // ============================================================
+
+  const ALERT_CHARTS_PAGE_SIZE = 6;
+  const ALERT_CHART_INTERVAL_MS = {
+    "1m": 60_000,
+    "5m": 300_000,
+    "15m": 900_000,
+    "1h": 3_600_000,
+    "4h": 14_400_000,
+    "1d": 86_400_000
+  };
+
+  function clearAlertMiniCharts() {
+    alertMiniCharts.forEach((miniChart) => {
+      try { miniChart.remove(); } catch (error) {
+        console.warn("Alert chart cleanup error:", error);
+      }
+    });
+    alertMiniCharts = [];
+  }
+
+  function setMainTab(tab) {
+    activeMainTab = tab === "alerts" ? "alerts" : "chart";
+
+    $("chartWorkspace")?.classList.toggle(
+      "hidden",
+      activeMainTab !== "chart"
+    );
+    $("alertsWorkspace")?.classList.toggle(
+      "hidden",
+      activeMainTab !== "alerts"
+    );
+
+    document.querySelectorAll("[data-main-tab]").forEach((button) => {
+      button.classList.toggle(
+        "active",
+        button.dataset.mainTab === activeMainTab
+      );
+    });
+
+    if (activeMainTab === "alerts") {
+      loadAlertChartsPage();
+    }
+  }
+
+  function renderAlertChartsMessage(message) {
+    const grid = $("alertChartsGrid");
+    if (!grid) return;
+    clearAlertMiniCharts();
+    grid.innerHTML = "";
+    const empty = document.createElement("div");
+    empty.className = "empty-message";
+    empty.textContent = message;
+    grid.appendChild(empty);
+  }
+
+  function updateAlertChartsPagination() {
+    const pageCount = Math.max(
+      1,
+      Math.ceil(alertChartsTotal / ALERT_CHARTS_PAGE_SIZE)
+    );
+    setText(
+      "alertChartsPage",
+      `Страница ${alertChartsPage + 1} из ${pageCount}`
+    );
+    const previous = $("alertChartsPrev");
+    const next = $("alertChartsNext");
+    if (previous) previous.disabled = alertChartsPage <= 0 || alertChartsLoading;
+    if (next) next.disabled =
+      alertChartsPage + 1 >= pageCount || alertChartsLoading;
+    setText(
+      "alertChartsCount",
+      `Отправлено уведомлений: ${alertChartsTotal}`
+    );
+  }
+
+  function createAlertChartCard(event) {
+    const card = document.createElement("article");
+    card.className = "alert-chart-card";
+
+    const header = document.createElement("div");
+    header.className = "alert-chart-card-header";
+
+    const details = document.createElement("div");
+    const title = document.createElement("div");
+    title.className = "alert-chart-card-title";
+    title.textContent = `${event.symbol} · ${event.interval}`;
+
+    const meta = document.createElement("div");
+    meta.className = "alert-chart-card-meta";
+    const signalTime = Number(event.candle_open_time);
+    meta.textContent = Number.isFinite(signalTime)
+      ? new Date(signalTime).toLocaleString("ru-RU")
+      : (event.sent_at ? new Date(event.sent_at).toLocaleString("ru-RU") : "Время сигнала неизвестно");
+
+    details.append(title, meta);
+
+    const isUp = ["above", "BULLISH", "UP"].includes(String(event.direction).toUpperCase()) ||
+      event.direction === "above";
+    const direction = document.createElement("span");
+    direction.className = `alert-chart-direction ${isUp ? "up" : "down"}`;
+    direction.textContent = isUp ? "ПРОБОЙ ВВЕРХ" : "ПРОБОЙ ВНИЗ";
+
+    header.append(details, direction);
+    card.appendChild(header);
+
+    const chartContainer = document.createElement("div");
+    chartContainer.className = "alert-mini-chart";
+    card.appendChild(chartContainer);
+
+    return { card, chartContainer };
+  }
+
+  async function renderAlertMiniChart(event, container) {
+    const intervalMs = ALERT_CHART_INTERVAL_MS[event.interval];
+    const signalOpenTime = Number(event.candle_open_time);
+
+    if (
+      !window.LightweightCharts ||
+      !Number.isFinite(intervalMs) ||
+      !Number.isFinite(signalOpenTime)
+    ) {
+      throw new Error("Не удалось определить параметры графика уведомления.");
+    }
+
+    const query =
+      `/fapi/v1/klines?symbol=${encodeURIComponent(event.symbol)}` +
+      `&interval=${encodeURIComponent(event.interval)}` +
+      `&endTime=${signalOpenTime + intervalMs - 1}&limit=120`;
+
+    const raw = await binanceRequest(query);
+    if (!Array.isArray(raw) || !raw.length) {
+      throw new Error("Binance не вернула свечи для этого сигнала.");
+    }
+
+    const candlesForChart = raw.map((item) => ({
+      time: Math.floor(Number(item[0]) / 1000),
+      open: Number(item[1]),
+      high: Number(item[2]),
+      low: Number(item[3]),
+      close: Number(item[4]),
+      volume: Number(item[5])
+    })).filter((item) => (
+      Number.isFinite(item.time) &&
+      Number.isFinite(item.open) &&
+      Number.isFinite(item.high) &&
+      Number.isFinite(item.low) &&
+      Number.isFinite(item.close)
+    ));
+
+    const theme = getChartTheme();
+    const miniChart = LightweightCharts.createChart(container, {
+      width: container.clientWidth || 500,
+      height: 220,
+      layout: {
+        background: {
+          type: LightweightCharts.ColorType.Solid,
+          color: theme.background
+        },
+        textColor: theme.text,
+        attributionLogo: false
+      },
+      grid: {
+        vertLines: { color: theme.grid },
+        horzLines: { color: theme.grid }
+      },
+      rightPriceScale: { borderColor: theme.border },
+      timeScale: {
+        borderColor: theme.border,
+        timeVisible: true,
+        secondsVisible: false
+      },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+      handleScroll: true,
+      handleScale: true
+    });
+
+    const candleMiniSeries = miniChart.addSeries(
+      LightweightCharts.CandlestickSeries,
+      {
+        upColor: theme.up,
+        downColor: theme.down,
+        borderUpColor: theme.up,
+        borderDownColor: theme.down,
+        wickUpColor: theme.up,
+        wickDownColor: theme.down,
+        lastValueVisible: false
+      }
+    );
+
+    candleMiniSeries.setData(candlesForChart);
+
+    const volumeMiniSeries = miniChart.addSeries(
+      LightweightCharts.HistogramSeries,
+      {
+        priceFormat: { type: "volume" },
+        priceScaleId: ""
+      }
+    );
+    volumeMiniSeries.setData(candlesForChart.map((item) => ({
+      time: item.time,
+      value: item.volume,
+      color: item.close >= item.open ? theme.volumeUp : theme.volumeDown
+    })));
+    volumeMiniSeries.priceScale().applyOptions({
+      scaleMargins: { top: 0.82, bottom: 0 }
+    });
+
+    const signalTimeSeconds = Math.floor(signalOpenTime / 1000);
+    const signalCandle = candlesForChart.find(
+      (item) => item.time === signalTimeSeconds
+    );
+
+    if (
+      signalCandle &&
+      typeof LightweightCharts.createSeriesMarkers === "function"
+    ) {
+      const isUp = event.direction === "above" ||
+        ["BULLISH", "UP"].includes(String(event.direction).toUpperCase());
+      LightweightCharts.createSeriesMarkers(candleMiniSeries, [{
+        time: signalTimeSeconds,
+        position: isUp ? "belowBar" : "aboveBar",
+        color: isUp ? "#0ecb81" : "#f6465d",
+        shape: isUp ? "arrowUp" : "arrowDown",
+        text: "СИГНАЛ"
+      }]);
+    }
+
+    miniChart.timeScale().fitContent();
+    alertMiniCharts.push(miniChart);
+  }
+
+  async function loadAlertChartsPage() {
+    if (alertChartsLoading) return;
+
+    const grid = $("alertChartsGrid");
+    if (!grid) return;
+
+    if (!currentUser || !supabaseClient) {
+      alertChartsTotal = 0;
+      updateAlertChartsPagination();
+      renderAlertChartsMessage("Войдите в CryptoChart, чтобы просматривать отправленные Telegram-уведомления.");
+      return;
+    }
+
+    alertChartsLoading = true;
+    updateAlertChartsPagination();
+    renderAlertChartsMessage("Загружаем историю уведомлений...");
+
+    try {
+      const from = alertChartsPage * ALERT_CHARTS_PAGE_SIZE;
+      const to = from + ALERT_CHARTS_PAGE_SIZE - 1;
+
+      const { data, error, count } = await supabaseClient
+        .from("telegram_alert_events")
+        .select(
+          "id,symbol,interval,drawing_id,candle_open_time,direction,status,sent_at",
+          { count: "exact" }
+        )
+        .eq("user_id", currentUser.id)
+        .eq("status", "sent")
+        .order("sent_at", { ascending: false })
+        .range(from, to);
+
+      if (error) throw error;
+
+      alertChartsTotal = Number(count || 0);
+      clearAlertMiniCharts();
+      grid.innerHTML = "";
+
+      if (!data || !data.length) {
+        renderAlertChartsMessage("Пока нет отправленных Telegram-уведомлений.");
+        return;
+      }
+
+      const cards = data.map((event) => {
+        const parts = createAlertChartCard(event);
+        grid.appendChild(parts.card);
+        return { event, container: parts.chartContainer };
+      });
+
+      await Promise.all(cards.map(async ({ event, container }) => {
+        try {
+          await renderAlertMiniChart(event, container);
+        } catch (error) {
+          console.error("Alert mini chart error:", event, error);
+          const errorBox = document.createElement("div");
+          errorBox.className = "alert-chart-error";
+          errorBox.textContent = "Не удалось загрузить свечи для этого уведомления.";
+          container.replaceWith(errorBox);
+        }
+      }));
+    } catch (error) {
+      console.error("Telegram alert history error:", error);
+      renderAlertChartsMessage(
+        "Не удалось загрузить историю. Проверьте доступ к telegram_alert_events в Supabase."
+      );
+    } finally {
+      alertChartsLoading = false;
+      updateAlertChartsPagination();
+    }
+  }
+
   function setTelegramStatus(message) {
     const element = $("telegramStatus");
     if (element) element.textContent = message;
@@ -4555,6 +4866,9 @@ const expiresAt = new Date(
       }
 
       await loadTelegramStatus();
+      if (activeMainTab === "alerts") {
+        await loadAlertChartsPage();
+      }
 
       supabaseClient.auth.onAuthStateChange(
         (event, session) => {
@@ -4566,6 +4880,7 @@ const expiresAt = new Date(
             setTimeout(() => {
               loadDrawings();
               loadTelegramStatus();
+              if (activeMainTab === "alerts") loadAlertChartsPage();
             }, 0);
           }
 
@@ -4576,6 +4891,12 @@ const expiresAt = new Date(
             selectedDrawingId = null;
             renderDrawings();
 
+            alertChartsPage = 0;
+            alertChartsTotal = 0;
+            clearAlertMiniCharts();
+            if (activeMainTab === "alerts") {
+              renderAlertChartsMessage("Войдите в CryptoChart, чтобы просматривать отправленные Telegram-уведомления.");
+            }
             setTimeout(() => loadTelegramStatus(), 0);
           }
         }
@@ -4711,6 +5032,40 @@ const expiresAt = new Date(
 
     // Enable mouse and pointer dragging of drawings.
     initDrawingDrag();
+    document.querySelectorAll("[data-main-tab]").forEach((button) => {
+      button.addEventListener("click", () => {
+        setMainTab(button.dataset.mainTab);
+      });
+    });
+
+    $("refreshAlertCharts")?.addEventListener("click", () => {
+      loadAlertChartsPage();
+    });
+
+    $("alertChartsPrev")?.addEventListener("click", () => {
+      if (alertChartsPage > 0) {
+        alertChartsPage--;
+        loadAlertChartsPage();
+      }
+    });
+
+    $("alertChartsNext")?.addEventListener("click", () => {
+      const pageCount = Math.ceil(alertChartsTotal / ALERT_CHARTS_PAGE_SIZE);
+      if (alertChartsPage + 1 < pageCount) {
+        alertChartsPage++;
+        loadAlertChartsPage();
+      }
+    });
+
+    window.addEventListener("resize", () => {
+      alertMiniCharts.forEach((miniChart) => {
+        const element = miniChart.chartElement?.();
+        if (element?.clientWidth) {
+          miniChart.applyOptions({ width: element.clientWidth });
+        }
+      });
+    });
+
     initTelegramEvents();
   }
 
