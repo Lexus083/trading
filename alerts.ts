@@ -609,6 +609,35 @@ async function getOrCreateEvent(
   };
 }
 
+async function updateEventLineData(
+  eventId: number,
+  lineData: {
+    type: "trend";
+    color: string;
+    points: Array<{ time: number; price: number }>;
+  },
+): Promise<void> {
+  if (DRY_RUN) return;
+
+  const params = new URLSearchParams({ id: `eq.${eventId}` });
+  const response = await fetch(
+    `${SUPABASE_URL}/rest/v1/telegram_alert_events?${params}`,
+    {
+      method: "PATCH",
+      headers: {
+        apikey: SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ line_data: lineData }),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(`Save alert trendline: ${await response.text()}`);
+  }
+}
+
 async function updateEvent(
   eventId: number,
   status: "pending" | "sent" | "failed",
@@ -2375,6 +2404,28 @@ async function sendAutomaticEvent(
   if (event.status === "sent") return;
 
   try {
+    if (
+      trend &&
+      interval === AUTO_TREND_CONFIG.interval &&
+      trend.first.time > 0 &&
+      trend.second.time > 0
+    ) {
+      await updateEventLineData(event.id, {
+        type: "trend",
+        color: direction === "above" ? "#22c55e" : "#ef4444",
+        points: [
+          {
+            time: Math.floor(trend.first.time / 1000),
+            price: trend.first.price,
+          },
+          {
+            time: Math.floor(trend.second.time / 1000),
+            price: trend.second.price,
+          },
+        ],
+      });
+    }
+
     await updateEvent(event.id, "pending");
 
     await sendAutomaticTelegram(
