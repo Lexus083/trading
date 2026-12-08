@@ -4210,8 +4210,8 @@ async function handleChartClick(param) {
 
     details.append(title, meta);
 
-    const isUp = ["above", "BULLISH", "UP"].includes(String(event.direction).toUpperCase()) ||
-      event.direction === "above";
+    const directionValue = String(event.direction || "").toLowerCase();
+    const isUp = ["above", "bullish", "up"].includes(directionValue);
     const direction = document.createElement("span");
     direction.className = `alert-chart-direction ${isUp ? "up" : "down"}`;
     direction.textContent = isUp ? "ПРОБОЙ ВВЕРХ" : "ПРОБОЙ ВНИЗ";
@@ -4330,8 +4330,8 @@ async function handleChartClick(param) {
       signalCandle &&
       typeof LightweightCharts.createSeriesMarkers === "function"
     ) {
-      const isUp = event.direction === "above" ||
-        ["BULLISH", "UP"].includes(String(event.direction).toUpperCase());
+      const directionValue = String(event.direction || "").toLowerCase();
+      const isUp = ["above", "bullish", "up"].includes(directionValue);
       LightweightCharts.createSeriesMarkers(candleMiniSeries, [{
         time: signalTimeSeconds,
         position: isUp ? "belowBar" : "aboveBar",
