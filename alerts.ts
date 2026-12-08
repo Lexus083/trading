@@ -95,6 +95,7 @@ type Candle = {
   high: number;
   low: number;
   close: number;
+  volume: number;
 };
 
 type SwingPoint = {
@@ -268,6 +269,7 @@ function parseCandles(
       high: Number(k[2]),
       low: Number(k[3]),
       close: Number(k[4]),
+      volume: Number(k[5]),
       closeTime: Number(k[6]),
     }))
     .filter((c) =>
@@ -276,6 +278,7 @@ function parseCandles(
       Number.isFinite(c.high) &&
       Number.isFinite(c.low) &&
       Number.isFinite(c.close) &&
+      Number.isFinite(c.volume) &&
       Number.isFinite(c.closeTime) &&
       c.closeTime < now
     )
@@ -701,6 +704,9 @@ async function sendTelegram(
   direction: AlertDirection,
   candle: Candle,
   linePrice: number,
+  analysisCandles: Candle[] = [],
+  chartCandles: Candle[] = [],
+  drawing?: Drawing,
 ): Promise<void> {
   const directionText = direction === "above"
     ? "ПРОБИЛА ЛИНИЮ ВВЕРХ"
@@ -719,9 +725,28 @@ async function sendTelegram(
     `Цена линии: ${formatPrice(linePrice)}`,
     "",
     `Свеча закрылась: ${new Date(candle.closeTime).toISOString()}`,
+    "",
+    buildTechnicalAnalysis(analysisCandles, candle.closeTime, candle.close),
   ].join("\n");
 
-  await sendTelegramText(chatId, textMessage);
+  const chartLine = drawing && drawing.type !== "horizontal"
+    ? {
+        point1Time: Number(drawing.points[0].time) * 1000,
+        point1Price: Number(drawing.points[0].price),
+        point2Time: Number(drawing.points[1].time) * 1000,
+        point2Price: Number(drawing.points[1].price),
+      }
+    : undefined;
+
+  await sendTelegramWithChartFallback(
+    chatId,
+    textMessage,
+    symbol,
+    interval,
+    chartCandles,
+    chartLine,
+    candle.close,
+  );
 }
 
 // Новый формат автоматических сигналов.
@@ -735,6 +760,10 @@ async function sendAutomaticTelegram(
   levelPrice: number,
   signalName: string,
   deviationPercent?: number,
+  analysisCandles: Candle[] = [],
+  chartCandles?: Candle[],
+  trend?: Trend,
+  breakoutIndex?: number,
 ): Promise<void> {
   const emoji = direction === "above" ? "🟢" : "🔴";
 
@@ -763,9 +792,28 @@ async function sendAutomaticTelegram(
   lines.push(
     "",
     `Свеча закрылась: ${new Date(candle.closeTime).toISOString()}`,
+    "",
+    buildTechnicalAnalysis(analysisCandles, candle.closeTime, candle.close),
   );
 
-  await sendTelegramText(chatId, lines.join("\n"));
+  const chartLine = trend && breakoutIndex !== undefined && chartCandles?.length
+    ? {
+        point1Time: chartCandles[trend.first.index].openTime,
+        point1Price: trend.first.price,
+        point2Time: chartCandles[trend.second.index].openTime,
+        point2Price: trend.second.price,
+      }
+    : undefined;
+
+  await sendTelegramWithChartFallback(
+    chatId,
+    lines.join("\n"),
+    symbol,
+    interval,
+    chartCandles,
+    chartLine,
+    candle.close,
+  );
 }
 
 // ============================================================
@@ -974,6 +1022,15 @@ async function processDrawing(
           try {
             await updateEvent(event.id, "pending");
 
+            const analysisCandles = interval === "1h"
+              ? candles
+              : await getCachedCandles(
+                  symbol,
+                  "1h",
+                  SUPPORT_RESISTANCE_CONFIG.historyLimit,
+                  candleCache,
+                );
+
             await sendTelegram(
               chatId,
               symbol,
@@ -981,6 +1038,9 @@ async function processDrawing(
               direction,
               current,
               currentLine,
+              analysisCandles,
+              candles,
+              drawing,
             );
 
             await updateEvent(event.id, "sent");
@@ -1952,6 +2012,306 @@ function calculateSupportResistance(
   };
 }
 
+
+// ============================================================
+// TELEGRAM CHART + SHORT TECHNICAL ANALYSIS
+// ============================================================
+
+type ChartTrendline = {
+  point1Time: number;
+  point1Price: number;
+  point2Time: number;
+  point2Price: number;
+};
+
+function compactVolume(value: number): string {
+  if (!Number.isFinite(value)) return "н/д";
+  if (value >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
+  if (value >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
+  if (value >= 1e3) return `${(value / 1e3).toFixed(2)}K`;
+  return value.toFixed(2);
+}
+
+function buildTechnicalAnalysis(
+  sourceCandles: Candle[],
+  referenceTime: number,
+  referencePrice: number,
+): string {
+  const candles = sourceCandles
+    .filter((c) => c.closeTime <= referenceTime)
+    .slice(-300);
+
+  if (candles.length < 20) {
+    return [
+      "Краткий теханализ (1h):",
+      "Недостаточно закрытых часовых свечей для оценки.",
+    ].join("\n");
+  }
+
+  const { highs, lows } = findSwingPoints(candles, 2, 2);
+  const lastHighs = highs.slice(-2);
+  const lastLows = lows.slice(-2);
+
+  let trendText = "боковое / смешанное движение";
+  if (lastHighs.length === 2 && lastLows.length === 2) {
+    const higherHighs = lastHighs[1].price > lastHighs[0].price;
+    const higherLows = lastLows[1].price > lastLows[0].price;
+    const lowerHighs = lastHighs[1].price < lastHighs[0].price;
+    const lowerLows = lastLows[1].price < lastLows[0].price;
+
+    if (higherHighs && higherLows) {
+      trendText = "восходящий — повышающиеся максимумы и минимумы";
+    } else if (lowerHighs && lowerLows) {
+      trendText = "нисходящий — понижающиеся максимумы и минимумы";
+    }
+  }
+
+  const zones = calculateSupportResistance(candles, referencePrice);
+  const supportText = zones.supports.length
+    ? zones.supports.slice(0, 2).map((z) =>
+        `${formatPrice(z.lower)}–${formatPrice(z.upper)}`
+      ).join("; ")
+    : "рядом не выявлена";
+
+  const resistanceText = zones.resistances.length
+    ? zones.resistances.slice(0, 2).map((z) =>
+        `${formatPrice(z.lower)}–${formatPrice(z.upper)}`
+      ).join("; ")
+    : "рядом не выявлено";
+
+  const latest = candles[candles.length - 1];
+  const previousVolumes = candles.slice(-21, -1)
+    .map((c) => c.volume)
+    .filter((v) => Number.isFinite(v) && v > 0);
+  let volumeText = `последняя 1h свеча: ${compactVolume(latest.volume)}`;
+
+  if (previousVolumes.length >= 5 && latest.volume > 0) {
+    const average = previousVolumes.reduce((sum, v) => sum + v, 0) /
+      previousVolumes.length;
+    const ratio = latest.volume / average;
+    const comparison = ratio >= 1.2
+      ? `выше среднего на ${((ratio - 1) * 100).toFixed(0)}%`
+      : ratio <= 0.8
+        ? `ниже среднего на ${((1 - ratio) * 100).toFixed(0)}%`
+        : "около среднего";
+    volumeText += `; ${comparison} за предыдущие ${previousVolumes.length} свечей`;
+  }
+
+  return [
+    "Краткий теханализ (1h):",
+    `Тренд: ${trendText}`,
+    `Поддержка: ${supportText}`,
+    `Сопротивление: ${resistanceText}`,
+    `Объём: ${volumeText}`,
+  ].join("\n");
+}
+
+async function sendTelegramPhoto(
+  chatId: string,
+  caption: string,
+  symbol: string,
+  interval: string,
+  sourceCandles: Candle[],
+  trendline: ChartTrendline,
+  breakoutPrice: number,
+): Promise<void> {
+  const candles = sourceCandles.slice(-64);
+  if (candles.length < 5) {
+    throw new Error("Not enough candles to render breakout chart");
+  }
+
+  const firstTime = trendline.point1Time;
+  const secondTime = trendline.point2Time;
+  if (firstTime === secondTime) {
+    throw new Error("Invalid trendline timestamps");
+  }
+
+  const slope =
+    (trendline.point2Price - trendline.point1Price) /
+    (secondTime - firstTime);
+
+  const priceAt = (time: number) =>
+    trendline.point1Price + slope * (time - firstTime);
+
+  const visibleStart = candles[0].openTime;
+  const visibleEnd = candles[candles.length - 1].closeTime;
+  const lineStartTime = Math.max(
+    visibleStart,
+    Math.min(firstTime, secondTime),
+  );
+  const lineEndTime = Math.min(
+    visibleEnd,
+    Math.max(candles[candles.length - 1].openTime, trendline.point2Time),
+  );
+
+  const indexAt = (time: number) => {
+    let best = 0;
+    for (let i = 0; i < candles.length; i++) {
+      if (candles[i].openTime <= time) best = i;
+      else break;
+    }
+    return best;
+  };
+
+  const lineStartIndex = indexAt(lineStartTime);
+  const lineEndIndex = Math.max(
+    lineStartIndex,
+    indexAt(Math.max(lineStartTime, lineEndTime)),
+  );
+  const breakoutIndex = candles.length - 1;
+
+  const chartConfig = {
+    type: "candlestick",
+    data: {
+      datasets: [
+        {
+          label: symbol,
+          data: candles.map((c, i) => ({
+            x: i,
+            o: c.open,
+            h: c.high,
+            l: c.low,
+            c: c.close,
+          })),
+          color: {
+            up: "#16a34a",
+            down: "#ef4444",
+            unchanged: "#94a3b8",
+          },
+          borderColor: {
+            up: "#16a34a",
+            down: "#ef4444",
+            unchanged: "#94a3b8",
+          },
+        },
+        {
+          type: "line",
+          label: "Пробитая трендовая",
+          data: [
+            { x: lineStartIndex, y: priceAt(candles[lineStartIndex].openTime) },
+            { x: lineEndIndex, y: priceAt(candles[lineEndIndex].openTime) },
+          ],
+          borderColor: "#f59e0b",
+          borderWidth: 3,
+          pointRadius: 0,
+          fill: false,
+        },
+        {
+          type: "scatter",
+          label: "Свеча пробоя",
+          data: [{ x: breakoutIndex, y: breakoutPrice }],
+          backgroundColor: "#38bdf8",
+          borderColor: "#ffffff",
+          borderWidth: 2,
+          pointRadius: 7,
+        },
+      ],
+    },
+    options: {
+      responsive: false,
+      animation: false,
+      plugins: {
+        legend: {
+          display: true,
+          labels: { color: "#e5e7eb", font: { size: 13 } },
+        },
+        title: {
+          display: true,
+          text: `${symbol} · ${interval} · пробой трендовой линии`,
+          color: "#f9fafb",
+          font: { size: 20, weight: "bold" },
+        },
+      },
+      scales: {
+        x: {
+          type: "linear",
+          ticks: { display: false },
+          grid: { color: "rgba(148,163,184,0.12)" },
+        },
+        y: {
+          position: "right",
+          grid: { color: "rgba(148,163,184,0.18)" },
+          ticks: { color: "#cbd5e1" },
+        },
+      },
+    },
+  };
+
+  const chartResponse = await fetch("https://quickchart.io/chart", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      chart: chartConfig,
+      width: 1200,
+      height: 760,
+      devicePixelRatio: 1,
+      backgroundColor: "#0b1220",
+      format: "png",
+      version: "4",
+    }),
+  });
+
+  if (!chartResponse.ok) {
+    throw new Error(
+      `QuickChart HTTP ${chartResponse.status}: ${(await chartResponse.text()).slice(0, 300)}`,
+    );
+  }
+
+  const imageBytes = await chartResponse.arrayBuffer();
+  const form = new FormData();
+  form.append("chat_id", chatId);
+  form.append(
+    "photo",
+    new Blob([imageBytes], { type: "image/png" }),
+    `${symbol}-${interval}-breakout.png`,
+  );
+  form.append("caption", caption);
+
+  const telegramResponse = await fetch(
+    `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendPhoto`,
+    { method: "POST", body: form },
+  );
+
+  const result = await telegramResponse.json();
+  if (!telegramResponse.ok || !result.ok) {
+    throw new Error(
+      `Telegram sendPhoto error: ${JSON.stringify(result)}`,
+    );
+  }
+}
+
+async function sendTelegramWithChartFallback(
+  chatId: string,
+  message: string,
+  symbol: string,
+  interval: string,
+  chartCandles?: Candle[],
+  trendline?: ChartTrendline,
+  breakoutPrice?: number,
+): Promise<void> {
+  if (chartCandles?.length && trendline && Number.isFinite(breakoutPrice)) {
+    try {
+      await sendTelegramPhoto(
+        chatId,
+        message,
+        symbol,
+        interval,
+        chartCandles,
+        trendline,
+        Number(breakoutPrice),
+      );
+      return;
+    } catch (error) {
+      console.error(
+        `Chart attachment failed for ${symbol}; sending text alert instead:`,
+        error,
+      );
+    }
+  }
+
+  await sendTelegramText(chatId, message);
+}
+
 // ============================================================
 // AUTOMATIC EVENT SENDER
 // ============================================================
@@ -1968,6 +2328,10 @@ async function sendAutomaticEvent(
   signalName: string,
   stats: AutoStats,
   deviationPercent?: number,
+  analysisCandles: Candle[] = [],
+  chartCandles?: Candle[],
+  trend?: Trend,
+  breakoutIndex?: number,
 ): Promise<void> {
   if (DRY_RUN) {
     const diagnostic = {
@@ -2017,6 +2381,10 @@ async function sendAutomaticEvent(
       levelPrice,
       signalName,
       deviationPercent,
+      analysisCandles,
+      chartCandles,
+      trend,
+      breakoutIndex,
     );
 
     await updateEvent(event.id, "sent");
@@ -2044,6 +2412,7 @@ async function processAutomaticTrend(
   chatId: string,
   type: "descending" | "ascending",
   candles: Candle[],
+  analysisCandles: Candle[],
   stats: AutoStats,
 ): Promise<void> {
   if (!AUTO_TREND_CONFIG.enabled) return;
@@ -2313,6 +2682,10 @@ async function processAutomaticTrend(
           signalName,
           stats,
           deviationPercent,
+          analysisCandles,
+          candles,
+          trend,
+          i,
         );
       }
     }
@@ -2528,6 +2901,8 @@ async function processAutomaticZone(
         boundary,
         signalName,
         stats,
+        undefined,
+        candles,
       );
     }
 
@@ -2554,12 +2929,19 @@ async function processAutomaticSignals(
   candleCache: Map<string, Candle[]>,
   stats: AutoStats,
 ): Promise<void> {
-  // 15m trendlines
+  // 15m trendlines and 1h context for the technical analysis.
 
   const candles15m = await getCachedCandles(
     symbol,
     AUTO_TREND_CONFIG.interval,
     AUTO_TREND_CONFIG.historyLimit,
+    candleCache,
+  );
+
+  const candles1h = await getCachedCandles(
+    symbol,
+    SUPPORT_RESISTANCE_CONFIG.sourceInterval,
+    SUPPORT_RESISTANCE_CONFIG.historyLimit,
     candleCache,
   );
 
@@ -2637,6 +3019,7 @@ async function processAutomaticSignals(
     chatId,
     "descending",
     candles15m,
+    candles1h,
     stats,
   );
 
@@ -2646,17 +3029,11 @@ async function processAutomaticSignals(
     chatId,
     "ascending",
     candles15m,
+    candles1h,
     stats,
   );
 
   // 1H support / resistance
-
-  const candles1h = await getCachedCandles(
-    symbol,
-    SUPPORT_RESISTANCE_CONFIG.sourceInterval,
-    SUPPORT_RESISTANCE_CONFIG.historyLimit,
-    candleCache,
-  );
 
   await processAutomaticZone(
     userId,
