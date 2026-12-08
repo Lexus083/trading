@@ -4226,7 +4226,48 @@ async function handleChartClick(param) {
     return { card, chartContainer };
   }
 
-  async function renderAlertMiniChart(event, container) {
+  function buildAlertDrawingLineData(drawing, candles) {
+    if (!drawing || !Array.isArray(drawing.points) || !candles.length) return [];
+
+    const points = drawing.points
+      .map((point) => ({ time: Number(point.time), price: Number(point.price) }))
+      .filter((point) => Number.isFinite(point.time) && Number.isFinite(point.price));
+
+    if (!points.length) return [];
+
+    const firstTime = candles[0].time;
+    const lastTime = candles[candles.length - 1].time;
+
+    if (drawing.type === "horizontal") {
+      const price = points[0].price;
+      return [{ time: firstTime, value: price }, { time: lastTime, value: price }];
+    }
+
+    if (points.length < 2) return [];
+
+    const [p1, p2] = points;
+    if (p1.time === p2.time) return [];
+
+    const slope = (p2.price - p1.price) / (p2.time - p1.time);
+    const priceAt = (time) => p1.price + slope * (time - p1.time);
+    let startTime = Math.max(firstTime, Math.min(p1.time, p2.time));
+    let endTime = Math.min(lastTime, Math.max(p1.time, p2.time));
+
+    if (drawing.type === "ray") {
+      const anchor = p1.time <= p2.time ? p1 : p2;
+      startTime = Math.max(firstTime, anchor.time);
+      endTime = lastTime;
+    }
+
+    if (endTime <= startTime) return [];
+
+    return [
+      { time: Math.floor(startTime), value: priceAt(startTime) },
+      { time: Math.floor(endTime), value: priceAt(endTime) }
+    ];
+  }
+
+  async function renderAlertMiniChart(event, container, drawing = null) {
     const intervalMs = ALERT_CHART_INTERVAL_MS[event.interval];
     const signalOpenTime = Number(event.candle_open_time);
 
@@ -4283,7 +4324,8 @@ async function handleChartClick(param) {
       timeScale: {
         borderColor: theme.border,
         timeVisible: true,
-        secondsVisible: false
+        secondsVisible: false,
+        rightOffset: 8
       },
       crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
       handleScroll: true,
@@ -4321,6 +4363,21 @@ async function handleChartClick(param) {
       scaleMargins: { top: 0.82, bottom: 0 }
     });
 
+    const trendLineData = buildAlertDrawingLineData(drawing, candlesForChart);
+    if (trendLineData.length >= 2 && LightweightCharts.LineSeries) {
+      const trendLineSeries = miniChart.addSeries(
+        LightweightCharts.LineSeries,
+        {
+          color: drawing.color || "#f0b90b",
+          lineWidth: 2,
+          lastValueVisible: false,
+          priceLineVisible: false,
+          crosshairMarkerVisible: false
+        }
+      );
+      trendLineSeries.setData(trendLineData);
+    }
+
     const signalTimeSeconds = Math.floor(signalOpenTime / 1000);
     const signalCandle = candlesForChart.find(
       (item) => item.time === signalTimeSeconds
@@ -4342,6 +4399,7 @@ async function handleChartClick(param) {
     }
 
     miniChart.timeScale().fitContent();
+    miniChart.timeScale().applyOptions({ rightOffset: 8 });
     alertMiniCharts.push({ chart: miniChart, container });
   }
 
@@ -4388,15 +4446,46 @@ async function handleChartClick(param) {
         return;
       }
 
+      const symbols = [...new Set(data.map((event) => event.symbol).filter(Boolean))];
+      const drawingByKey = new Map();
+
+      if (symbols.length) {
+        const { data: drawingRows, error: drawingsError } = await supabaseClient
+          .from("chart_drawings")
+          .select("symbol,drawings")
+          .eq("user_id", currentUser.id)
+          .eq("interval", "ALL")
+          .in("symbol", symbols);
+
+        if (drawingsError) {
+          console.warn("Alert chart drawings could not be loaded:", drawingsError);
+        } else {
+          (drawingRows || []).forEach((row) => {
+            let savedDrawings = row.drawings;
+            if (typeof savedDrawings === "string") {
+              try { savedDrawings = JSON.parse(savedDrawings); } catch { savedDrawings = []; }
+            }
+            if (!Array.isArray(savedDrawings)) return;
+
+            savedDrawings.forEach((drawing) => {
+              if (drawing?.id) {
+                drawingByKey.set(`${row.symbol}:${drawing.id}`, drawing);
+              }
+            });
+          });
+        }
+      }
+
       const cards = data.map((event) => {
         const parts = createAlertChartCard(event);
         grid.appendChild(parts.card);
-        return { event, container: parts.chartContainer };
+        const drawing = drawingByKey.get(`${event.symbol}:${event.drawing_id}`) || null;
+        return { event, drawing, container: parts.chartContainer };
       });
 
-      await Promise.all(cards.map(async ({ event, container }) => {
+      await Promise.all(cards.map(async ({ event, drawing, container }) => {
         try {
-          await renderAlertMiniChart(event, container);
+          await renderAlertMiniChart(event, container, drawing);
         } catch (error) {
           console.error("Alert mini chart error:", event, error);
           const errorBox = document.createElement("div");
