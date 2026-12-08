@@ -2049,7 +2049,7 @@ function buildTechnicalAnalysis(
 ): string {
   const candles = sourceCandles
     .filter((c) => c.closeTime <= referenceTime)
-    .slice(-300);
+    .slice(-SUPPORT_RESISTANCE_CONFIG.historyLimit);
 
   if (candles.length < 20) {
     return [
