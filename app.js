@@ -4363,12 +4363,13 @@ async function handleChartClick(param) {
       scaleMargins: { top: 0.82, bottom: 0 }
     });
 
-    const trendLineData = buildAlertDrawingLineData(drawing, candlesForChart);
+    const alertLine = event.line_data || drawing;
+    const trendLineData = buildAlertDrawingLineData(alertLine, candlesForChart);
     if (trendLineData.length >= 2 && LightweightCharts.LineSeries) {
       const trendLineSeries = miniChart.addSeries(
         LightweightCharts.LineSeries,
         {
-          color: drawing.color || "#f0b90b",
+          color: alertLine.color || "#f0b90b",
           lineWidth: 2,
           lastValueVisible: false,
           priceLineVisible: false,
@@ -4427,7 +4428,7 @@ async function handleChartClick(param) {
       const { data, error, count } = await supabaseClient
         .from("telegram_alert_events")
         .select(
-          "id,symbol,interval,drawing_id,candle_open_time,direction,status,sent_at",
+          "id,symbol,interval,drawing_id,candle_open_time,direction,status,sent_at,line_data",
           { count: "exact" }
         )
         .eq("user_id", currentUser.id)
