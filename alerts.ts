@@ -2145,30 +2145,14 @@ async function sendTelegramPhoto(
 
   const visibleStart = candles[0].openTime;
   const visibleEnd = candles[candles.length - 1].closeTime;
-  const lineStartTime = Math.max(
-    visibleStart,
-    Math.min(firstTime, secondTime),
-  );
   const lineEndTime = Math.min(
     visibleEnd,
     Math.max(candles[candles.length - 1].openTime, trendline.point2Time),
   );
-
-  const indexAt = (time: number) => {
-    let best = 0;
-    for (let i = 0; i < candles.length; i++) {
-      if (candles[i].openTime <= time) best = i;
-      else break;
-    }
-    return best;
-  };
-
-  const lineStartIndex = indexAt(lineStartTime);
-  const lineEndIndex = Math.max(
-    lineStartIndex,
-    indexAt(Math.max(lineStartTime, lineEndTime)),
+  const lineStartTime = Math.min(
+    lineEndTime,
+    Math.max(visibleStart, Math.min(firstTime, secondTime)),
   );
-  const breakoutIndex = candles.length - 1;
 
   const chartConfig = {
     type: "candlestick",
@@ -2176,8 +2160,8 @@ async function sendTelegramPhoto(
       datasets: [
         {
           label: symbol,
-          data: candles.map((c, i) => ({
-            x: i,
+          data: candles.map((c) => ({
+            x: c.openTime,
             o: c.open,
             h: c.high,
             l: c.low,
@@ -2198,8 +2182,8 @@ async function sendTelegramPhoto(
           type: "line",
           label: "Пробитая трендовая",
           data: [
-            { x: lineStartIndex, y: priceAt(candles[lineStartIndex].openTime) },
-            { x: lineEndIndex, y: priceAt(candles[lineEndIndex].openTime) },
+            { x: lineStartTime, y: priceAt(lineStartTime) },
+            { x: lineEndTime, y: priceAt(lineEndTime) },
           ],
           borderColor: "#f59e0b",
           borderWidth: 3,
@@ -2209,7 +2193,7 @@ async function sendTelegramPhoto(
         {
           type: "scatter",
           label: "Свеча пробоя",
-          data: [{ x: breakoutIndex, y: breakoutPrice }],
+          data: [{ x: candles[candles.length - 1].openTime, y: breakoutPrice }],
           backgroundColor: "#38bdf8",
           borderColor: "#ffffff",
           borderWidth: 2,
@@ -2220,6 +2204,7 @@ async function sendTelegramPhoto(
     options: {
       responsive: false,
       animation: false,
+      parsing: false,
       plugins: {
         legend: {
           display: true,
@@ -2234,8 +2219,9 @@ async function sendTelegramPhoto(
       },
       scales: {
         x: {
-          type: "linear",
-          ticks: { display: false },
+          type: "timeseries",
+          time: { unit: interval === "1d" ? "month" : "hour" },
+          ticks: { color: "#cbd5e1", maxTicksLimit: 8 },
           grid: { color: "rgba(148,163,184,0.12)" },
         },
         y: {
