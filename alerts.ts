@@ -2055,7 +2055,7 @@ function buildTechnicalAnalysis(
     return [
       "Краткий теханализ (1h):",
       "Недостаточно закрытых часовых свечей для оценки.",
-    ].join("\\n");
+    ].join("\n");
   }
 
   // Глобальная структура оценивается по всей доступной истории (до 1000 1h свечей),
@@ -2122,7 +2122,7 @@ function buildTechnicalAnalysis(
     `Поддержка: ${supportText}`,
     `Сопротивление: ${resistanceText}`,
     `Объём: ${volumeText}`,
-  ].join("\\n");
+  ].join("\n");
 }
 
 async function sendTelegramPhoto(
