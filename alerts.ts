@@ -2415,11 +2415,11 @@ async function sendAutomaticEvent(
         color: direction === "above" ? "#22c55e" : "#ef4444",
         points: [
           {
-            time: Math.floor(trend.first.time / 1000),
+            time: Math.floor(trend.first.time),
             price: trend.first.price,
           },
           {
-            time: Math.floor(trend.second.time / 1000),
+            time: Math.floor(trend.second.time),
             price: trend.second.price,
           },
         ],
