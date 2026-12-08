@@ -737,13 +737,19 @@ async function sendTelegram(
         point2Price: Number(drawing.points[1].price),
       }
     : undefined;
+  const signalIndex = chartCandles.findIndex(
+    (item) => item.openTime === candle.openTime,
+  );
+  const chartCandlesToSignal = signalIndex >= 0
+    ? chartCandles.slice(0, signalIndex + 1)
+    : chartCandles;
 
   await sendTelegramWithChartFallback(
     chatId,
     textMessage,
     symbol,
     interval,
-    chartCandles,
+    chartCandlesToSignal,
     chartLine,
     candle.close,
   );
@@ -805,12 +811,16 @@ async function sendAutomaticTelegram(
       }
     : undefined;
 
+  const chartCandlesToSignal = chartCandles && breakoutIndex !== undefined
+    ? chartCandles.slice(0, breakoutIndex + 1)
+    : chartCandles;
+
   await sendTelegramWithChartFallback(
     chatId,
     lines.join("\n"),
     symbol,
     interval,
-    chartCandles,
+    chartCandlesToSignal,
     chartLine,
     candle.close,
   );
