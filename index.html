@@ -56,6 +56,12 @@
       </div>
     </section>
 
+    <nav class="main-tabs" aria-label="Разделы CryptoChart">
+      <button class="main-tab active" data-main-tab="chart" type="button">Основной график</button>
+      <button class="main-tab" data-main-tab="alerts" type="button">Графики уведомлений</button>
+    </nav>
+
+    <div id="chartWorkspace">
     <section class="chart-heading">
       <div>
         <h1 id="chartSymbol">BTCUSDT</h1>
@@ -155,6 +161,26 @@
     </div>
   </div>
 </section>
+
+</div>
+
+    <section id="alertsWorkspace" class="alerts-workspace hidden">
+      <div class="alerts-heading">
+        <div>
+          <h2>Графики Telegram-уведомлений</h2>
+          <span id="alertChartsCount">Последние отправленные сигналы</span>
+        </div>
+        <button id="refreshAlertCharts" class="secondary-button" type="button">Обновить</button>
+      </div>
+      <div id="alertChartsGrid" class="alert-charts-grid">
+        <div class="empty-message">Войдите в CryptoChart, чтобы просматривать свои уведомления.</div>
+      </div>
+      <div class="alerts-pagination">
+        <button id="alertChartsPrev" class="secondary-button" type="button" disabled>← Назад</button>
+        <span id="alertChartsPage">Страница 1</span>
+        <button id="alertChartsNext" class="secondary-button" type="button" disabled>Вперёд →</button>
+      </div>
+    </section>
 
     <footer class="footer">
       <span>Данные: Binance USDⓈ-M Futures</span>
