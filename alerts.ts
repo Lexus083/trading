@@ -2055,26 +2055,34 @@ function buildTechnicalAnalysis(
     return [
       "Краткий теханализ (1h):",
       "Недостаточно закрытых часовых свечей для оценки.",
-    ].join("\n");
+    ].join("\\n");
   }
 
-  const { highs, lows } = findSwingPoints(candles, 2, 2);
-  const lastHighs = highs.slice(-2);
-  const lastLows = lows.slice(-2);
+  // Глобальная структура оценивается по всей доступной истории (до 1000 1h свечей),
+  // текущая — по последним 120 закрытым 1h свечам.
+  function detectStructureTrend(history: Candle[]): string {
+    if (history.length < 20) return "недостаточно данных";
 
-  let trendText = "боковое / смешанное движение";
-  if (lastHighs.length === 2 && lastLows.length === 2) {
+    const { highs, lows } = findSwingPoints(history, 2, 2);
+    const lastHighs = highs.slice(-2);
+    const lastLows = lows.slice(-2);
+
+    if (lastHighs.length !== 2 || lastLows.length !== 2) {
+      return "боковое / смешанное движение";
+    }
+
     const higherHighs = lastHighs[1].price > lastHighs[0].price;
     const higherLows = lastLows[1].price > lastLows[0].price;
     const lowerHighs = lastHighs[1].price < lastHighs[0].price;
     const lowerLows = lastLows[1].price < lastLows[0].price;
 
-    if (higherHighs && higherLows) {
-      trendText = "восходящий — повышающиеся максимумы и минимумы";
-    } else if (lowerHighs && lowerLows) {
-      trendText = "нисходящий — понижающиеся максимумы и минимумы";
-    }
+    if (higherHighs && higherLows) return "восходящий";
+    if (lowerHighs && lowerLows) return "нисходящий";
+    return "боковой / смешанный";
   }
+
+  const globalTrend = detectStructureTrend(candles);
+  const currentTrend = detectStructureTrend(candles.slice(-120));
 
   const zones = calculateSupportResistance(candles, referencePrice);
   const supportText = zones.supports.length
@@ -2109,11 +2117,12 @@ function buildTechnicalAnalysis(
 
   return [
     "Краткий теханализ (1h):",
-    `Тренд: ${trendText}`,
+    `Тренд (глобальный): ${globalTrend}`,
+    `Тренд (текущий, последние 120 часов): ${currentTrend}`,
     `Поддержка: ${supportText}`,
     `Сопротивление: ${resistanceText}`,
     `Объём: ${volumeText}`,
-  ].join("\n");
+  ].join("\\n");
 }
 
 async function sendTelegramPhoto(
