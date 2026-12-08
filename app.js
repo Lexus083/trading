@@ -4251,7 +4251,9 @@ async function handleChartClick(param) {
     const slope = (p2.price - p1.price) / (p2.time - p1.time);
     const priceAt = (time) => p1.price + slope * (time - p1.time);
     let startTime = Math.max(firstTime, Math.min(p1.time, p2.time));
-    let endTime = Math.min(lastTime, Math.max(p1.time, p2.time));
+    // Протягиваем трендовую линию до последней свечи графика,
+    // то есть до свечи, на которой зафиксирован сигнал пробоя.
+    let endTime = lastTime;
 
     if (drawing.type === "ray") {
       const anchor = p1.time <= p2.time ? p1 : p2;
