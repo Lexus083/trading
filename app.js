@@ -4126,8 +4126,8 @@ async function handleChartClick(param) {
   };
 
   function clearAlertMiniCharts() {
-    alertMiniCharts.forEach((miniChart) => {
-      try { miniChart.remove(); } catch (error) {
+    alertMiniCharts.forEach((item) => {
+      try { item.chart.remove(); } catch (error) {
         console.warn("Alert chart cleanup error:", error);
       }
     });
@@ -4342,7 +4342,7 @@ async function handleChartClick(param) {
     }
 
     miniChart.timeScale().fitContent();
-    alertMiniCharts.push(miniChart);
+    alertMiniCharts.push({ chart: miniChart, container });
   }
 
   async function loadAlertChartsPage() {
@@ -5058,10 +5058,11 @@ const expiresAt = new Date(
     });
 
     window.addEventListener("resize", () => {
-      alertMiniCharts.forEach((miniChart) => {
-        const element = miniChart.chartElement?.();
-        if (element?.clientWidth) {
-          miniChart.applyOptions({ width: element.clientWidth });
+      alertMiniCharts.forEach((item) => {
+        if (item.container?.clientWidth) {
+          item.chart.applyOptions({
+            width: item.container.clientWidth
+          });
         }
       });
     });
