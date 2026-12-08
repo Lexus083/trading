@@ -2059,7 +2059,7 @@ function buildTechnicalAnalysis(
   }
 
   // Глобальная структура оценивается по всей доступной истории (до 1000 1h свечей),
-  // текущая — по последним 120 закрытым 1h свечам.
+  // текущая — по последним 60 закрытым 1h свечам.
   function detectStructureTrend(history: Candle[]): string {
     if (history.length < 20) return "недостаточно данных";
 
@@ -2082,7 +2082,7 @@ function buildTechnicalAnalysis(
   }
 
   const globalTrend = detectStructureTrend(candles);
-  const currentTrend = detectStructureTrend(candles.slice(-120));
+  const currentTrend = detectStructureTrend(candles.slice(-60));
 
   const zones = calculateSupportResistance(candles, referencePrice);
   const supportText = zones.supports.length
@@ -2118,7 +2118,7 @@ function buildTechnicalAnalysis(
   return [
     "Краткий теханализ (1h):",
     `Тренд (глобальный): ${globalTrend}`,
-    `Тренд (текущий, последние 120 часов): ${currentTrend}`,
+    `Тренд (текущий, последние 60 часов): ${currentTrend}`,
     `Поддержка: ${supportText}`,
     `Сопротивление: ${resistanceText}`,
     `Объём: ${volumeText}`,
