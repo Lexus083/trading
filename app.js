@@ -4246,6 +4246,20 @@ async function handleChartClick(param) {
       priceCell.textContent = formatPrice(item.lastPrice);
 
       row.append(symbolCell, currentCell, previousCell, growthCell, priceCell);
+      row.style.cursor = "pointer";
+      row.title = `Открыть график ${item.symbol}`;
+      row.addEventListener("click", () => {
+        setMainTab("chart");
+        changeSymbol(item.symbol);
+      });
+      row.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        setMainTab("chart");
+        changeSymbol(item.symbol);
+      });
+      row.tabIndex = 0;
+      row.setAttribute("role", "button");
       body.appendChild(row);
     });
   }
