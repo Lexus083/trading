@@ -84,8 +84,7 @@ function analyzeSymbol(symbol, quoteAsset, candles, scanEnd) {
 
     // Only compare truly consecutive closed hourly candles.
     if (
-      current.openTime - previous.openTime !== 3_600_000 ||
-      hours[i - 24].openTime !== current.openTime - 24 * 3_600_000
+      current.openTime - previous.openTime !== 3_600_000
     ) continue;
 
     let rolling24h = 0;
