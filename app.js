@@ -4317,7 +4317,13 @@ async function handleChartClick(param) {
               0
             );
 
-            if (previousHour > 0 && currentHour > previousHour * 2) {
+            // Дополнительный фильтр: объём за последний закрытый час не менее 20 млн USDT.
+            // Для USDC-контрактов считаем USDC приблизительно эквивалентным USDT.
+            if (
+              previousHour > 0 &&
+              currentHour >= 20_000_000 &&
+              currentHour > previousHour * 2
+            ) {
               const quoteAsset = symbol.endsWith("USDC") ? "USDC" : "USDT";
               results.push({
                 symbol,
@@ -4351,7 +4357,7 @@ async function handleChartClick(param) {
       renderVolumeSurges(results, scanStartedAt, completed, failed);
       setText(
         "volumeScanStatus",
-        "Показаны результаты с ростом более выбранного порога. Сравниваются последние 60 закрытых минут с предыдущими 60 минутами."
+        "Показаны активы с ростом объёма выше выбранного порога и объёмом не менее 20 млн USDT за последний закрытый час. Сравниваются два последовательных часа."
       );
     } catch (error) {
       console.error("Volume surge scan error:", error);
