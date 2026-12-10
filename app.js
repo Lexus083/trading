@@ -4137,8 +4137,18 @@ async function handleChartClick(param) {
     alertMiniCharts = [];
   }
 
+  function isVolumeTab(tab = activeMainTab) {
+    return ["volume1000", "volume500", "volume100"].includes(tab);
+  }
+
+  function getVolumeThreshold(tab = activeMainTab) {
+    return tab === "volume1000" ? 1000 : tab === "volume500" ? 500 : 100;
+  }
+
   function setMainTab(tab) {
-    activeMainTab = ["alerts", "volume"].includes(tab) ? tab : "chart";
+    activeMainTab = ["alerts", "volume1000", "volume500", "volume100"].includes(tab)
+      ? tab
+      : "chart";
 
     $("chartWorkspace")?.classList.toggle(
       "hidden",
@@ -4150,7 +4160,7 @@ async function handleChartClick(param) {
     );
     $("volumeWorkspace")?.classList.toggle(
       "hidden",
-      activeMainTab !== "volume"
+      !isVolumeTab()
     );
 
     document.querySelectorAll("[data-main-tab]").forEach((button) => {
@@ -4166,11 +4176,15 @@ async function handleChartClick(param) {
         volumeSurgesTimer = null;
       }
       loadAlertChartsPage();
-    } else if (activeMainTab === "volume") {
+    } else if (isVolumeTab()) {
+      setText("volumeScanStatus", `Порог этой вкладки: рост более чем на ${getVolumeThreshold()}% за последний час.`);
+      if (volumeSurgesLastResults.length) {
+        renderVolumeSurges(volumeSurgesLastResults, Date.now(), 0, 0);
+      }
       scanVolumeSurges();
       if (!volumeSurgesTimer) {
         volumeSurgesTimer = setInterval(() => {
-          if (activeMainTab === "volume") scanVolumeSurges();
+          if (isVolumeTab()) scanVolumeSurges();
         }, 5 * 60 * 1000);
       }
     } else if (volumeSurgesTimer) {
@@ -4190,27 +4204,29 @@ async function handleChartClick(param) {
     const body = $("volumeSurgesBody");
     if (!body) return;
 
+    const threshold = getVolumeThreshold();
+    const visibleResults = results.filter((item) => item.growthPercent > threshold);
     body.innerHTML = "";
-    setText("volumeResultsCount", `Совпадений: ${results.length}`);
+    setText("volumeResultsCount", `Совпадений: ${visibleResults.length}`);
     setText(
       "volumeLastScan",
       `Проверено пар: ${scannedCount}${failedCount ? ` · ошибок: ${failedCount}` : ""} · ${new Date(scanTime).toLocaleTimeString("ru-RU")}`
     );
 
-    if (!results.length) {
+    if (!visibleResults.length) {
       const row = document.createElement("tr");
       const cell = document.createElement("td");
       cell.colSpan = 5;
       cell.className = "volume-empty";
       cell.textContent = failedCount
         ? "Подходящих активов не найдено. Часть пар не удалось проверить — попробуйте обновить."
-        : "Сейчас нет активов с ростом объёма более 1000%.";
+        : `Сейчас нет активов с ростом объёма более ${threshold}%.`;
       row.appendChild(cell);
       body.appendChild(row);
       return;
     }
 
-    results.forEach((item) => {
+    visibleResults.forEach((item) => {
       const row = document.createElement("tr");
       const symbolCell = document.createElement("td");
       symbolCell.className = "volume-symbol";
@@ -4287,7 +4303,7 @@ async function handleChartClick(param) {
               0
             );
 
-            if (previousHour > 0 && currentHour > previousHour * 11) {
+            if (previousHour > 0 && currentHour > previousHour * 2) {
               const quoteAsset = symbol.endsWith("USDC") ? "USDC" : "USDT";
               results.push({
                 symbol,
@@ -4321,7 +4337,7 @@ async function handleChartClick(param) {
       renderVolumeSurges(results, scanStartedAt, completed, failed);
       setText(
         "volumeScanStatus",
-        "Условие: рост объёма за последние 60 закрытых минут более чем на 1000% относительно предыдущих 60 минут."
+        "Показаны результаты с ростом более выбранного порога. Сравниваются последние 60 закрытых минут с предыдущими 60 минутами."
       );
     } catch (error) {
       console.error("Volume surge scan error:", error);
