@@ -4321,6 +4321,7 @@ async function handleChartClick(param) {
     const scanStartedAt = Date.now();
     const scanSymbols = [...symbols];
     const results = [];
+    let volume24hBySymbol = new Map();
     let nextIndex = 0;
     let completed = 0;
     let failed = 0;
@@ -4373,7 +4374,7 @@ async function handleChartClick(param) {
                 previousVolume: previousHour,
                 growthPercent: ((currentHour - previousHour) / previousHour) * 100,
                 lastPrice: Number(closed[119][4]),
-                signalHourTime: Number(closed[60][0])
+                signalHourTime: Math.floor(Number(closed[119][0]) / 3600000) * 3600000
               });
             }
           }
@@ -4396,7 +4397,7 @@ async function handleChartClick(param) {
       // Берём общий список 24-часовых тикеров Binance и используем quoteVolume
       // как фильтр минимального оборота за последние 24 часа.
       const tickers24h = await binanceRequest("/fapi/v1/ticker/24hr");
-      const volume24hBySymbol = new Map(
+      volume24hBySymbol = new Map(
         (Array.isArray(tickers24h) ? tickers24h : []).map((ticker) => [
           ticker.symbol,
           Number(ticker.quoteVolume || 0)
