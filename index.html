@@ -59,6 +59,7 @@
     <nav class="main-tabs" aria-label="Разделы CryptoChart">
       <button class="main-tab active" data-main-tab="chart" type="button">Основной график</button>
       <button class="main-tab" data-main-tab="alerts" type="button">Графики уведомлений</button>
+      <button class="main-tab" data-main-tab="volume" type="button">Рост объёма &gt;1000%</button>
     </nav>
 
     <div id="chartWorkspace">
@@ -180,6 +181,37 @@
         <span id="alertChartsPage">Страница 1</span>
         <button id="alertChartsNext" class="secondary-button" type="button" disabled>Вперёд →</button>
       </div>
+    </section>
+
+    <section id="volumeWorkspace" class="volume-workspace hidden">
+      <div class="volume-heading">
+        <div>
+          <h2>Активы с резким ростом объёма</h2>
+          <span id="volumeScanStatus">Сравнение последних 60 завершённых минут с предыдущими 60 минутами.</span>
+        </div>
+        <button id="refreshVolumeSurges" class="secondary-button" type="button">Обновить</button>
+      </div>
+      <div class="volume-summary">
+        <span id="volumeResultsCount">Совпадений: 0</span>
+        <span id="volumeLastScan">Сканирование ещё не выполнялось</span>
+      </div>
+      <div class="volume-table-wrap">
+        <table class="volume-table">
+          <thead>
+            <tr>
+              <th>Актив</th>
+              <th>Объём, последний час</th>
+              <th>Объём, предыдущий час</th>
+              <th>Рост объёма</th>
+              <th>Последняя цена</th>
+            </tr>
+          </thead>
+          <tbody id="volumeSurgesBody">
+            <tr><td colspan="5" class="volume-empty">Откройте вкладку для сканирования рынка.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="volume-footnote">Рынок: Binance USDⓈ-M Futures, бессрочные контракты USDT и USDC. Объём рассчитан в котируемой валюте.</p>
     </section>
 
     <footer class="footer">
