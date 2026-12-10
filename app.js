@@ -386,6 +386,9 @@ let rulerElements = null;
   let alertChartsTotal = 0;
   let alertChartsLoading = false;
   let alertMiniCharts = [];
+  let volumeSurgesLoading = false;
+  let volumeSurgesTimer = null;
+  let volumeSurgesLastResults = [];
 
   let marketTimer = null;
   let lastCandleTime = null;
@@ -4135,7 +4138,7 @@ async function handleChartClick(param) {
   }
 
   function setMainTab(tab) {
-    activeMainTab = tab === "alerts" ? "alerts" : "chart";
+    activeMainTab = ["alerts", "volume"].includes(tab) ? tab : "chart";
 
     $("chartWorkspace")?.classList.toggle(
       "hidden",
@@ -4144,6 +4147,10 @@ async function handleChartClick(param) {
     $("alertsWorkspace")?.classList.toggle(
       "hidden",
       activeMainTab !== "alerts"
+    );
+    $("volumeWorkspace")?.classList.toggle(
+      "hidden",
+      activeMainTab !== "volume"
     );
 
     document.querySelectorAll("[data-main-tab]").forEach((button) => {
@@ -4154,7 +4161,174 @@ async function handleChartClick(param) {
     });
 
     if (activeMainTab === "alerts") {
+      if (volumeSurgesTimer) {
+        clearInterval(volumeSurgesTimer);
+        volumeSurgesTimer = null;
+      }
       loadAlertChartsPage();
+    } else if (activeMainTab === "volume") {
+      scanVolumeSurges();
+      if (!volumeSurgesTimer) {
+        volumeSurgesTimer = setInterval(() => {
+          if (activeMainTab === "volume") scanVolumeSurges();
+        }, 5 * 60 * 1000);
+      }
+    } else if (volumeSurgesTimer) {
+      clearInterval(volumeSurgesTimer);
+      volumeSurgesTimer = null;
+    }
+  }
+
+  function formatVolumeAmount(value, quoteAsset) {
+    return `${Number(value).toLocaleString("ru-RU", {
+      notation: "compact",
+      maximumFractionDigits: 2
+    })} ${quoteAsset}`;
+  }
+
+  function renderVolumeSurges(results, scanTime, scannedCount, failedCount) {
+    const body = $("volumeSurgesBody");
+    if (!body) return;
+
+    body.innerHTML = "";
+    setText("volumeResultsCount", `Совпадений: ${results.length}`);
+    setText(
+      "volumeLastScan",
+      `Проверено пар: ${scannedCount}${failedCount ? ` · ошибок: ${failedCount}` : ""} · ${new Date(scanTime).toLocaleTimeString("ru-RU")}`
+    );
+
+    if (!results.length) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 5;
+      cell.className = "volume-empty";
+      cell.textContent = failedCount
+        ? "Подходящих активов не найдено. Часть пар не удалось проверить — попробуйте обновить."
+        : "Сейчас нет активов с ростом объёма более 1000%.";
+      row.appendChild(cell);
+      body.appendChild(row);
+      return;
+    }
+
+    results.forEach((item) => {
+      const row = document.createElement("tr");
+      const symbolCell = document.createElement("td");
+      symbolCell.className = "volume-symbol";
+      symbolCell.textContent = item.symbol;
+
+      const currentCell = document.createElement("td");
+      currentCell.textContent = formatVolumeAmount(item.currentVolume, item.quoteAsset);
+
+      const previousCell = document.createElement("td");
+      previousCell.textContent = formatVolumeAmount(item.previousVolume, item.quoteAsset);
+
+      const growthCell = document.createElement("td");
+      growthCell.className = "volume-growth";
+      growthCell.textContent = `+${item.growthPercent.toLocaleString("ru-RU", { maximumFractionDigits: 1 })}%`;
+
+      const priceCell = document.createElement("td");
+      priceCell.textContent = formatPrice(item.lastPrice);
+
+      row.append(symbolCell, currentCell, previousCell, growthCell, priceCell);
+      body.appendChild(row);
+    });
+  }
+
+  async function scanVolumeSurges() {
+    if (volumeSurgesLoading) return;
+
+    const body = $("volumeSurgesBody");
+    if (!body) return;
+    if (!symbols.length) {
+      body.innerHTML = '<tr><td colspan="5" class="volume-empty">Список торговых пар ещё загружается.</td></tr>';
+      return;
+    }
+
+    volumeSurgesLoading = true;
+    const refreshButton = $("refreshVolumeSurges");
+    if (refreshButton) refreshButton.disabled = true;
+
+    const scanStartedAt = Date.now();
+    const scanSymbols = [...symbols];
+    const results = [];
+    let nextIndex = 0;
+    let completed = 0;
+    let failed = 0;
+
+    setText("volumeScanStatus", `Сканирование 0 из ${scanSymbols.length} пар. Сравниваем два последовательных часа.`);
+    if (body.children.length === 0 || !volumeSurgesLastResults.length) {
+      body.innerHTML = '<tr><td colspan="5" class="volume-empty">Идёт проверка объёмов по всем фьючерсным парам Binance...</td></tr>';
+    }
+
+    const worker = async () => {
+      while (true) {
+        const index = nextIndex++;
+        if (index >= scanSymbols.length) return;
+        const symbol = scanSymbols[index];
+
+        try {
+          // Берём 121 минутную свечу: 120 последних закрытых минут
+          // и, если она уже началась, одну текущую незакрытую свечу.
+          const raw = await binanceRequest(
+            `/fapi/v1/klines?symbol=${encodeURIComponent(symbol)}&interval=1m&limit=121`
+          );
+
+          const closed = Array.isArray(raw)
+            ? raw.filter((candle) => Number(candle[6]) < scanStartedAt).slice(-120)
+            : [];
+
+          if (closed.length === 120) {
+            const previousHour = closed.slice(0, 60).reduce(
+              (sum, candle) => sum + Number(candle[7] || 0),
+              0
+            );
+            const currentHour = closed.slice(60, 120).reduce(
+              (sum, candle) => sum + Number(candle[7] || 0),
+              0
+            );
+
+            if (previousHour > 0 && currentHour > previousHour * 11) {
+              const quoteAsset = symbol.endsWith("USDC") ? "USDC" : "USDT";
+              results.push({
+                symbol,
+                quoteAsset,
+                currentVolume: currentHour,
+                previousVolume: previousHour,
+                growthPercent: ((currentHour - previousHour) / previousHour) * 100,
+                lastPrice: Number(closed[119][4])
+              });
+            }
+          }
+        } catch (error) {
+          failed++;
+          console.warn(`Volume scan failed for ${symbol}:`, error);
+        } finally {
+          completed++;
+          if (completed % 10 === 0 || completed === scanSymbols.length) {
+            setText(
+              "volumeScanStatus",
+              `Сканирование ${completed} из ${scanSymbols.length} пар...`
+            );
+          }
+        }
+      }
+    };
+
+    try {
+      await Promise.all(Array.from({ length: Math.min(10, scanSymbols.length) }, () => worker()));
+      results.sort((a, b) => b.growthPercent - a.growthPercent);
+      volumeSurgesLastResults = results;
+      renderVolumeSurges(results, scanStartedAt, completed, failed);
+      setText(
+        "volumeScanStatus",
+        "Условие: рост объёма за последние 60 закрытых минут более чем на 1000% относительно предыдущих 60 минут."
+      );
+    } catch (error) {
+      console.error("Volume surge scan error:", error);
+      setText("volumeScanStatus", "Не удалось завершить сканирование. Попробуйте обновить.");
+    } finally {
+      volumeSurgesLoading = false;
+      if (refreshButton) refreshButton.disabled = false;
     }
   }
 
@@ -5132,6 +5306,10 @@ const expiresAt = new Date(
 
     $("refreshAlertCharts")?.addEventListener("click", () => {
       loadAlertChartsPage();
+    });
+
+    $("refreshVolumeSurges")?.addEventListener("click", () => {
+      scanVolumeSurges();
     });
 
     $("alertChartsPrev")?.addEventListener("click", () => {
