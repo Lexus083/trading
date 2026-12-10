@@ -4431,9 +4431,12 @@ async function handleChartClick(param) {
 
       if (isVolumeTab()) {
         renderVolumeSurges(results, scanStartedAt, completed, failed);
-        markCurrentVolumeSignalsSeen();
-      } else if (newSignalCount > 0) {
+      }
+
+      if (newSignalCount > 0 && !(isVolumeTab() && document.visibilityState === "visible")) {
         startVolumeSignalTitleAlert(newSignalCount);
+      } else if (isVolumeTab() && document.visibilityState === "visible") {
+        markCurrentVolumeSignalsSeen();
       }
 
       setText(
