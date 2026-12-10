@@ -4317,11 +4317,12 @@ async function handleChartClick(param) {
               0
             );
 
-            // Дополнительный фильтр: объём за последний закрытый час не менее 10 млн USDT.
+            // Минимальный оборот за последние 24 часа — 10 млн USDT.
             // Для USDC-контрактов считаем USDC приблизительно эквивалентным USDT.
+            const volume24h = volume24hBySymbol.get(symbol) || 0;
             if (
               previousHour > 0 &&
-              currentHour >= 10_000_000 &&
+              volume24h >= 10_000_000 &&
               currentHour > previousHour * 2
             ) {
               const quoteAsset = symbol.endsWith("USDC") ? "USDC" : "USDT";
@@ -4351,13 +4352,23 @@ async function handleChartClick(param) {
     };
 
     try {
+      // Берём общий список 24-часовых тикеров Binance и используем quoteVolume
+      // как фильтр минимального оборота за последние 24 часа.
+      const tickers24h = await binanceRequest("/fapi/v1/ticker/24hr");
+      const volume24hBySymbol = new Map(
+        (Array.isArray(tickers24h) ? tickers24h : []).map((ticker) => [
+          ticker.symbol,
+          Number(ticker.quoteVolume || 0)
+        ])
+      );
+
       await Promise.all(Array.from({ length: Math.min(10, scanSymbols.length) }, () => worker()));
       results.sort((a, b) => b.growthPercent - a.growthPercent);
       volumeSurgesLastResults = results;
       renderVolumeSurges(results, scanStartedAt, completed, failed);
       setText(
         "volumeScanStatus",
-        "Показаны активы с ростом объёма выше выбранного порога и объёмом не менее 10 млн USDT за последний закрытый час. Сравниваются два последовательных часа."
+        "Показаны активы с ростом объёма выше выбранного порога и оборотом не менее 10 млн USDT за последние 24 часа. Рост сравнивается по двум последовательным закрытым часам."
       );
     } catch (error) {
       console.error("Volume surge scan error:", error);
