@@ -389,6 +389,13 @@ let rulerElements = null;
   let volumeSurgesLoading = false;
   let volumeSurgesTimer = null;
   let volumeSurgesLastResults = [];
+  let volumeSurgesLastScanAt = 0;
+  let volumeSurgesHasBaseline = false;
+  let volumeSurgesSeenKeys = new Set();
+  let volumeSignalTitleTimer = null;
+  let volumeSignalTitleVisible = false;
+  let pendingVolumeSignalCount = 0;
+  const BASE_DOCUMENT_TITLE = document.title || "CryptoChart";
 
   let marketTimer = null;
   let lastCandleTime = null;
@@ -4145,6 +4152,48 @@ async function handleChartClick(param) {
     return tab === "volume1000" ? 1000 : tab === "volume500" ? 500 : 100;
   }
 
+  function stopVolumeSignalTitleAlert() {
+    if (volumeSignalTitleTimer) {
+      clearInterval(volumeSignalTitleTimer);
+      volumeSignalTitleTimer = null;
+    }
+    volumeSignalTitleVisible = false;
+    pendingVolumeSignalCount = 0;
+    document.title = BASE_DOCUMENT_TITLE;
+  }
+
+  function startVolumeSignalTitleAlert(count) {
+    pendingVolumeSignalCount = Math.max(pendingVolumeSignalCount, count);
+    if (volumeSignalTitleTimer) return;
+
+    const alertTitle = () => `🔔 Новый сигнал (${pendingVolumeSignalCount}) — CryptoChart`;
+    volumeSignalTitleVisible = true;
+    document.title = alertTitle();
+
+    volumeSignalTitleTimer = setInterval(() => {
+      volumeSignalTitleVisible = !volumeSignalTitleVisible;
+      document.title = volumeSignalTitleVisible
+        ? alertTitle()
+        : BASE_DOCUMENT_TITLE;
+    }, 1000);
+  }
+
+  function markCurrentVolumeSignalsSeen() {
+    volumeSurgesLastResults.forEach((item) => {
+      volumeSurgesSeenKeys.add(`${item.symbol}:${item.signalHourTime}`);
+    });
+    stopVolumeSignalTitleAlert();
+  }
+
+  function startVolumeSurgesPolling() {
+    if (volumeSurgesTimer) clearInterval(volumeSurgesTimer);
+
+    scanVolumeSurges();
+    volumeSurgesTimer = setInterval(() => {
+      scanVolumeSurges();
+    }, 5 * 60 * 1000);
+  }
+
   function setMainTab(tab) {
     activeMainTab = ["alerts", "volume1000", "volume500", "volume100"].includes(tab)
       ? tab
@@ -4171,25 +4220,16 @@ async function handleChartClick(param) {
     });
 
     if (activeMainTab === "alerts") {
-      if (volumeSurgesTimer) {
-        clearInterval(volumeSurgesTimer);
-        volumeSurgesTimer = null;
-      }
       loadAlertChartsPage();
     } else if (isVolumeTab()) {
-      setText("volumeScanStatus", `Порог этой вкладки: рост более чем на ${getVolumeThreshold()}% за последний час.`);
+      markCurrentVolumeSignalsSeen();
+      setText("volumeScanStatus", `Порог этой вкладки: рост более чем на ${getVolumeThreshold()}% за последний час. Фоновое обновление — каждые 5 минут.`);
       if (volumeSurgesLastResults.length) {
-        renderVolumeSurges(volumeSurgesLastResults, Date.now(), 0, 0);
+        renderVolumeSurges(volumeSurgesLastResults, volumeSurgesLastScanAt || Date.now(), symbols.length, 0);
       }
-      scanVolumeSurges();
-      if (!volumeSurgesTimer) {
-        volumeSurgesTimer = setInterval(() => {
-          if (isVolumeTab()) scanVolumeSurges();
-        }, 5 * 60 * 1000);
+      if (!volumeSurgesLastScanAt || Date.now() - volumeSurgesLastScanAt >= 5 * 60 * 1000) {
+        scanVolumeSurges();
       }
-    } else if (volumeSurgesTimer) {
-      clearInterval(volumeSurgesTimer);
-      volumeSurgesTimer = null;
     }
   }
 
@@ -4332,7 +4372,8 @@ async function handleChartClick(param) {
                 currentVolume: currentHour,
                 previousVolume: previousHour,
                 growthPercent: ((currentHour - previousHour) / previousHour) * 100,
-                lastPrice: Number(closed[119][4])
+                lastPrice: Number(closed[119][4]),
+                signalHourTime: Number(closed[60][0])
               });
             }
           }
@@ -4364,11 +4405,40 @@ async function handleChartClick(param) {
 
       await Promise.all(Array.from({ length: Math.min(10, scanSymbols.length) }, () => worker()));
       results.sort((a, b) => b.growthPercent - a.growthPercent);
+
+      let newSignalCount = 0;
+      if (volumeSurgesHasBaseline) {
+        for (const item of results) {
+          const signalKey = `${item.symbol}:${item.signalHourTime}`;
+          if (!volumeSurgesSeenKeys.has(signalKey)) {
+            newSignalCount++;
+          }
+          volumeSurgesSeenKeys.add(signalKey);
+        }
+      } else {
+        results.forEach((item) => {
+          volumeSurgesSeenKeys.add(`${item.symbol}:${item.signalHourTime}`);
+        });
+        volumeSurgesHasBaseline = true;
+      }
+
+      if (volumeSurgesSeenKeys.size > 5000) {
+        volumeSurgesSeenKeys = new Set(Array.from(volumeSurgesSeenKeys).slice(-3000));
+      }
+
       volumeSurgesLastResults = results;
-      renderVolumeSurges(results, scanStartedAt, completed, failed);
+      volumeSurgesLastScanAt = scanStartedAt;
+
+      if (isVolumeTab()) {
+        renderVolumeSurges(results, scanStartedAt, completed, failed);
+        markCurrentVolumeSignalsSeen();
+      } else if (newSignalCount > 0) {
+        startVolumeSignalTitleAlert(newSignalCount);
+      }
+
       setText(
         "volumeScanStatus",
-        "Показаны активы с ростом объёма выше выбранного порога и оборотом не менее 10 млн USDT за последние 24 часа. Рост сравнивается по двум последовательным закрытым часам."
+        "Показаны активы с ростом объёма выше выбранного порога и оборотом не менее 10 млн USDT за последние 24 часа. Рост сравнивается по двум последовательным закрытым часам. Фоновое обновление — каждые 5 минут."
       );
     } catch (error) {
       console.error("Volume surge scan error:", error);
@@ -5374,6 +5444,23 @@ const expiresAt = new Date(
       }
     });
 
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        if (isVolumeTab()) {
+          markCurrentVolumeSignalsSeen();
+        }
+        if (!volumeSurgesLastScanAt || Date.now() - volumeSurgesLastScanAt >= 5 * 60 * 1000) {
+          scanVolumeSurges();
+        }
+      }
+    });
+
+    window.addEventListener("focus", () => {
+      if (!volumeSurgesLastScanAt || Date.now() - volumeSurgesLastScanAt >= 5 * 60 * 1000) {
+        scanVolumeSurges();
+      }
+    });
+
     window.addEventListener("resize", () => {
       alertMiniCharts.forEach((item) => {
         if (item.container?.clientWidth) {
@@ -5418,6 +5505,8 @@ const expiresAt = new Date(
     if (!chartReady) return;
 
     await loadSymbols();
+
+    startVolumeSurgesPolling();
 
     updateSymbolInterface();
     updateIntervalInterface();
