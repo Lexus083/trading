@@ -1,0 +1,111 @@
+(() => {
+"use strict";
+const TFS=[["5m",300000],["15m",900000],["30m",1800000],["1h",3600000],["2h",7200000],["4h",14400000]];
+const LIMIT=1500, BASE=300000, history=new Map(), signals=[], lastRun=new Map(), emitted=new Map(), sockets=[];
+let symbols=[], started=false, seeding=false, generation=0;
+const $=id=>document.getElementById(id), wait=ms=>new Promise(r=>setTimeout(r,ms));
+const price=v=>Number(v).toLocaleString("ru-RU",{maximumFractionDigits:v>=1000?2:v>=1?5:8});
+const volume=v=>Number(v||0).toLocaleString("ru-RU",{notation:"compact",maximumFractionDigits:2});
+function status(s){if($("formationsStatus"))$("formationsStatus").textContent=s;}
+async function getHistory(symbol){
+ const path="/fapi/v1/klines?symbol="+encodeURIComponent(symbol)+"&interval=5m&limit="+LIMIT;
+ let error;
+ for(const host of ["https://fapi.binance.com","https://fapi1.binance.com","https://fapi2.binance.com","https://fapi3.binance.com"]){
+  try{const r=await fetch(host+path,{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);return await r.json();}catch(e){error=e;}
+ }
+ throw error||Error("Binance unavailable");
+}
+function merge(symbol,c){
+ let a=history.get(symbol)||[],i=a.findIndex(x=>x.t===c.t);
+ if(i>=0)a[i]=c;else{a.push(c);a.sort((x,y)=>x.t-y.t);}
+ if(a.length>LIMIT)a=a.slice(-LIMIT);
+ history.set(symbol,a);
+}
+function aggregate(a,ms){
+ const m=new Map();
+ for(const c of a){const t=Math.floor(c.t/ms)*ms;let x=m.get(t);
+  if(!x){x={t,o:c.o,h:c.h,l:c.l,c:c.c,v:0};m.set(t,x);}
+  x.h=Math.max(x.h,c.h);x.l=Math.min(x.l,c.l);x.c=c.c;x.v+=c.v;
+ }
+ return [...m.values()].sort((a,b)=>a.t-b.t);
+}
+function pivots(a,key,high,from){
+ const p=[];for(let i=Math.max(2,from);i<a.length-2;i++){let ok=true;
+  for(let j=i-2;j<=i+2;j++){if(i===j)continue;if(high?a[j][key]>a[i][key]:a[j][key]<a[i][key]){ok=false;break;}}
+  if(ok)p.push({i,v:a[i][key]});
+ }return p;
+}
+function levelCluster(p,priceNow){
+ let best=null;for(const x of p){const g=p.filter(y=>Math.abs(y.v-x.v)/x.v<.0035);if(g.length<2)continue;
+  const v=g.reduce((s,y)=>s+y.v,0)/g.length,d=Math.abs(priceNow-v)/v;
+  if(!best||g.length>best.n||(g.length===best.n&&d<best.d))best={v,n:g.length,d};
+ }return best;
+}
+function detect(a){
+ if(a.length<24)return[];
+ const n=a.length,c=a[n-1],prev=a.slice(Math.max(0,n-25),n-1),hi=Math.max(...prev.map(x=>x.h)),lo=Math.min(...prev.map(x=>x.l));
+ const avg=prev.slice(-20).reduce((s,x)=>s+x.v,0)/Math.max(1,Math.min(20,prev.length));
+ const hs=pivots(a,"h",true,n-50),ls=pivots(a,"l",false,n-50),out=[];
+ const rh=levelCluster(hs,c.c),rl=levelCluster(ls,c.c);
+ if(rh&&rh.d<.025)out.push({type:"Повторный тест уровня",dir:c.c>=rh.v?"Вверх":"Вниз",level:rh.v,v:c.v});
+ if(rl&&rl.d<.025)out.push({type:"Повторный тест уровня",dir:c.c>=rl.v?"Вверх":"Вниз",level:rl.v,v:c.v});
+ const width=(hi-lo)/c.c,th=prev.filter(x=>Math.abs(x.h-hi)/hi<.006).length,tl=prev.filter(x=>Math.abs(x.l-lo)/lo<.006).length;
+ if(width<.08&&th>=2&&tl>=2)out.push({type:"Боковой диапазон",dir:"Нейтрально",low:lo,high:hi,v:c.v});
+ if(n>=30){const old=a.slice(-25,-13),cur=a.slice(-13,-1),ow=Math.max(...old.map(x=>x.h))-Math.min(...old.map(x=>x.l)),cw=Math.max(...cur.map(x=>x.h))-Math.min(...cur.map(x=>x.l));
+  const nearH=Math.abs(c.c-hi)/hi<.015,nearL=Math.abs(c.c-lo)/lo<.015;
+  if(ow>0&&cw/ow<.72&&(nearH||nearL))out.push({type:"Сжатие у уровня",dir:nearH?"Вверх":"Вниз",level:nearH?hi:lo,v:c.v});
+ }
+ if(c.c>hi*1.0015&&c.v>avg*1.4)out.push({type:"Пробой консолидации",dir:"Вверх",level:hi,v:c.v});
+ if(c.c<lo*.9985&&c.v>avg*1.4)out.push({type:"Пробой консолидации",dir:"Вниз",level:lo,v:c.v});
+ if(hs.length>=2&&ls.length>=2){const h1=hs[hs.length-2].v,h2=hs[hs.length-1].v,l1=ls[ls.length-2].v,l2=ls[ls.length-1].v;
+  if(h2<h1&&l2>l1&&h2>l2&&(h2-l2)<(h1-l1)*.75)out.push({type:"Сходящиеся трендовые линии",dir:"Сжатие",low:l2,high:h2,v:c.v});
+ }
+ return out;
+}
+function render(){
+ const body=$("formationsBody");if(!body)return;
+ if($("formationsCount"))$("formationsCount").textContent="Сигналов: "+signals.length;
+ if($("formationsUpdated"))$("formationsUpdated").textContent="Обновлено: "+new Date().toLocaleTimeString("ru-RU");
+ body.innerHTML="";
+ if(!signals.length){body.innerHTML='<tr><td colspan="7" class="volume-empty">Формации пока не обнаружены. Идёт анализ рынка.</td></tr>';return;}
+ for(const s of signals){const tr=document.createElement("tr"),vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tf,s.type,s.dir,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),volume(s.v)];
+  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className="formation-type";if(i===4)td.className=s.dir==="Вверх"?"formation-up":s.dir==="Вниз"?"formation-down":"";tr.appendChild(td);});
+  tr.title="Открыть график "+s.symbol;tr.addEventListener("click",()=>{const sel=$("symbolSelect");if(sel){sel.value=s.symbol;sel.dispatchEvent(new Event("change",{bubbles:true}));}document.querySelector('[data-main-tab="chart"]')?.click();});body.appendChild(tr);
+ }
+}
+function analyze(symbol){
+ const now=Date.now();if(now-(lastRun.get(symbol)||0)<12000)return;lastRun.set(symbol,now);
+ const base=history.get(symbol);if(!base||base.length<30)return;
+ for(const [tf,ms] of TFS){const bars=aggregate(base,ms);for(const p of detect(bars)){
+  const edge=p.level!=null?Number(p.level.toPrecision(5)):String(Number((p.low||0).toPrecision(5)))+"-"+String(Number((p.high||0).toPrecision(5)));
+  const key=[symbol,tf,p.type,p.dir,edge].join("|");
+  if(Date.now()-(emitted.get(key)||0)<1800000)continue;emitted.set(key,Date.now());
+  signals.unshift({time:Date.now(),symbol,tf,...p});if(signals.length>300)signals.length=300;render();
+ }}
+}
+function connect(){
+ generation++;const gen=generation;sockets.forEach(s=>{try{s.close();}catch(_){}});sockets.length=0;
+ for(let i=0;i<symbols.length;i+=150){const group=symbols.slice(i,i+150),streams=group.map(s=>s.toLowerCase()+"@kline_5m").join("/");
+  const ws=new WebSocket("wss://fstream.binance.com/stream?streams="+streams);sockets.push(ws);
+  ws.onopen=()=>{if(gen===generation)status("WebSocket подключён · "+symbols.length+" пар · 6 таймфреймов");};
+  ws.onmessage=e=>{try{const k=JSON.parse(e.data).data.k;if(!k)return;merge(k.s,{t:+k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.q,closed:!!k.x});analyze(k.s);}catch(err){console.warn("Formation stream:",err);}};
+  ws.onerror=()=>status("Ошибка WebSocket, выполняется переподключение...");
+  ws.onclose=()=>{if(gen===generation)setTimeout(()=>{if(gen===generation)connect();},5000);};
+ }
+}
+async function seed(){
+ if(seeding)return;seeding=true;let done=0,failed=0;
+ status("Загрузка истории 5m: 0 / "+symbols.length+" · первичный запуск может занять несколько минут.");
+ for(const symbol of symbols){
+  try{const rows=await getHistory(symbol),map=new Map(rows.map(r=>[+r[0],{t:+r[0],o:+r[1],h:+r[2],l:+r[3],c:+r[4],v:+r[7],closed:+r[6]<Date.now()}]));
+   (history.get(symbol)||[]).forEach(c=>map.set(c.t,c));history.set(symbol,[...map.values()].sort((a,b)=>a.t-b.t).slice(-LIMIT));
+  }catch(e){failed++;console.warn("Formation seed failed:",symbol,e);}
+  done++;if(done%10===0||done===symbols.length)status("История: "+done+" / "+symbols.length+(failed?" · ошибок "+failed:"")+" · поток уже работает");
+  analyze(symbol);await wait(310);
+ }
+ seeding=false;status("Сканирование активно · "+(symbols.length-failed)+" пар · 5m / 15m / 30m / 1h / 2h / 4h · WebSocket");
+}
+function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();seed();}
+window.addEventListener("cryptochart:symbols-ready",e=>start(e.detail?.symbols||[]));
+$("refreshFormations")?.addEventListener("click",()=>{if(symbols.length){connect();status("WebSocket переподключён, история сохранена.");}});
+})();
