@@ -57,8 +57,8 @@ function detect(a){
  }
  if(c.c>hi*1.0015&&c.v>avg*1.4)out.push({type:"Пробой консолидации",dir:"Вверх",level:hi,touches:2,v:c.v,volumeRatio:avg?c.v/avg:1});
  if(c.c<lo*.9985&&c.v>avg*1.4)out.push({type:"Пробой консолидации",dir:"Вниз",level:lo,touches:2,v:c.v,volumeRatio:avg?c.v/avg:1});
- if(hs.length>=2&&ls.length>=2){const h1=hs[hs.length-2].v,h2=hs[hs.length-1].v,l1=ls[ls.length-2].v,l2=ls[ls.length-1].v;
-  if(h2<h1&&l2>l1&&h2>l2&&(h2-l2)<(h1-l1)*.75)out.push({type:"Сходящиеся трендовые линии",dir:"Сжатие",low:l2,high:h2,touches:hs.length+ls.length,contraction:1-(h2-l2)/(h1-l1),v:c.v,volumeRatio:avg?c.v/avg:1});
+ if(hs.length>=2&&ls.length>=2){const hp=hs.slice(-2),lp=ls.slice(-2),h1=hp[0].v,h2=hp[1].v,l1=lp[0].v,l2=lp[1].v;
+  if(h2<h1&&l2>l1&&h2>l2&&(h2-l2)<(h1-l1)*.75)out.push({type:"Сходящиеся трендовые линии",dir:"Сжатие",low:l2,high:h2,upperLine:hp.map(x=>({time:Math.floor(a[x.i].t/1000),price:x.v})),lowerLine:lp.map(x=>({time:Math.floor(a[x.i].t/1000),price:x.v})),touches:hs.length+ls.length,contraction:1-(h2-l2)/(h1-l1),v:c.v,volumeRatio:avg?c.v/avg:1});
  }
  return out;
 }
@@ -95,13 +95,14 @@ function render(){
  if(!shown.length){body.innerHTML='<tr><td colspan="9" class="volume-empty">Подходящих формаций нет. Можно снизить минимальный балл или изменить фильтры.</td></tr>';return;}
  for(const s of shown){const tr=document.createElement("tr"),vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tfs,s.type,s.dir,s.stage,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),String(s.score),volume(s.v)];
   vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className="formation-type";if(i===4)td.className=s.dir==="Вверх"?"formation-up":s.dir==="Вниз"?"formation-down":"";if(i===7)td.className=s.score>=80?"formation-score-high":"formation-score-medium";tr.appendChild(td);});
-  tr.title="Открыть график "+s.symbol;tr.addEventListener("click",()=>{const sel=$("symbolSelect");if(sel){sel.value=s.symbol;sel.dispatchEvent(new Event("change",{bubbles:true}));}document.querySelector('[data-main-tab="chart"]')?.click();});body.appendChild(tr);
+  tr.title="Открыть график "+s.symbol;tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart(s);});body.appendChild(tr);
  }
 }
 function analyze(symbol){
  const now=Date.now();if(now-(lastRun.get(symbol)||0)<12000)return;lastRun.set(symbol,now);
  const base=history.get(symbol);if(!base||base.length<30)return;
  for(const [tf,ms] of TFS){const bars=aggregate(base,ms);for(const p of detect(bars)){
+  p.startTime=Math.floor(bars[Math.max(0,bars.length-45)].t/1000);p.endTime=Math.floor(bars[bars.length-1].t/1000);p.markerTime=p.endTime;
   const edge=p.level!=null?Number(p.level.toPrecision(5)):String(Number((p.low||0).toPrecision(5)))+"-"+String(Number((p.high||0).toPrecision(5)));
   const key=[symbol,tf,p.type,p.dir,edge].join("|");
   if(Date.now()-(emitted.get(key)||0)<1800000)continue;emitted.set(key,Date.now());
