@@ -47,29 +47,54 @@ function detect(a){
  const avg=prev.slice(-20).reduce((s,x)=>s+x.v,0)/Math.max(1,Math.min(20,prev.length));
  const hs=pivots(a,"h",true,n-50),ls=pivots(a,"l",false,n-50),out=[];
  const rh=levelCluster(hs,c.c),rl=levelCluster(ls,c.c);
- if(rh&&rh.d<.025)out.push({type:"Повторный тест уровня",dir:c.c>=rh.v?"Вверх":"Вниз",level:rh.v,v:c.v});
- if(rl&&rl.d<.025)out.push({type:"Повторный тест уровня",dir:c.c>=rl.v?"Вверх":"Вниз",level:rl.v,v:c.v});
+ if(rh&&rh.d<.025)out.push({type:"Повторный тест уровня",dir:c.c>=rh.v?"Вверх":"Вниз",level:rh.v,touches:rh.n,v:c.v,volumeRatio:avg?c.v/avg:1});
+ if(rl&&rl.d<.025)out.push({type:"Повторный тест уровня",dir:c.c>=rl.v?"Вверх":"Вниз",level:rl.v,touches:rl.n,v:c.v,volumeRatio:avg?c.v/avg:1});
  const width=(hi-lo)/c.c,th=prev.filter(x=>Math.abs(x.h-hi)/hi<.006).length,tl=prev.filter(x=>Math.abs(x.l-lo)/lo<.006).length;
- if(width<.08&&th>=2&&tl>=2)out.push({type:"Боковой диапазон",dir:"Нейтрально",low:lo,high:hi,v:c.v});
+ if(width<.08&&th>=2&&tl>=2)out.push({type:"Боковой диапазон",dir:"Нейтрально",low:lo,high:hi,touches:th+tl,contraction:Math.max(0,1-width/.08),v:c.v,volumeRatio:avg?c.v/avg:1});
  if(n>=30){const old=a.slice(-25,-13),cur=a.slice(-13,-1),ow=Math.max(...old.map(x=>x.h))-Math.min(...old.map(x=>x.l)),cw=Math.max(...cur.map(x=>x.h))-Math.min(...cur.map(x=>x.l));
   const nearH=Math.abs(c.c-hi)/hi<.015,nearL=Math.abs(c.c-lo)/lo<.015;
-  if(ow>0&&cw/ow<.72&&(nearH||nearL))out.push({type:"Сжатие у уровня",dir:nearH?"Вверх":"Вниз",level:nearH?hi:lo,v:c.v});
+  if(ow>0&&cw/ow<.72&&(nearH||nearL))out.push({type:"Сжатие у уровня",dir:nearH?"Вверх":"Вниз",level:nearH?hi:lo,touches:2,contraction:1-cw/ow,v:c.v,volumeRatio:avg?c.v/avg:1});
  }
- if(c.c>hi*1.0015&&c.v>avg*1.4)out.push({type:"Пробой консолидации",dir:"Вверх",level:hi,v:c.v});
- if(c.c<lo*.9985&&c.v>avg*1.4)out.push({type:"Пробой консолидации",dir:"Вниз",level:lo,v:c.v});
+ if(c.c>hi*1.0015&&c.v>avg*1.4)out.push({type:"Пробой консолидации",dir:"Вверх",level:hi,touches:2,v:c.v,volumeRatio:avg?c.v/avg:1});
+ if(c.c<lo*.9985&&c.v>avg*1.4)out.push({type:"Пробой консолидации",dir:"Вниз",level:lo,touches:2,v:c.v,volumeRatio:avg?c.v/avg:1});
  if(hs.length>=2&&ls.length>=2){const h1=hs[hs.length-2].v,h2=hs[hs.length-1].v,l1=ls[ls.length-2].v,l2=ls[ls.length-1].v;
-  if(h2<h1&&l2>l1&&h2>l2&&(h2-l2)<(h1-l1)*.75)out.push({type:"Сходящиеся трендовые линии",dir:"Сжатие",low:l2,high:h2,v:c.v});
+  if(h2<h1&&l2>l1&&h2>l2&&(h2-l2)<(h1-l1)*.75)out.push({type:"Сходящиеся трендовые линии",dir:"Сжатие",low:l2,high:h2,touches:hs.length+ls.length,contraction:1-(h2-l2)/(h1-l1),v:c.v,volumeRatio:avg?c.v/avg:1});
  }
  return out;
 }
+function scoreSignal(p,tf,bars){
+ const base={"Пробой консолидации":55,"Повторный тест уровня":38,"Боковой диапазон":35,"Сжатие у уровня":43,"Сходящиеся трендовые линии":45}[p.type]||30;
+ const touchBonus=Math.min(20,Math.max(0,(p.touches||0)-2)*5);
+ const contractionBonus=Math.min(15,Math.max(0,p.contraction||0)*25);
+ const volumeBonus=Math.min(15,Math.max(0,((p.volumeRatio||1)-1)*10));
+ const durationBonus=Math.min(10,Math.max(0,bars.length-24)*.25);
+ return Math.min(100,Math.round(base+touchBonus+contractionBonus+volumeBonus+durationBonus));
+}
+function stageOf(p){
+ if(p.type==="Пробой консолидации")return "Пробой подтверждён";
+ if(p.type==="Сжатие у уровня"||p.type==="Сходящиеся трендовые линии")return "Готова к пробою";
+ return "Формируется";
+}
+function groupedSignals(){
+ const groups=[];
+ for(const s of signals){
+  const mid=s.level!=null?s.level:(s.low+s.high)/2;
+  let g=groups.find(x=>x.symbol===s.symbol&&x.type===s.type&&x.dir===s.dir&&((x.mid&&mid&&Math.abs(x.mid-mid)/mid<.006)||(!x.mid&&!mid)));
+  if(!g){g={...s,mid,tfs:new Set([s.tf]),score:s.score,stage:s.stage,records:[s]};groups.push(g);}
+  else{g.tfs.add(s.tf);g.records.push(s);if(s.score>g.score){g.score=s.score;g.stage=s.stage;g.bestTf=s.tf;}if(s.tf==="4h"||(!g.bestTf&&s.tf==="2h")||(!g.bestTf&&s.tf==="1h"))g.bestTf=s.tf;}
+ }
+ return groups.map(g=>({...g,tf:g.bestTf||g.tf,tfs:[...g.tfs].sort((a,b)=>TFS.findIndex(x=>x[0]===b)-TFS.findIndex(x=>x[0]===a)).join(", ")})).sort((a,b)=>b.score-a.score||b.time-a.time);
+}
 function render(){
  const body=$("formationsBody");if(!body)return;
- if($("formationsCount"))$("formationsCount").textContent="Сигналов: "+signals.length;
+ const all=groupedSignals(),min=Number($("formationMinScore")?.value||60),type=$("formationTypeFilter")?.value||"all",tf=$("formationTfFilter")?.value||"all",stage=$("formationStageFilter")?.value||"all";
+ const shown=all.filter(s=>s.score>=min&&(type==="all"||s.type===type)&&(tf==="all"||s.tfs.split(", ").includes(tf))&&(stage==="all"||s.stage===stage));
+ if($("formationsCount"))$("formationsCount").textContent="Показано: "+shown.length+" · Всего групп: "+all.length+" · Скрыто слабых: "+all.filter(s=>s.score<min).length;
  if($("formationsUpdated"))$("formationsUpdated").textContent="Обновлено: "+new Date().toLocaleTimeString("ru-RU");
  body.innerHTML="";
- if(!signals.length){body.innerHTML='<tr><td colspan="7" class="volume-empty">Формации пока не обнаружены. Идёт анализ рынка.</td></tr>';return;}
- for(const s of signals){const tr=document.createElement("tr"),vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tf,s.type,s.dir,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),volume(s.v)];
-  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className="formation-type";if(i===4)td.className=s.dir==="Вверх"?"formation-up":s.dir==="Вниз"?"formation-down":"";tr.appendChild(td);});
+ if(!shown.length){body.innerHTML='<tr><td colspan="9" class="volume-empty">Подходящих формаций нет. Можно снизить минимальный балл или изменить фильтры.</td></tr>';return;}
+ for(const s of shown){const tr=document.createElement("tr"),vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tfs,s.type,s.dir,s.stage,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),String(s.score),volume(s.v)];
+  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className="formation-type";if(i===4)td.className=s.dir==="Вверх"?"formation-up":s.dir==="Вниз"?"formation-down":"";if(i===7)td.className=s.score>=80?"formation-score-high":"formation-score-medium";tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;tr.addEventListener("click",()=>{const sel=$("symbolSelect");if(sel){sel.value=s.symbol;sel.dispatchEvent(new Event("change",{bubbles:true}));}document.querySelector('[data-main-tab="chart"]')?.click();});body.appendChild(tr);
  }
 }
@@ -80,7 +105,8 @@ function analyze(symbol){
   const edge=p.level!=null?Number(p.level.toPrecision(5)):String(Number((p.low||0).toPrecision(5)))+"-"+String(Number((p.high||0).toPrecision(5)));
   const key=[symbol,tf,p.type,p.dir,edge].join("|");
   if(Date.now()-(emitted.get(key)||0)<1800000)continue;emitted.set(key,Date.now());
-  signals.unshift({time:Date.now(),symbol,tf,...p});if(signals.length>300)signals.length=300;render();
+  const score=scoreSignal(p,tf,bars);if(score<60)continue;
+  signals.unshift({time:Date.now(),symbol,tf,...p,score,stage:stageOf(p)});if(signals.length>1500)signals.length=1500;render();
  }}
 }
 function connect(){
@@ -107,5 +133,6 @@ async function seed(){
 }
 function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();seed();}
 window.addEventListener("cryptochart:symbols-ready",e=>start(e.detail?.symbols||[]));
+for(const id of ["formationMinScore","formationTypeFilter","formationTfFilter","formationStageFilter"])$(id)?.addEventListener("change",render);
 $("refreshFormations")?.addEventListener("click",()=>{if(symbols.length){connect();status("WebSocket переподключён, история сохранена.");}});
 })();
