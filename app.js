@@ -20,7 +20,7 @@
     "https://fapi3.binance.com"
   ];
 
-  const INTERVALS = ["1m", "5m", "15m", "1h", "4h", "1d"];
+  const INTERVALS = ["1m", "5m", "15m", "30m", "1h", "2h", "4h", "1d"];
   const HISTORY_LIMIT = 2500;
   const UPDATE_INTERVAL = 15000;
   const DRAWINGS_INTERVAL = "ALL";
@@ -362,6 +362,8 @@ function detectAutomaticTrendlineBreakout(
   let hourlyLevelsRequestId = 0;
   let hourlyLevelsTimer = null;
   let renderedDrawingSeries = [];
+  let formationOverlaySeries = [];
+  let formationOverlayLines = [];
 
 let activeTool = "cursor";
 let drawingStart = null;
@@ -961,7 +963,9 @@ data.symbols.forEach((item) => {
       "1m": "1 минута",
       "5m": "5 минут",
       "15m": "15 минут",
+      "30m": "30 минут",
       "1h": "1 час",
+      "2h": "2 часа",
       "4h": "4 часа",
       "1d": "1 день"
     };
@@ -1222,6 +1226,7 @@ async function loadMarketData() {
     chart.timeScale().fitContent();
 
     renderDrawings();
+    if (window.pendingCryptoFormation) renderFormationOverlay(window.pendingCryptoFormation);
 
     setChartLoading(false);
     setConnectionStatus("Binance Futures", "connected");
@@ -5323,6 +5328,93 @@ const expiresAt = new Date(
       console.error("Auth initialization error:", error);
     }
   }
+
+  function clearFormationOverlay() {
+    if (chart) formationOverlaySeries.forEach(series => {
+      try { if (series._markerPlugin) series._markerPlugin.detach(); else chart.removeSeries(series); } catch (_) {}
+    });
+    formationOverlaySeries = [];
+    if (candleSeries) formationOverlayLines.forEach(line => {
+      try { candleSeries.removePriceLine(line); } catch (_) {}
+    });
+    formationOverlayLines = [];
+    if (window.pendingCryptoFormation) window.pendingCryptoFormation = null;
+    const label = $("formationChartLabel");
+    if (label) label.remove();
+  }
+
+  function renderFormationOverlay(item) {
+    if (!chart || !candleSeries || !candles.length || !item) return;
+    clearFormationOverlay();
+    window.pendingCryptoFormation = item;
+    const color = item.type === "Пробой консолидации" ? "#00c853" :
+      item.dir === "Вниз" ? "#ff5252" : "#f0b90b";
+    const start = Number(item.startTime);
+    const end = Number(item.endTime);
+    const firstTime = Number.isFinite(start) ? start : candles[Math.max(0, candles.length - 45)].time;
+    const lastTime = Number.isFinite(end) ? end : candles[candles.length - 1].time;
+    const line = (points, lineColor = color, style = LightweightCharts.LineStyle.Solid, width = 3) => {
+      const valid = points.filter(p => Number.isFinite(p.time) && Number.isFinite(p.value) && p.value > 0);
+      if (valid.length < 2) return;
+      const s = chart.addSeries(LightweightCharts.LineSeries, {
+        color: lineColor, lineWidth: width, lineStyle: style,
+        crosshairMarkerVisible: false, lastValueVisible: false, priceLineVisible: false
+      });
+      s.setData(valid.sort((x,y)=>x.time-y.time));
+      formationOverlaySeries.push(s);
+    };
+    if (item.type === "Сходящиеся трендовые линии" && item.upperLine && item.lowerLine) {
+      line(item.upperLine.map(p=>({time:p.time,value:p.price})), "#ff5252", LightweightCharts.LineStyle.Solid, 3);
+      line(item.lowerLine.map(p=>({time:p.time,value:p.price})), "#00c853", LightweightCharts.LineStyle.Solid, 3);
+    } else if (item.low != null && item.high != null) {
+      line([{time:firstTime,value:Number(item.high)},{time:lastTime,value:Number(item.high)}], "#ff5252");
+      line([{time:firstTime,value:Number(item.low)},{time:lastTime,value:Number(item.low)}], "#00c853");
+      line([{time:firstTime,value:Number(item.low)},{time:firstTime,value:Number(item.high)}], color, LightweightCharts.LineStyle.Dashed, 2);
+      line([{time:lastTime,value:Number(item.low)},{time:lastTime,value:Number(item.high)}], color, LightweightCharts.LineStyle.Dashed, 2);
+    } else if (item.level != null) {
+      const price = Number(item.level);
+      const priceLine = candleSeries.createPriceLine({
+        price, color, lineWidth: 3, lineStyle: LightweightCharts.LineStyle.Solid,
+        axisLabelVisible: true, title: item.type.toUpperCase()
+      });
+      formationOverlayLines.push(priceLine);
+      line([{time:firstTime,value:price},{time:lastTime,value:price}], color, LightweightCharts.LineStyle.Dashed, 2);
+    }
+    const markerTime = Number(item.markerTime || lastTime);
+    const markerCandle = candles.find(c => c.time === markerTime) || candles[candles.length-1];
+    if (markerCandle && typeof LightweightCharts.createSeriesMarkers === "function") {
+      const up = item.dir === "Вверх";
+      const markers = LightweightCharts.createSeriesMarkers(candleSeries, [{
+        time: markerCandle.time, position: up ? "belowBar" : "aboveBar",
+        color, shape: up ? "arrowUp" : "arrowDown",
+        text: item.type === "Пробой консолидации" ? "ПРОБОЙ" : "ФОРМАЦИЯ"
+      }]);
+      formationOverlaySeries.push({ _markerPlugin: markers });
+    }
+    const heading = document.querySelector(".chart-heading");
+    if (heading) {
+      const badge = document.createElement("div");
+      badge.id = "formationChartLabel";
+      badge.className = "formation-chart-label";
+      badge.textContent = "ФОРМАЦИЯ: " + item.type + " · " + item.dir + " · " + item.tf;
+      heading.appendChild(badge);
+    }
+    try {
+      chart.timeScale().setVisibleRange({
+        from: Math.max(candles[0].time, firstTime),
+        to: Math.min(candles[candles.length-1].time, lastTime + Math.max(1, Math.round((lastTime-firstTime)*0.2)))
+      });
+    } catch (_) { chart.timeScale().fitContent(); }
+  }
+
+  window.openFormationOnChart = async function(item) {
+    if (!item || !item.symbol || !item.tf) return;
+    window.pendingCryptoFormation = item;
+    setMainTab("chart");
+    if (currentSymbol !== item.symbol) await changeSymbol(item.symbol);
+    if (currentInterval !== item.tf) await changeInterval(item.tf);
+    if (!isLoadingMarket && candles.length) renderFormationOverlay(item);
+  };
 
   // ============================================================
   // Event listeners
