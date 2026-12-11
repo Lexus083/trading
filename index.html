@@ -195,13 +195,27 @@
         <button id="refreshFormations" class="secondary-button" type="button">Переподключить</button>
       </div>
       <div class="formations-summary">
-        <span id="formationsCount">Сигналов: 0</span>
+        <span id="formationsCount">Показано: 0 · Всего групп: 0</span>
         <span id="formationsUpdated">Данные обновляются в реальном времени</span>
+      </div>
+      <div class="formations-filters">
+        <label>Минимальный балл
+          <select id="formationMinScore"><option value="60" selected>60+</option><option value="70">70+</option><option value="80">80+</option></select>
+        </label>
+        <label>Формация
+          <select id="formationTypeFilter"><option value="all">Все типы</option><option>Повторный тест уровня</option><option>Боковой диапазон</option><option>Сжатие у уровня</option><option>Пробой консолидации</option><option>Сходящиеся трендовые линии</option></select>
+        </label>
+        <label>Таймфрейм
+          <select id="formationTfFilter"><option value="all">Все ТФ</option><option>5m</option><option>15m</option><option>30m</option><option>1h</option><option>2h</option><option>4h</option></select>
+        </label>
+        <label>Стадия
+          <select id="formationStageFilter"><option value="all">Все стадии</option><option>Формируется</option><option>Готова к пробою</option><option>Пробой подтверждён</option></select>
+        </label>
       </div>
       <div class="formations-table-wrap">
         <table class="formations-table">
-          <thead><tr><th>Время</th><th>Пара</th><th>ТФ</th><th>Формация</th><th>Направление</th><th>Границы / уровень</th><th>Объём</th></tr></thead>
-          <tbody id="formationsBody"><tr><td colspan="7" class="volume-empty">Сканер запускается после загрузки списка пар.</td></tr></tbody>
+          <thead><tr><th>Время</th><th>Пара</th><th>ТФ</th><th>Формация</th><th>Направление</th><th>Стадия</th><th>Уровень / диапазон</th><th>Балл</th><th>Объём</th></tr></thead>
+          <tbody id="formationsBody"><tr><td colspan="9" class="volume-empty">Сканер запускается после загрузки списка пар.</td></tr></tbody>
         </table>
       </div>
       <p class="volume-footnote">Поиск по свечам Binance USDⓈ-M Futures. Историческая загрузка выполняется при запуске; текущие свечи обновляются через WebSocket. Первичное заполнение может занять несколько минут.</p>
