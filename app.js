@@ -4270,7 +4270,18 @@ async function handleChartClick(param) {
       const row = document.createElement("tr");
       const symbolCell = document.createElement("td");
       symbolCell.className = "volume-symbol";
-      symbolCell.textContent = item.symbol;
+      const symbolName = document.createElement("span");
+      symbolName.textContent = item.symbol;
+      symbolCell.appendChild(symbolName);
+
+      if (item.buyerSharePercent != null) {
+        const dominance = document.createElement("span");
+        const buyersDominate = item.buyerSharePercent > 50;
+        dominance.className = `volume-dominance ${buyersDominate ? "buyers" : "sellers"}`;
+        dominance.textContent = "●";
+        dominance.title = `${buyersDominate ? "Преобладают покупатели" : "Преобладают продавцы"} · доля агрессивных покупок: ${item.buyerSharePercent.toLocaleString("ru-RU", { maximumFractionDigits: 1 })}% за последний закрытый час`;
+        symbolCell.appendChild(dominance);
+      }
 
       const currentCell = document.createElement("td");
       currentCell.textContent = formatVolumeAmount(item.currentVolume, item.quoteAsset);
@@ -4353,10 +4364,20 @@ async function handleChartClick(param) {
               (sum, candle) => sum + Number(candle[7] || 0),
               0
             );
-            const currentHour = closed.slice(60, 120).reduce(
+            const currentCandles = closed.slice(60, 120);
+            const currentHour = currentCandles.reduce(
               (sum, candle) => sum + Number(candle[7] || 0),
               0
             );
+            // Binance kline [10] — quote-объём агрессивных покупок.
+            // Остаток общего quote-объёма считаем объёмом агрессивных продаж.
+            const currentHourBuyerVolume = currentCandles.reduce(
+              (sum, candle) => sum + Number(candle[10] || 0),
+              0
+            );
+            const buyerSharePercent = currentHour > 0
+              ? (currentHourBuyerVolume / currentHour) * 100
+              : null;
 
             // Минимальный оборот за последние 24 часа — 10 млн USDT.
             // Для USDC-контрактов считаем USDC приблизительно эквивалентным USDT.
@@ -4374,6 +4395,7 @@ async function handleChartClick(param) {
                 previousVolume: previousHour,
                 growthPercent: ((currentHour - previousHour) / previousHour) * 100,
                 lastPrice: Number(closed[119][4]),
+                buyerSharePercent,
                 signalHourTime: Math.floor(Number(closed[119][0]) / 3600000) * 3600000
               });
             }
