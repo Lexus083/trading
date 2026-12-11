@@ -1047,3 +1047,6 @@ select:focus {
   .formations-heading { align-items: flex-start; }
   .formations-heading button { flex-shrink: 0; }
 }
+
+.formation-chart-label { flex-basis: 100%; margin-top: 8px; padding: 8px 11px; border-left: 3px solid #f0b90b; background: var(--panel2); color: var(--text); font-size: 12px; font-weight: 800; letter-spacing: .02em; }
+.chart-heading { flex-wrap: wrap; }
