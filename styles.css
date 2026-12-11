@@ -924,6 +924,23 @@ select:focus {
   font-weight: 700;
 }
 
+.volume-dominance {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 11px;
+  line-height: 1;
+  vertical-align: 1px;
+  cursor: help;
+}
+
+.volume-dominance.buyers {
+  color: var(--green);
+}
+
+.volume-dominance.sellers {
+  color: #ef4444;
+}
+
 .volume-growth {
   color: var(--green);
   font-weight: 700;
