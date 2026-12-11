@@ -81,7 +81,7 @@ function groupedSignals(){
   const mid=s.level!=null?s.level:(s.low+s.high)/2;
   let g=groups.find(x=>x.symbol===s.symbol&&x.type===s.type&&x.dir===s.dir&&((x.mid&&mid&&Math.abs(x.mid-mid)/mid<.006)||(!x.mid&&!mid)));
   if(!g){g={...s,mid,tfs:new Set([s.tf]),score:s.score,stage:s.stage,records:[s]};groups.push(g);}
-  else{g.tfs.add(s.tf);g.records.push(s);if(s.score>g.score){g.score=s.score;g.stage=s.stage;g.bestTf=s.tf;}if(s.tf==="4h"||(!g.bestTf&&s.tf==="2h")||(!g.bestTf&&s.tf==="1h"))g.bestTf=s.tf;}
+  else{g.tfs.add(s.tf);g.records.push(s);if(s.score>g.score){Object.assign(g,s);g.mid=mid;g.tfs.add(s.tf);g.records.push(s);g.score=s.score;g.stage=s.stage;g.bestTf=s.tf;}if(s.tf==="4h"||(!g.bestTf&&s.tf==="2h")||(!g.bestTf&&s.tf==="1h"))g.bestTf=s.tf;}
  }
  return groups.map(g=>({...g,tf:g.bestTf||g.tf,tfs:[...g.tfs].sort((a,b)=>TFS.findIndex(x=>x[0]===b)-TFS.findIndex(x=>x[0]===a)).join(", ")})).sort((a,b)=>b.score-a.score||b.time-a.time);
 }
