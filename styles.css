@@ -1018,6 +1018,31 @@ select:focus {
 .formation-up { color: var(--green); font-weight: 700; }
 .formation-down { color: #ef4444; font-weight: 700; }
 .formation-type { font-weight: 700; }
+.formations-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  margin: 12px 0;
+}
+.formations-filters label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.formations-filters select {
+  min-width: 135px;
+  padding: 8px 10px;
+  color: var(--text);
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+}
+.formation-score-high { color: var(--green); font-weight: 800; }
+.formation-score-medium { color: var(--text); font-weight: 700; }
+
 @media (max-width: 760px) {
   .formations-heading { align-items: flex-start; }
   .formations-heading button { flex-shrink: 0; }
