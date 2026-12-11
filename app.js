@@ -876,6 +876,10 @@ data.symbols.forEach((item) => {
         .map((item) => item.symbol)
         .sort();
 
+      window.dispatchEvent(new CustomEvent("cryptochart:symbols-ready", {
+        detail: { symbols: [...symbols] }
+      }));
+
       if (!symbols.length) {
         throw new Error("No trading pairs returned.");
       }
@@ -4195,7 +4199,7 @@ async function handleChartClick(param) {
   }
 
   function setMainTab(tab) {
-    activeMainTab = ["alerts", "volume1000", "volume500", "volume100"].includes(tab)
+    activeMainTab = ["alerts", "volume1000", "volume500", "volume100", "formations"].includes(tab)
       ? tab
       : "chart";
 
@@ -4210,6 +4214,10 @@ async function handleChartClick(param) {
     $("volumeWorkspace")?.classList.toggle(
       "hidden",
       !isVolumeTab()
+    );
+    $("formationsWorkspace")?.classList.toggle(
+      "hidden",
+      activeMainTab !== "formations"
     );
 
     document.querySelectorAll("[data-main-tab]").forEach((button) => {
