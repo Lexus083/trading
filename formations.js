@@ -86,6 +86,36 @@ function detect(a){
  if(c.c<lo*.9985&&c.v>avg*1.4)out.push({type:"Пробой консолидации",dir:"Вниз",level:lo,touches:2,v:c.v,volumeRatio:avg?c.v/avg:1});
  return out;
 }
+function detectTrendBreakLevels(source){
+ const bars=source.filter(x=>x.closed),out=[];
+ if(bars.length<12)return out;
+ const last=bars.length-1,current=bars[last].c,candidates={resistance:[],support:[]};
+ // Минимальный разворот — 5%; последние 6 закрытых часов не используем.
+ for(let i=2;i<=last-6;i++){
+  const p=bars[i],hi=p.h,lo=p.l;
+  const isHigh=hi>bars[i-1].h&&hi>=bars[i-2].h&&hi>=bars[i+1].h&&hi>bars[i+2].h;
+  const isLow=lo<bars[i-1].l&&lo<=bars[i-2].l&&lo<=bars[i+1].l&&lo<bars[i+2].l;
+  if(isHigh&&hi>current){
+   let minAfter=Infinity,broken=false;
+   for(let j=i+1;j<=last;j++){minAfter=Math.min(minAfter,bars[j].l);if(bars[j].c>hi*1.0015){broken=true;break;}}
+   const reversal=(hi-minAfter)/hi;
+   if(!broken&&reversal>=.05)candidates.resistance.push({type:"Излом тренда",dir:"Вниз",level:hi,v:p.v,reversalPercent:reversal*100,pivotTime:p.t,startTime:Math.floor(p.t/1000),endTime:Math.floor((bars[last].t+3600000)/1000),markerTime:Math.floor(p.t/1000),time:p.t});
+  }
+  if(isLow&&lo<current){
+   let maxAfter=-Infinity,broken=false;
+   for(let j=i+1;j<=last;j++){maxAfter=Math.max(maxAfter,bars[j].h);if(bars[j].c<lo*.9985){broken=true;break;}}
+   const reversal=(maxAfter-lo)/lo;
+   if(!broken&&reversal>=.05)candidates.support.push({type:"Излом тренда",dir:"Вверх",level:lo,v:p.v,reversalPercent:reversal*100,pivotTime:p.t,startTime:Math.floor(p.t/1000),endTime:Math.floor((bars[last].t+3600000)/1000),markerTime:Math.floor(p.t/1000),time:p.t});
+  }
+ }
+ const nearest=(items,side)=>{
+  items.sort((a,b)=>side==="resistance"?a.level-b.level:b.level-a.level);
+  const picked=[];
+  for(const x of items){if(picked.some(y=>Math.abs(y.level-x.level)/x.level<.0035))continue;picked.push(x);if(picked.length===3)break;}
+  return picked;
+ };
+ return [...nearest(candidates.resistance,"resistance"),...nearest(candidates.support,"support")];
+}
 function detectImpulseTail(bars){
  const out=[];
  if(bars.length<21)return out;
@@ -122,16 +152,17 @@ function detectImpulseTail(bars){
  return out;
 }
 function scoreSignal(p,tf,bars){
- const base=p.type==="Импульсный хвост"?60:({"Пробой консолидации":55,"Повторный тест уровня":38,"Боковой диапазон":35,"Сжатие у уровня":43}[p.type]||30);
+ const base=p.type==="Импульсный хвост"?60:(p.type==="Излом тренда"?65:({"Пробой консолидации":55,"Повторный тест уровня":38,"Боковой диапазон":35,"Сжатие у уровня":43}[p.type]||30));
  const touchBonus=Math.min(20,Math.max(0,(p.touches||0)-2)*5);
  const contractionBonus=Math.min(15,Math.max(0,p.contraction||0)*25);
  const volumeBonus=p.type==="Импульсный хвост"?Math.min(15,Math.max(0,((p.volumeRatio||1)-1)*8)):Math.min(15,Math.max(0,((p.volumeRatio||1)-1)*10));
- const rangeBonus=p.type==="Импульсный хвост"?Math.min(25,Math.max(0,((p.rangeRatio||3)-3)*8)):0;
+ const rangeBonus=p.type==="Импульсный хвост"?Math.min(25,Math.max(0,((p.rangeRatio||3)-3)*8)):(p.type==="Излом тренда"?Math.min(20,Math.max(0,((p.reversalPercent||5)-5)*1.5)):0);
  const durationBonus=Math.min(10,Math.max(0,bars.length-24)*.25);
  return Math.min(100,Math.round(base+touchBonus+contractionBonus+volumeBonus+durationBonus+rangeBonus));
 }
 function stageOf(p){
  if(p.type==="Импульсный хвост")return "Импульс обнаружен";
+ if(p.type==="Излом тренда")return "Уровень найден";
  if(p.type==="Пробой консолидации")return "Пробой подтверждён";
  if(p.type==="Сжатие у уровня")return "Готова к пробою";
  return "Формируется";
@@ -181,9 +212,9 @@ function analyze(symbol,force=false){
  const now=Date.now();if(!force&&now-(lastRun.get(symbol)||0)<12000)return;lastRun.set(symbol,now);
  for(const [tf,ms] of TFS){
   const bars=aggregate(base,ms);
-  const found=tf==="1h"?detectImpulseTail(bars):[];
+  const found=tf==="1h"?[...detectImpulseTail(bars),...detectTrendBreakLevels(bars)]:[];
   for(const p of [...detect(bars),...found]){
-   if(p.type!=="Импульсный хвост"){
+   if(p.type!=="Импульсный хвост"&&p.type!=="Излом тренда"){
     p.startTime=Math.floor(bars[Math.max(0,bars.length-45)].t/1000);
     p.endTime=Math.floor(bars[bars.length-1].t/1000);
     p.markerTime=p.endTime;
@@ -191,7 +222,7 @@ function analyze(symbol,force=false){
    const edge=p.level!=null?Number(p.level.toPrecision(5)):String(Number((p.low||0).toPrecision(5)))+"-"+String(Number((p.high||0).toPrecision(5)));
    const key=p.type==="Импульсный хвост"
     ?[symbol,tf,p.type,p.dir,edge,p.impulseTime].join("|")
-    :[symbol,tf,p.type,p.dir,edge].join("|");
+    : (p.type==="Излом тренда"?[symbol,tf,p.type,p.dir,edge,p.pivotTime].join("|"):[symbol,tf,p.type,p.dir,edge].join("|"));
    if(Date.now()-(emitted.get(key)||0)<1800000)continue;
    const score=scoreSignal(p,tf,bars);if(score<60)continue;
    emitted.set(key,Date.now());
