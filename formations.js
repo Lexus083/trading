@@ -57,13 +57,10 @@ function detect(a){
  }
  if(c.c>hi*1.0015&&c.v>avg*1.4)out.push({type:"Пробой консолидации",dir:"Вверх",level:hi,touches:2,v:c.v,volumeRatio:avg?c.v/avg:1});
  if(c.c<lo*.9985&&c.v>avg*1.4)out.push({type:"Пробой консолидации",dir:"Вниз",level:lo,touches:2,v:c.v,volumeRatio:avg?c.v/avg:1});
- if(hs.length>=2&&ls.length>=2){const hp=hs.slice(-2),lp=ls.slice(-2),h1=hp[0].v,h2=hp[1].v,l1=lp[0].v,l2=lp[1].v;
-  if(h2<h1&&l2>l1&&h2>l2&&(h2-l2)<(h1-l1)*.75)out.push({type:"Сходящиеся трендовые линии",dir:"Сжатие",low:l2,high:h2,upperLine:hp.map(x=>({time:Math.floor(a[x.i].t/1000),price:x.v})),lowerLine:lp.map(x=>({time:Math.floor(a[x.i].t/1000),price:x.v})),touches:hs.length+ls.length,contraction:1-(h2-l2)/(h1-l1),v:c.v,volumeRatio:avg?c.v/avg:1});
- }
  return out;
 }
 function scoreSignal(p,tf,bars){
- const base={"Пробой консолидации":55,"Повторный тест уровня":38,"Боковой диапазон":35,"Сжатие у уровня":43,"Сходящиеся трендовые линии":45}[p.type]||30;
+ const base={"Пробой консолидации":55,"Повторный тест уровня":38,"Боковой диапазон":35,"Сжатие у уровня":43}[p.type]||30;
  const touchBonus=Math.min(20,Math.max(0,(p.touches||0)-2)*5);
  const contractionBonus=Math.min(15,Math.max(0,p.contraction||0)*25);
  const volumeBonus=Math.min(15,Math.max(0,((p.volumeRatio||1)-1)*10));
@@ -72,7 +69,7 @@ function scoreSignal(p,tf,bars){
 }
 function stageOf(p){
  if(p.type==="Пробой консолидации")return "Пробой подтверждён";
- if(p.type==="Сжатие у уровня"||p.type==="Сходящиеся трендовые линии")return "Готова к пробою";
+ if(p.type==="Сжатие у уровня")return "Готова к пробою";
  return "Формируется";
 }
 function groupedSignals(){
