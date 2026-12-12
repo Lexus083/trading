@@ -2,11 +2,34 @@
 "use strict";
 const TFS=[["5m",300000],["15m",900000],["30m",1800000],["1h",3600000],["2h",7200000],["4h",14400000]];
 const LIMIT=1500, BASE=300000, history=new Map(), signals=[], lastRun=new Map(), emitted=new Map(), sockets=[];
-let symbols=[], started=false, seeding=false, generation=0;
+const quoteVolumes=new Map();
+let symbols=[], started=false, seeding=false, generation=0, volumeRefreshBusy=false;
 const $=id=>document.getElementById(id), wait=ms=>new Promise(r=>setTimeout(r,ms));
 const price=v=>Number(v).toLocaleString("ru-RU",{maximumFractionDigits:v>=1000?2:v>=1?5:8});
 const volume=v=>Number(v||0).toLocaleString("ru-RU",{notation:"compact",maximumFractionDigits:2});
 function status(s){if($("formationsStatus"))$("formationsStatus").textContent=s;}
+async function refresh24hVolumes(){
+ if(volumeRefreshBusy)return;
+ volumeRefreshBusy=true;
+ const path="/fapi/v1/ticker/24hr";
+ let error;
+ try{
+  for(const host of ["https://fapi.binance.com","https://fapi1.binance.com","https://fapi2.binance.com","https://fapi3.binance.com"]){
+   try{
+    const r=await fetch(host+path,{cache:"no-store"});
+    if(!r.ok)throw Error("HTTP "+r.status);
+    const rows=await r.json();
+    for(const item of rows){
+     const value=Number(item.quoteVolume);
+     if(item.symbol&&Number.isFinite(value))quoteVolumes.set(item.symbol,value);
+    }
+    render();
+    return;
+   }catch(e){error=e;}
+  }
+  console.warn("24h quote volume update failed:",error);
+ }finally{volumeRefreshBusy=false;}
+}
 async function getHistory(symbol){
  const path="/fapi/v1/klines?symbol="+encodeURIComponent(symbol)+"&interval=5m&limit="+LIMIT;
  let error;
@@ -92,14 +115,18 @@ function groupedSignals(){
 }
 function render(){
  const body=$("formationsBody");if(!body)return;
- const all=groupedSignals(),min=Number($("formationMinScore")?.value||60),type=$("formationTypeFilter")?.value||"all",tf=$("formationTfFilter")?.value||"all",stage=$("formationStageFilter")?.value||"all",symbolQuery=($("formationSymbolSearch")?.value||"").trim().toUpperCase();
- const shown=all.filter(s=>(!symbolQuery||s.symbol.toUpperCase().includes(symbolQuery))&&s.score>=min&&(type==="all"||s.type===type)&&(tf==="all"||s.tfs.split(", ").includes(tf))&&(stage==="all"||s.stage===stage));
+ const all=groupedSignals(),min=Number($("formationMinScore")?.value||60),type=$("formationTypeFilter")?.value||"all",tf=$("formationTfFilter")?.value||"all",stage=$("formationStageFilter")?.value||"all",minVolume=Number($("formationVolumeFilter")?.value||0),symbolQuery=($("formationSymbolSearch")?.value||"").trim().toUpperCase();
+ const shown=all.filter(s=>{
+  const qv=quoteVolumes.get(s.symbol)||0;
+  return (!symbolQuery||s.symbol.toUpperCase().includes(symbolQuery))&&s.score>=min&&(type==="all"||s.type===type)&&(tf==="all"||s.tfs.split(", ").includes(tf))&&(stage==="all"||s.stage===stage)&&(!minVolume||qv>=minVolume);
+ });
+ if(minVolume)shown.sort((a,b)=>(quoteVolumes.get(b.symbol)||0)-(quoteVolumes.get(a.symbol)||0)||b.score-a.score);
  if($("formationsCount"))$("formationsCount").textContent="Показано: "+shown.length+" · Всего групп: "+all.length+" · Скрыто слабых: "+all.filter(s=>s.score<min).length;
  if($("formationsUpdated"))$("formationsUpdated").textContent="Обновлено: "+new Date().toLocaleTimeString("ru-RU");
  body.innerHTML="";
- if(!shown.length){body.innerHTML='<tr><td colspan="9" class="volume-empty">Подходящих формаций нет. Можно снизить минимальный балл или изменить фильтры.</td></tr>';return;}
- for(const s of shown){const tr=document.createElement("tr"),vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tfs,s.type,s.dir,s.stage,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),String(s.score),volume(s.v)];
-  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className="formation-type";if(i===4)td.className=s.dir==="Вверх"?"formation-up":s.dir==="Вниз"?"formation-down":"";if(i===7)td.className=s.score>=80?"formation-score-high":"formation-score-medium";tr.appendChild(td);});
+ if(!shown.length){body.innerHTML='<tr><td colspan="10" class="volume-empty">Подходящих формаций нет. Можно снизить минимальный балл или изменить фильтры.</td></tr>';return;}
+ for(const s of shown){const tr=document.createElement("tr"),vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tfs,s.type,s.dir,s.stage,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),String(s.score),volume(s.v),volume(quoteVolumes.get(s.symbol)||0)];
+  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className="formation-type";if(i===4)td.className=s.dir==="Вверх"?"formation-up":s.dir==="Вниз"?"formation-down":"";if(i===7)td.className=s.score>=80?"formation-score-high":"formation-score-medium";if(i===9)td.title="24h Quote Volume, USDT";tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart(s);});body.appendChild(tr);
  }
 }
@@ -137,9 +164,9 @@ async function seed(){
  }
  seeding=false;status("Сканирование активно · "+(symbols.length-failed)+" пар · 5m / 15m / 30m / 1h / 2h / 4h · WebSocket");
 }
-function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();seed();}
+function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();refresh24hVolumes();setInterval(refresh24hVolumes,60000);seed();}
 window.addEventListener("cryptochart:symbols-ready",e=>start(e.detail?.symbols||[]));
-for(const id of ["formationMinScore","formationTypeFilter","formationTfFilter","formationStageFilter"])$(id)?.addEventListener("change",render);
+for(const id of ["formationMinScore","formationTypeFilter","formationTfFilter","formationStageFilter","formationVolumeFilter"])$(id)?.addEventListener("change",render);
 $("formationSymbolSearch")?.addEventListener("input",render);
 $("refreshFormations")?.addEventListener("click",()=>{if(symbols.length){connect();status("WebSocket переподключён, история сохранена.");}});
 })();
