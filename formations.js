@@ -86,6 +86,64 @@ function detect(a){
  if(c.c<lo*.9985&&c.v>avg*1.4)out.push({type:"Пробой консолидации",dir:"Вниз",level:lo,touches:2,v:c.v,volumeRatio:avg?c.v/avg:1});
  return out;
 }
+
+function regressionLine(values){
+ const n=values.length;if(n<2)return null;
+ const mx=(n-1)/2,my=values.reduce((s,v)=>s+v,0)/n;
+ let num=0,den=0;for(let i=0;i<n;i++){num+=(i-mx)*(values[i]-my);den+=(i-mx)*(i-mx);}
+ const slope=den?num/den:0,intercept=my-slope*mx;
+ const predicted=values.map((_,i)=>intercept+slope*i);
+ const ssTot=values.reduce((s,v)=>s+(v-my)**2,0);
+ const ssRes=values.reduce((s,v,i)=>s+(v-predicted[i])**2,0);
+ return {slope,intercept,r2:ssTot?Math.max(0,1-ssRes/ssTot):1,predicted};
+}
+function formationTimes(windowBars){
+ const first=windowBars[0],last=windowBars[windowBars.length-1];
+ return {startTime:Math.floor(first.t/1000),endTime:Math.floor((last.t+900000)/1000),markerTime:Math.floor((last.t+900000)/1000),time:last.t+900000};
+}
+function detectStaircaseTrend(source){
+ const bars=source.filter(x=>x.closed);if(bars.length<6)return[];
+ let best=null;
+ const maxLen=Math.min(24,bars.length);
+ for(let len=6;len<=maxLen;len++){
+  const w=bars.slice(-len);
+  if(w.some(x=>x.c<=x.o||x.c<=0||x.o<=0))continue;
+  let orderly=true;
+  for(let i=1;i<w.length;i++){
+   if(w[i].c<=w[i-1].c||w[i].l<w[i-1].l*.9985||w[i].h<w[i-1].h*.997){orderly=false;break;}
+  }
+  if(!orderly)continue;
+  const bodies=w.map(x=>Math.abs(x.c-x.o)/x.o),avgBody=bodies.reduce((s,v)=>s+v,0)/len;
+  if(avgBody<=0)continue;
+  const variance=bodies.reduce((s,v)=>s+(v-avgBody)**2,0)/len;
+  const cv=Math.sqrt(variance)/avgBody;
+  if(cv>.65||Math.max(...bodies)/Math.max(.00000001,Math.min(...bodies))>2.8)continue;
+  const fit=regressionLine(w.map(x=>x.c));
+  const move=(w[len-1].c-w[0].o)/w[0].o;
+  if(!fit||fit.r2<.88||move<.0025)continue;
+  best={type:"Лестничный тренд",dir:"Вверх",level:fit.predicted[len-1],lineStartValue:fit.predicted[0],lineEndValue:fit.predicted[len-1],candles:len,bodyConsistency:cv,trendFit:fit.r2,movePercent:move*100,deviationPercent:Math.max(...w.map((x,i)=>Math.abs(x.c-fit.predicted[i])/fit.predicted[i]))*100,v:w[len-1].v,...formationTimes(w)};
+ }
+ return best?[best]:[];
+}
+function detectSustainedSlopedTrend(source){
+ const bars=source.filter(x=>x.closed);if(bars.length<7)return[];
+ let best=null;
+ const maxLen=Math.min(36,bars.length);
+ for(let len=7;len<=maxLen;len++){
+  const w=bars.slice(-len),start=w[0],end=w[len-1];
+  const move=(end.c-start.c)/start.c;
+  if(Math.abs(move)<.0025)continue;
+  const up=move>0,values=w.map(x=>up?x.l:x.h),fit=regressionLine(values);
+  if(!fit||(up?fit.slope<=0:fit.slope>=0)||fit.r2<.70)continue;
+  const distances=w.map((x,i)=>Math.abs((up?x.l:x.h)-fit.predicted[i])/fit.predicted[i]);
+  const touches=distances.filter(d=>d<=.0025).length;
+  const maxDeviation=Math.max(...distances);
+  if(touches<3||maxDeviation>.006)continue;
+  best={type:"Устойчивый тренд вдоль линии",dir:up?"Вверх":"Вниз",level:fit.predicted[len-1],lineStartValue:fit.predicted[0],lineEndValue:fit.predicted[len-1],candles:len,touches,deviationPercent:maxDeviation*100,trendFit:fit.r2,movePercent:Math.abs(move)*100,v:end.v,...formationTimes(w)};
+ }
+ return best?[best]:[];
+}
+
 function detectTrendBreakLevels(source){
  const bars=source.filter(x=>x.closed),out=[];
  if(bars.length<12)return out;
@@ -152,7 +210,7 @@ function detectImpulseTail(bars){
  return out;
 }
 function scoreSignal(p,tf,bars){
- const base=p.type==="Импульсный хвост"?60:(p.type==="Излом тренда"?65:({"Пробой консолидации":55,"Повторный тест уровня":38,"Боковой диапазон":35,"Сжатие у уровня":43}[p.type]||30));
+ const base=(p.type==="Лестничный тренд"||p.type==="Устойчивый тренд вдоль линии")?60:(p.type==="Импульсный хвост"?60:(p.type==="Излом тренда"?65:({"Пробой консолидации":55,"Повторный тест уровня":38,"Боковой диапазон":35,"Сжатие у уровня":43}[p.type]||30)));
  const touchBonus=Math.min(20,Math.max(0,(p.touches||0)-2)*5);
  const contractionBonus=Math.min(15,Math.max(0,p.contraction||0)*25);
  const volumeBonus=p.type==="Импульсный хвост"?Math.min(15,Math.max(0,((p.volumeRatio||1)-1)*8)):Math.min(15,Math.max(0,((p.volumeRatio||1)-1)*10));
@@ -161,6 +219,7 @@ function scoreSignal(p,tf,bars){
  return Math.min(100,Math.round(base+touchBonus+contractionBonus+volumeBonus+durationBonus+rangeBonus));
 }
 function stageOf(p){
+ if(p.type==="Лестничный тренд"||p.type==="Устойчивый тренд вдоль линии")return "Тренд формируется";
  if(p.type==="Импульсный хвост")return "Импульс обнаружен";
  if(p.type==="Излом тренда")return "Уровень найден";
  if(p.type==="Пробой консолидации")return "Пробой подтверждён";
@@ -212,7 +271,7 @@ function analyze(symbol,force=false){
  const now=Date.now();if(!force&&now-(lastRun.get(symbol)||0)<12000)return;lastRun.set(symbol,now);
  for(const [tf,ms] of TFS){
   const bars=aggregate(base,ms);
-  const found=tf==="1h"?[...detectImpulseTail(bars),...detectTrendBreakLevels(bars)]:[];
+  const found=tf==="1h"?[...detectImpulseTail(bars),...detectTrendBreakLevels(bars)]:tf==="15m"?[...detectStaircaseTrend(bars),...detectSustainedSlopedTrend(bars)]:[];
   for(const p of [...detect(bars),...found]){
    if(p.type!=="Импульсный хвост"&&p.type!=="Излом тренда"){
     p.startTime=Math.floor(bars[Math.max(0,bars.length-45)].t/1000);
@@ -220,7 +279,9 @@ function analyze(symbol,force=false){
     p.markerTime=p.endTime;
    }
    const edge=p.level!=null?Number(p.level.toPrecision(5)):String(Number((p.low||0).toPrecision(5)))+"-"+String(Number((p.high||0).toPrecision(5)));
-   const key=p.type==="Импульсный хвост"
+   const key=(p.type==="Лестничный тренд"||p.type==="Устойчивый тренд вдоль линии")
+    ?[symbol,tf,p.type,p.dir,p.startTime].join("|")
+    :p.type==="Импульсный хвост"
     ?[symbol,tf,p.type,p.dir,edge,p.impulseTime].join("|")
     : (p.type==="Излом тренда"?[symbol,tf,p.type,p.dir,edge,p.pivotTime].join("|"):[symbol,tf,p.type,p.dir,edge].join("|"));
    if(Date.now()-(emitted.get(key)||0)<1800000)continue;
