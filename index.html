@@ -217,11 +217,21 @@
         <label>Стадия
           <select id="formationStageFilter"><option value="all">Все стадии</option><option>Формируется</option><option>Готова к пробою</option><option>Пробой подтверждён</option></select>
         </label>
+        <label>Объём за 24 часа
+          <select id="formationVolumeFilter">
+            <option value="0">Любой объём</option>
+            <option value="100000">От 100 тыс. USDT</option>
+            <option value="1000000">От 1 млн USDT</option>
+            <option value="10000000">От 10 млн USDT</option>
+            <option value="100000000">От 100 млн USDT</option>
+            <option value="200000000">Более 200 млн USDT</option>
+          </select>
+        </label>
       </div>
       <div class="formations-table-wrap">
         <table class="formations-table">
-          <thead><tr><th>Время</th><th>Пара</th><th>ТФ</th><th>Формация</th><th>Направление</th><th>Стадия</th><th>Уровень / диапазон</th><th>Балл</th><th>Объём</th></tr></thead>
-          <tbody id="formationsBody"><tr><td colspan="9" class="volume-empty">Сканер запускается после загрузки списка пар.</td></tr></tbody>
+          <thead><tr><th>Время</th><th>Пара</th><th>ТФ</th><th>Формация</th><th>Направление</th><th>Стадия</th><th>Уровень / диапазон</th><th>Балл</th><th>Объём свечи</th><th>Объём за 24ч</th></tr></thead>
+          <tbody id="formationsBody"><tr><td colspan="10" class="volume-empty">Сканер запускается после загрузки списка пар.</td></tr></tbody>
         </table>
       </div>
       <p class="volume-footnote">Поиск по свечам Binance USDⓈ-M Futures. Историческая загрузка выполняется при запуске; текущие свечи обновляются через WebSocket. Первичное заполнение может занять несколько минут.</p>
