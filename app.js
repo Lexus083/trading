@@ -5347,7 +5347,7 @@ const expiresAt = new Date(
     if (!chart || !candleSeries || !candles.length || !item) return;
     clearFormationOverlay();
     window.pendingCryptoFormation = item;
-    const color = item.type === "Излом тренда" ? (item.dir === "Вниз" ? "#ff5252" : "#00c853") :
+    const color = (item.type === "Лестничный тренд" || item.type === "Устойчивый тренд вдоль линии" || item.type === "Излом тренда") ? (item.dir === "Вниз" ? "#ff5252" : "#00c853") :
       item.type === "Пробой консолидации" ? "#00c853" :
       item.dir === "Вниз" ? "#ff5252" : "#f0b90b";
     const start = Number(item.startTime);
@@ -5369,6 +5369,8 @@ const expiresAt = new Date(
       line([{time:firstTime,value:Number(item.low)},{time:lastTime,value:Number(item.low)}], "#00c853");
       line([{time:firstTime,value:Number(item.low)},{time:firstTime,value:Number(item.high)}], color, LightweightCharts.LineStyle.Dashed, 2);
       line([{time:lastTime,value:Number(item.low)},{time:lastTime,value:Number(item.high)}], color, LightweightCharts.LineStyle.Dashed, 2);
+    } else if (item.lineStartValue != null && item.lineEndValue != null) {
+      line([{time:firstTime,value:Number(item.lineStartValue)},{time:lastTime,value:Number(item.lineEndValue)}], color, LightweightCharts.LineStyle.Solid, 3);
     } else if (item.level != null) {
       const price = Number(item.level);
       const priceLine = candleSeries.createPriceLine({
