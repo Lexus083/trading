@@ -46,11 +46,15 @@ function merge(symbol,c){
 }
 function aggregate(a,ms){
  const m=new Map();
- for(const c of a){const t=Math.floor(c.t/ms)*ms;let x=m.get(t);
-  if(!x){x={t,o:c.o,h:c.h,l:c.l,c:c.c,v:0};m.set(t,x);}
+ for(const c of a){
+  const t=Math.floor(c.t/ms)*ms;
+  let x=m.get(t);
+  if(!x){x={t,o:c.o,h:c.h,l:c.l,c:c.c,v:0,closed:true,count:0};m.set(t,x);}
   x.h=Math.max(x.h,c.h);x.l=Math.min(x.l,c.l);x.c=c.c;x.v+=c.v;
+  x.closed=x.closed&&!!c.closed;
+  x.count++;
  }
- return [...m.values()].sort((a,b)=>a.t-b.t);
+ return [...m.values()].map(x=>({...x,closed:x.closed&&x.count>=ms/BASE})).sort((a,b)=>a.t-b.t);
 }
 function pivots(a,key,high,from){
  const p=[];for(let i=Math.max(2,from);i<a.length-2;i++){let ok=true;
@@ -82,15 +86,52 @@ function detect(a){
  if(c.c<lo*.9985&&c.v>avg*1.4)out.push({type:"Пробой консолидации",dir:"Вниз",level:lo,touches:2,v:c.v,volumeRatio:avg?c.v/avg:1});
  return out;
 }
+function detectImpulseTail(bars){
+ const out=[];
+ if(bars.length<21)return out;
+ const qualifies=i=>{
+  const c=bars[i];
+  if(!c||!c.closed)return null;
+  const prev=bars.slice(i-20,i);
+  if(prev.length!==20||prev.some(x=>!x.closed))return null;
+  const avgRange=prev.reduce((s,x)=>s+(x.h-x.l),0)/20;
+  const avgVolume=prev.reduce((s,x)=>s+x.v,0)/20;
+  const range=c.h-c.l;
+  if(avgRange<=0||avgVolume<=0)return null;
+  const rangeRatio=range/avgRange,volumeRatio=c.v/avgVolume;
+  if(rangeRatio<3||volumeRatio<1.2)return null;
+  const dir=c.c>=c.o?"Вверх":"Вниз";
+  return {
+   type:"Импульсный хвост",dir,
+   level:dir==="Вверх"?c.h:c.l,
+   v:c.v,rangeRatio,volumeRatio,impulseRange:range,
+   impulseOpen:c.o,impulseClose:c.c,
+   impulseHigh:c.h,impulseLow:c.l,impulseTime:c.t
+  };
+ };
+ for(let i=20;i<bars.length;i++){
+  const current=qualifies(i);
+  if(!current)continue;
+  if(qualifies(i+1))continue;
+  current.startTime=Math.floor(bars[i].t/1000);
+  current.endTime=Math.floor((bars[i].t+3600000)/1000);
+  current.markerTime=current.endTime;
+  current.time=bars[i].t+3600000;
+  out.push(current);
+ }
+ return out;
+}
 function scoreSignal(p,tf,bars){
- const base={"Пробой консолидации":55,"Повторный тест уровня":38,"Боковой диапазон":35,"Сжатие у уровня":43}[p.type]||30;
+ const base=p.type==="Импульсный хвост"?60:({"Пробой консолидации":55,"Повторный тест уровня":38,"Боковой диапазон":35,"Сжатие у уровня":43}[p.type]||30);
  const touchBonus=Math.min(20,Math.max(0,(p.touches||0)-2)*5);
  const contractionBonus=Math.min(15,Math.max(0,p.contraction||0)*25);
- const volumeBonus=Math.min(15,Math.max(0,((p.volumeRatio||1)-1)*10));
+ const volumeBonus=p.type==="Импульсный хвост"?Math.min(15,Math.max(0,((p.volumeRatio||1)-1)*8)):Math.min(15,Math.max(0,((p.volumeRatio||1)-1)*10));
+ const rangeBonus=p.type==="Импульсный хвост"?Math.min(25,Math.max(0,((p.rangeRatio||3)-3)*8)):0;
  const durationBonus=Math.min(10,Math.max(0,bars.length-24)*.25);
- return Math.min(100,Math.round(base+touchBonus+contractionBonus+volumeBonus+durationBonus));
+ return Math.min(100,Math.round(base+touchBonus+contractionBonus+volumeBonus+durationBonus+rangeBonus));
 }
 function stageOf(p){
+ if(p.type==="Импульсный хвост")return "Импульс обнаружен";
  if(p.type==="Пробой консолидации")return "Пробой подтверждён";
  if(p.type==="Сжатие у уровня")return "Готова к пробою";
  return "Формируется";
@@ -125,22 +166,40 @@ function render(){
  if($("formationsUpdated"))$("formationsUpdated").textContent="Обновлено: "+new Date().toLocaleTimeString("ru-RU");
  body.innerHTML="";
  if(!shown.length){body.innerHTML='<tr><td colspan="10" class="volume-empty">Подходящих формаций нет. Можно снизить минимальный балл или изменить фильтры.</td></tr>';return;}
- for(const s of shown){const tr=document.createElement("tr"),vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tfs,s.type,s.dir,s.stage,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),String(s.score),volume(s.v),volume(quoteVolumes.get(s.symbol)||0)];
-  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className="formation-type";if(i===4)td.className=s.dir==="Вверх"?"formation-up":s.dir==="Вниз"?"formation-down":"";if(i===7)td.className=s.score>=80?"formation-score-high":"formation-score-medium";if(i===9)td.title="24h Quote Volume, USDT";tr.appendChild(td);});
+ for(const s of shown){
+  const tr=document.createElement("tr");
+  const scoreLabel=s.type==="Импульсный хвост"
+   ?String(s.score)+" · диапазон "+s.rangeRatio.toFixed(1)+"× · объём "+s.volumeRatio.toFixed(1)+"×"
+   :String(s.score);
+  const vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tfs,s.type,s.dir,s.stage,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),scoreLabel,volume(s.v),volume(quoteVolumes.get(s.symbol)||0)];
+  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className="formation-type";if(i===4)td.className=s.dir==="Вверх"?"formation-up":s.dir==="Вниз"?"formation-down":"";if(i===7){td.className=s.score>=80?"formation-score-high":"formation-score-medium";if(s.type==="Импульсный хвост")td.title="Диапазон свечи: "+s.rangeRatio.toFixed(2)+" от среднего. Объём: "+s.volumeRatio.toFixed(2)+" от среднего.";}if(i===9)td.title="24h Quote Volume, USDT";tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart(s);});body.appendChild(tr);
  }
 }
-function analyze(symbol){
- const now=Date.now();if(now-(lastRun.get(symbol)||0)<12000)return;lastRun.set(symbol,now);
+function analyze(symbol,force=false){
  const base=history.get(symbol);if(!base||base.length<30)return;
- for(const [tf,ms] of TFS){const bars=aggregate(base,ms);for(const p of detect(bars)){
-  p.startTime=Math.floor(bars[Math.max(0,bars.length-45)].t/1000);p.endTime=Math.floor(bars[bars.length-1].t/1000);p.markerTime=p.endTime;
-  const edge=p.level!=null?Number(p.level.toPrecision(5)):String(Number((p.low||0).toPrecision(5)))+"-"+String(Number((p.high||0).toPrecision(5)));
-  const key=[symbol,tf,p.type,p.dir,edge].join("|");
-  if(Date.now()-(emitted.get(key)||0)<1800000)continue;emitted.set(key,Date.now());
-  const score=scoreSignal(p,tf,bars);if(score<60)continue;
-  signals.unshift({time:Date.now(),symbol,tf,...p,score,stage:stageOf(p)});if(signals.length>1500)signals.length=1500;render();
- }}
+ const now=Date.now();if(!force&&now-(lastRun.get(symbol)||0)<12000)return;lastRun.set(symbol,now);
+ for(const [tf,ms] of TFS){
+  const bars=aggregate(base,ms);
+  const found=tf==="1h"?detectImpulseTail(bars):[];
+  for(const p of [...detect(bars),...found]){
+   if(p.type!=="Импульсный хвост"){
+    p.startTime=Math.floor(bars[Math.max(0,bars.length-45)].t/1000);
+    p.endTime=Math.floor(bars[bars.length-1].t/1000);
+    p.markerTime=p.endTime;
+   }
+   const edge=p.level!=null?Number(p.level.toPrecision(5)):String(Number((p.low||0).toPrecision(5)))+"-"+String(Number((p.high||0).toPrecision(5)));
+   const key=p.type==="Импульсный хвост"
+    ?[symbol,tf,p.type,p.dir,edge,p.impulseTime].join("|")
+    :[symbol,tf,p.type,p.dir,edge].join("|");
+   if(Date.now()-(emitted.get(key)||0)<1800000)continue;
+   const score=scoreSignal(p,tf,bars);if(score<60)continue;
+   emitted.set(key,Date.now());
+   signals.unshift({time:p.time||Date.now(),symbol,tf,...p,score,stage:stageOf(p)});
+   if(signals.length>1500)signals.length=1500;
+   render();
+  }
+ }
 }
 function connect(){
  generation++;const gen=generation;sockets.forEach(s=>{try{s.close();}catch(_){}});sockets.length=0;
@@ -160,7 +219,7 @@ async function seed(){
    (history.get(symbol)||[]).forEach(c=>map.set(c.t,c));history.set(symbol,[...map.values()].sort((a,b)=>a.t-b.t).slice(-LIMIT));
   }catch(e){failed++;console.warn("Formation seed failed:",symbol,e);}
   done++;if(done%10===0||done===symbols.length)status("История: "+done+" / "+symbols.length+(failed?" · ошибок "+failed:"")+" · поток уже работает");
-  analyze(symbol);await wait(310);
+  analyze(symbol,true);await wait(310);
  }
  seeding=false;status("Сканирование активно · "+(symbols.length-failed)+" пар · 5m / 15m / 30m / 1h / 2h / 4h · WebSocket");
 }
