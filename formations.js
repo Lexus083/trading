@@ -258,7 +258,9 @@ function render(){
  if(!shown.length){body.innerHTML='<tr><td colspan="10" class="volume-empty">Подходящих формаций нет. Можно снизить минимальный балл или изменить фильтры.</td></tr>';return;}
  for(const s of shown){
   const tr=document.createElement("tr");
-  const scoreLabel=s.type==="Импульсный хвост"
+  const scoreLabel=(s.type==="Лестничный тренд"||s.type==="Устойчивый тренд вдоль линии")
+   ?String(s.score)+" · свечей "+s.candles+(s.touches?" · касаний "+s.touches:"")+" · ход "+s.movePercent.toFixed(2)+"%"
+   :s.type==="Импульсный хвост"
    ?String(s.score)+" · диапазон "+s.rangeRatio.toFixed(1)+"× · объём "+s.volumeRatio.toFixed(1)+"×"
    :s.type==="Излом тренда"?String(s.score)+" · разворот "+s.reversalPercent.toFixed(1)+"%":String(s.score);
   const vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tfs,s.type,s.dir,s.stage,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),scoreLabel,volume(s.v),volume(quoteVolumes.get(s.symbol)||0)];
@@ -273,7 +275,7 @@ function analyze(symbol,force=false){
   const bars=aggregate(base,ms);
   const found=tf==="1h"?[...detectImpulseTail(bars),...detectTrendBreakLevels(bars)]:tf==="15m"?[...detectStaircaseTrend(bars),...detectSustainedSlopedTrend(bars)]:[];
   for(const p of [...detect(bars),...found]){
-   if(p.type!=="Импульсный хвост"&&p.type!=="Излом тренда"){
+   if(p.type!=="Импульсный хвост"&&p.type!=="Излом тренда"&&p.type!=="Лестничный тренд"&&p.type!=="Устойчивый тренд вдоль линии"){
     p.startTime=Math.floor(bars[Math.max(0,bars.length-45)].t/1000);
     p.endTime=Math.floor(bars[bars.length-1].t/1000);
     p.markerTime=p.endTime;
