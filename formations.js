@@ -92,8 +92,8 @@ function groupedSignals(){
 }
 function render(){
  const body=$("formationsBody");if(!body)return;
- const all=groupedSignals(),min=Number($("formationMinScore")?.value||60),type=$("formationTypeFilter")?.value||"all",tf=$("formationTfFilter")?.value||"all",stage=$("formationStageFilter")?.value||"all";
- const shown=all.filter(s=>s.score>=min&&(type==="all"||s.type===type)&&(tf==="all"||s.tfs.split(", ").includes(tf))&&(stage==="all"||s.stage===stage));
+ const all=groupedSignals(),min=Number($("formationMinScore")?.value||60),type=$("formationTypeFilter")?.value||"all",tf=$("formationTfFilter")?.value||"all",stage=$("formationStageFilter")?.value||"all",symbolQuery=($("formationSymbolSearch")?.value||"").trim().toUpperCase();
+ const shown=all.filter(s=>(!symbolQuery||s.symbol.toUpperCase().includes(symbolQuery))&&s.score>=min&&(type==="all"||s.type===type)&&(tf==="all"||s.tfs.split(", ").includes(tf))&&(stage==="all"||s.stage===stage));
  if($("formationsCount"))$("formationsCount").textContent="Показано: "+shown.length+" · Всего групп: "+all.length+" · Скрыто слабых: "+all.filter(s=>s.score<min).length;
  if($("formationsUpdated"))$("formationsUpdated").textContent="Обновлено: "+new Date().toLocaleTimeString("ru-RU");
  body.innerHTML="";
@@ -140,5 +140,6 @@ async function seed(){
 function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();seed();}
 window.addEventListener("cryptochart:symbols-ready",e=>start(e.detail?.symbols||[]));
 for(const id of ["formationMinScore","formationTypeFilter","formationTfFilter","formationStageFilter"])$(id)?.addEventListener("change",render);
+$("formationSymbolSearch")?.addEventListener("input",render);
 $("refreshFormations")?.addEventListener("click",()=>{if(symbols.length){connect();status("WebSocket переподключён, история сохранена.");}});
 })();
