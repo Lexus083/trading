@@ -5363,10 +5363,7 @@ const expiresAt = new Date(
       s.setData(valid.sort((x,y)=>x.time-y.time));
       formationOverlaySeries.push(s);
     };
-    if (item.type === "Сходящиеся трендовые линии" && item.upperLine && item.lowerLine) {
-      line(item.upperLine.map(p=>({time:p.time,value:p.price})), "#ff5252", LightweightCharts.LineStyle.Solid, 3);
-      line(item.lowerLine.map(p=>({time:p.time,value:p.price})), "#00c853", LightweightCharts.LineStyle.Solid, 3);
-    } else if (item.low != null && item.high != null) {
+    if (item.low != null && item.high != null) {
       line([{time:firstTime,value:Number(item.high)},{time:lastTime,value:Number(item.high)}], "#ff5252");
       line([{time:firstTime,value:Number(item.low)},{time:lastTime,value:Number(item.low)}], "#00c853");
       line([{time:firstTime,value:Number(item.low)},{time:firstTime,value:Number(item.high)}], color, LightweightCharts.LineStyle.Dashed, 2);
