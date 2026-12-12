@@ -5347,7 +5347,8 @@ const expiresAt = new Date(
     if (!chart || !candleSeries || !candles.length || !item) return;
     clearFormationOverlay();
     window.pendingCryptoFormation = item;
-    const color = item.type === "Пробой консолидации" ? "#00c853" :
+    const color = item.type === "Излом тренда" ? (item.dir === "Вниз" ? "#ff5252" : "#00c853") :
+      item.type === "Пробой консолидации" ? "#00c853" :
       item.dir === "Вниз" ? "#ff5252" : "#f0b90b";
     const start = Number(item.startTime);
     const end = Number(item.endTime);
