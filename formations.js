@@ -158,7 +158,10 @@ function evaluateEntrySetup(symbol,base){
  const trend=trendMove>.004?"Вверх":trendMove<-.004?"Вниз":"Нейтрально";
  const highs=pivots(h,"h",true,Math.max(2,h.length-90));
  const lows=pivots(h,"l",false,Math.max(2,h.length-90));
- const resistance=levelCluster(highs,last.c),support=levelCluster(lows,last.c);
+ // Сопротивление должно быть выше цены, поддержка — ниже.
+ // Кластеры по другую сторону цены не могут подтверждать направление сделки.
+ const resistance=levelCluster(highs.filter(x=>x.v>last.c),last.c);
+ const support=levelCluster(lows.filter(x=>x.v<last.c),last.c);
  const avgVol=q.slice(-21,-1).reduce((s,x)=>s+x.v,0)/Math.max(1,q.slice(-21,-1).length);
  const volumeRatio=avgVol>0?last.v/avgVol:1;
  const localHigh=Math.max(...prior.map(x=>x.h)),localLow=Math.min(...prior.map(x=>x.l));
@@ -215,7 +218,7 @@ function renderEntrySetups(){
   const vals=[s.symbol,s.side,s.stage,price(s.entry),price(s.stop),price(s.target),Number.isFinite(s.rr)?("1:"+s.rr.toFixed(2)):"—",s.score+"/100",s.reason];
   vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=s.stage==="Вход подтверждён"?"entry-stage-confirmed":s.stage==="Подготовка"?"entry-stage-prep":"entry-stage-watch";if(i===7&&s.score>=75)td.className="entry-score-high";tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;
-  tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),level:s.level});});
+  tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),entryPrice:s.entry,level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side});});
   body.appendChild(tr);
  }
 }
