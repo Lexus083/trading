@@ -5350,6 +5350,10 @@ const expiresAt = new Date(
   function renderFormationOverlay(item) {
     if (!chart || !candleSeries || !candles.length || !item) return;
     clearFormationOverlay();
+    const formationType = String(item.type || item.kind || "Точка входа");
+    const formationDir = item.dir || (item.side === "SHORT" ? "Вниз" : item.side === "LONG" ? "Вверх" : "—");
+    const formationTf = item.tf || currentInterval || "15m";
+    item = { ...item, type: formationType, dir: formationDir, tf: formationTf };
     window.pendingCryptoFormation = item;
     const color = (item.type === "Лестничный тренд" || item.type === "Устойчивый тренд вдоль линии" || item.type === "Излом тренда") ? (item.dir === "Вниз" ? "#ff5252" : "#00c853") :
       item.type === "Пробой консолидации" ? "#00c853" :
