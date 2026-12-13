@@ -144,6 +144,82 @@ function detectSustainedSlopedTrend(source){
  return best?[best]:[];
 }
 
+
+const entrySetups=new Map();
+function evaluateEntrySetup(symbol,base){
+ const closed=base.filter(x=>x.closed);
+ if(closed.length<120)return null;
+ const hourly=aggregate(closed,3600000).filter(x=>x.closed);
+ const quarter=aggregate(closed,900000).filter(x=>x.closed);
+ if(hourly.length<40||quarter.length<20)return null;
+ const h=hourly.slice(-100),q=quarter.slice(-24),last=q[q.length-1],prior=q.slice(-9,-1);
+ const trendBars=h.slice(-24),fit=regressionLine(trendBars.map(x=>x.c));
+ const trendMove=(trendBars[trendBars.length-1].c-trendBars[0].c)/trendBars[0].c;
+ const trend=trendMove>.004?"Вверх":trendMove<-.004?"Вниз":"Нейтрально";
+ const highs=pivots(h,"h",true,Math.max(2,h.length-90));
+ const lows=pivots(h,"l",false,Math.max(2,h.length-90));
+ const resistance=levelCluster(highs,last.c),support=levelCluster(lows,last.c);
+ const avgVol=q.slice(-21,-1).reduce((s,x)=>s+x.v,0)/Math.max(1,q.slice(-21,-1).length);
+ const volumeRatio=avgVol>0?last.v/avgVol:1;
+ const localHigh=Math.max(...prior.map(x=>x.h)),localLow=Math.min(...prior.map(x=>x.l));
+ const nearSupport=support&&Math.abs(last.c-support.v)/support.v<=.012;
+ const nearResistance=resistance&&Math.abs(last.c-resistance.v)/resistance.v<=.012;
+ const longBreak=last.c>localHigh*1.0005&&last.c>last.o;
+ const shortBreak=last.c<localLow*.9995&&last.c<last.o;
+ const longBounce=nearSupport&&last.c>last.o&&last.c>q[q.length-2].h;
+ const shortReject=nearResistance&&last.c<last.o&&last.c<q[q.length-2].l;
+ const candidates=[];
+ for(const side of ["LONG","SHORT"]){
+  const isLong=side==="LONG",level=isLong?support:resistance,near=isLong?nearSupport:nearResistance;
+  const trigger=isLong?(longBreak||longBounce):(shortBreak||shortReject);
+  const trendPoints=trend===(isLong?"Вверх":"Вниз")?25:trend==="Нейтрально"?10:0;
+  const levelDistance=level?Math.abs(last.c-level.v)/level.v:1;
+  const levelPoints=near?Math.round(25*Math.max(0,1-levelDistance/.012)):0;
+  const triggerPoints=trigger?20:(near?8:0);
+  const volumePoints=Math.round(15*Math.min(1,Math.max(0,(volumeRatio-.8)/.8)));
+  const swing= q.slice(-7,-1);
+  const stop=isLong?Math.min(...swing.map(x=>x.l))*.9985:Math.max(...swing.map(x=>x.h))*1.0015;
+  const entry=last.c,risk=Math.abs(entry-stop);
+  if(!Number.isFinite(risk)||risk<=0)continue;
+  const opposite=isLong?resistance:support;
+  const projected=entry+(isLong?1:-1)*risk*2.2;
+  const target=opposite?(isLong?Math.max(projected,opposite.v):Math.min(projected,opposite.v)):projected;
+  const reward=isLong?target-entry:entry-target;
+  const rr=reward/risk;
+  const rrPoints=rr>=3?15:rr>=2?12:rr>=1.5?7:0;
+  const score=Math.min(100,trendPoints+levelPoints+triggerPoints+volumePoints+rrPoints);
+  let stage="Наблюдение";
+  if(near&&(levelPoints>=10||trendPoints>=10))stage="Подготовка";
+  if(trigger&&score>=65&&rr>=2)stage="Вход подтверждён";
+  if(!near&&!trigger)continue;
+  if(stage==="Наблюдение"&&score<25)continue;
+  candidates.push({
+   symbol,side,stage,entry,stop,target,rr,score,trend,volumeRatio,
+   level:level?.v||null,levelTouches:level?.n||0,trigger,
+   reason:[level?(isLong?"Поддержка":"Сопротивление")+" "+price(level.v)+" ("+level.n+" кас.)":"Нет подтверждённой часовой зоны", "Тренд 1H: "+trend, trigger?(longBreak||shortBreak?"Закрытие 15m за локальным экстремумом":"Отбой от часовой зоны"):"Триггер 15m ещё не подтверждён", "Объём "+volumeRatio.toFixed(2)+"× среднего"].join(" · "),
+   time:last.t+900000
+  });
+ }
+ candidates.sort((a,b)=>b.score-a.score);
+ return candidates[0]||null;
+}
+function renderEntrySetups(){
+ const body=$("entriesBody");if(!body)return;
+ const rows=[...entrySetups.values()].filter(x=>Date.now()-x.time<6*3600000).sort((a,b)=>(b.stage==="Вход подтверждён")-(a.stage==="Вход подтверждён")||b.score-a.score||b.time-a.time);
+ $("entriesCount").textContent="Кандидатов: "+rows.length+" · подтверждено: "+rows.filter(x=>x.stage==="Вход подтверждён").length;
+ $("entriesStatus").textContent="Пересчёт по закрытым свечам · "+new Date().toLocaleTimeString("ru-RU");
+ body.innerHTML="";
+ if(!rows.length){body.innerHTML='<tr><td colspan="9" class="volume-empty">Сейчас нет подходящих условий. Сканер продолжает наблюдение.</td></tr>';return;}
+ for(const s of rows){
+  const tr=document.createElement("tr");
+  const vals=[s.symbol,s.side,s.stage,price(s.entry),price(s.stop),price(s.target),Number.isFinite(s.rr)?("1:"+s.rr.toFixed(2)):"—",s.score+"/100",s.reason];
+  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=s.stage==="Вход подтверждён"?"entry-stage-confirmed":s.stage==="Подготовка"?"entry-stage-prep":"entry-stage-watch";if(i===7&&s.score>=75)td.className="entry-score-high";tr.appendChild(td);});
+  tr.title="Открыть график "+s.symbol;
+  tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),level:s.level});});
+  body.appendChild(tr);
+ }
+}
+
 function detectTrendBreakLevels(source){
  const bars=source.filter(x=>x.closed),out=[];
  if(bars.length<12)return out;
@@ -271,6 +347,9 @@ function render(){
 function analyze(symbol,force=false){
  const base=history.get(symbol);if(!base||base.length<30)return;
  const now=Date.now();if(!force&&now-(lastRun.get(symbol)||0)<12000)return;lastRun.set(symbol,now);
+ const setup=evaluateEntrySetup(symbol,base);
+ if(setup)entrySetups.set(symbol,setup);else entrySetups.delete(symbol);
+ renderEntrySetups();
  for(const [tf,ms] of TFS){
   const bars=aggregate(base,ms);
   const found=tf==="1h"?[...detectImpulseTail(bars),...detectTrendBreakLevels(bars)]:tf==="15m"?[...detectStaircaseTrend(bars),...detectSustainedSlopedTrend(bars)]:[];
@@ -322,4 +401,5 @@ window.addEventListener("cryptochart:symbols-ready",e=>start(e.detail?.symbols||
 for(const id of ["formationMinScore","formationTypeFilter","formationTfFilter","formationStageFilter","formationVolumeFilter"])$(id)?.addEventListener("change",render);
 $("formationSymbolSearch")?.addEventListener("input",render);
 $("refreshFormations")?.addEventListener("click",()=>{if(symbols.length){connect();status("WebSocket переподключён, история сохранена.");}});
+$("refreshEntries")?.addEventListener("click",()=>{for(const symbol of symbols)analyze(symbol,true);renderEntrySetups();});
 })();
