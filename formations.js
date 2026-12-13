@@ -183,7 +183,7 @@ function evaluateEntrySetup(symbol,base){
   if(!Number.isFinite(risk)||risk<=0)continue;
   const opposite=isLong?resistance:support;
   const projected=entry+(isLong?1:-1)*risk*2.2;
-  const target=opposite?(isLong?Math.max(projected,opposite.v):Math.min(projected,opposite.v)):projected;
+  const target=opposite?(isLong&&opposite.v>entry?Math.min(projected,opposite.v):!isLong&&opposite.v<entry?Math.max(projected,opposite.v):projected):projected;
   const reward=isLong?target-entry:entry-target;
   const rr=reward/risk;
   const rrPoints=rr>=3?15:rr>=2?12:rr>=1.5?7:0;
