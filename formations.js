@@ -386,7 +386,7 @@ function connect(){
  for(let i=0;i<symbols.length;i+=150){const group=symbols.slice(i,i+150),streams=group.map(s=>s.toLowerCase()+"@kline_5m").join("/");
   const ws=new WebSocket("wss://fstream.binance.com/stream?streams="+streams);sockets.push(ws);
   ws.onopen=()=>{if(gen===generation)status("WebSocket подключён · "+symbols.length+" пар · 6 таймфреймов");};
-  ws.onmessage=e=>{try{const k=JSON.parse(e.data).data.k;if(!k)return;merge(k.s,{t:+k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.q,closed:!!k.x});if(k.x)analyze(k.s);}catch(err){console.warn("Formation stream:",err);}};
+  ws.onmessage=e=>{try{const k=JSON.parse(e.data).data.k;if(!k||!k.x)return;merge(k.s,{t:+k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.q,closed:true});analyze(k.s);}catch(err){console.warn("Formation stream:",err);}};
   ws.onerror=()=>status("Ошибка WebSocket, выполняется переподключение...");
   ws.onclose=()=>{if(gen===generation)setTimeout(()=>{if(gen===generation)connect();},5000);};
  }
