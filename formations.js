@@ -359,7 +359,7 @@ function analyze(symbol,force=false){
  scheduleEntrySetupsRender();
  for(const [tf,ms] of TFS){
   const bars=aggregate(base,ms);
-  const found=tf==="1h"?[...detectImpulseTail(bars),...detectTrendBreakLevels(bars)]:tf==="15m"?[...detectStaircaseTrend(bars),...detectSustainedSlopedTrend(bars)]:[];
+  const found=tf==="1h"?[...detectTrendBreakLevels(bars)]:tf==="15m"?[...detectStaircaseTrend(bars),...detectSustainedSlopedTrend(bars)]:[];
   for(const p of [...detect(bars),...found]){
    if(p.type!=="Импульсный хвост"&&p.type!=="Излом тренда"&&p.type!=="Лестничный тренд"&&p.type!=="Устойчивый тренд вдоль линии"){
     p.startTime=Math.floor(bars[Math.max(0,bars.length-45)].t/1000);
