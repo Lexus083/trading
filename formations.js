@@ -192,7 +192,11 @@ function evaluateEntrySetup(symbol,base){
  const candidates=[];
  for(const side of ["LONG","SHORT"]){
   const isLong=side==="LONG",level=isLong?support:resistance,near=isLong?nearSupport:nearResistance;
-  const trigger=isLong?(longBreak||longBounce):(shortBreak||shortReject);
+  const lastTwoClosed=q.slice(-2);
+  const closeConfirmed=!!level&&lastTwoClosed.length===2&&lastTwoClosed.every(x=>isLong?x.c>level.v:x.c<level.v);
+  const rawTrigger=isLong?(longBreak||longBounce):(shortBreak||shortReject);
+  // Прокол тенью не считается закреплением: нужны два последовательных закрытия 15m за уровнем.
+  const trigger=rawTrigger&&closeConfirmed;
   const trendPoints=trend===(isLong?"Вверх":"Вниз")?25:trend==="Нейтрально"?10:0;
   const levelDistance=level?Math.abs(last.c-level.v)/level.v:1;
   const levelPoints=near?Math.round(25*Math.max(0,1-levelDistance/.012)):0;
@@ -216,8 +220,8 @@ function evaluateEntrySetup(symbol,base){
   if(stage==="Наблюдение"&&score<25)continue;
   candidates.push({
    symbol,side,stage,entry,stop,target,rr,score,trend,volumeRatio,
-   level:level?.v||null,levelTouches:level?.n||0,trigger,
-   reason:[level?(isLong?"Поддержка":"Сопротивление")+" "+price(level.v)+" ("+level.n+" кас.)":"Нет подтверждённой часовой зоны", "Тренд 1H: "+trend, trigger?(longBreak||shortBreak?"Закрытие 15m за локальным экстремумом":"Отбой от часовой зоны"):"Триггер 15m ещё не подтверждён", "Объём "+volumeRatio.toFixed(2)+"× среднего"].join(" · "),
+   level:level?.v||null,levelTouches:level?.n||0,trigger,closeConfirmed,
+   reason:[level?(isLong?"Поддержка":"Сопротивление")+" "+price(level.v)+" ("+level.n+" кас.)":"Нет подтверждённой часовой зоны", "Тренд 1H: "+trend, !closeConfirmed?"Нет двух закрытий 15m за уровнем":trigger?(longBreak||shortBreak?"Закрытие 15m за локальным экстремумом":"Отбой от часовой зоны"):"Триггер 15m ещё не подтверждён", "Объём "+volumeRatio.toFixed(2)+"× среднего"].join(" · "),
    time:last.t+900000
   });
  }
