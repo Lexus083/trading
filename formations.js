@@ -3,7 +3,7 @@
 const TFS=[["5m",300000],["15m",900000],["30m",1800000],["1h",3600000],["2h",7200000],["4h",14400000]];
 const LIMIT=1500, BASE=300000, history=new Map(), signals=[], lastRun=new Map(), emitted=new Map(), sockets=[];
 const quoteVolumes=new Map();
-let symbols=[], started=false, seeding=false, generation=0, volumeRefreshBusy=false, entryRenderTimer=null, entryRefreshBusy=false;
+let symbols=[], started=false, seeding=false, generation=0, volumeRefreshBusy=false, entryRenderTimer=null, entryRefreshBusy=false, formationRenderTimer=null;
 const $=id=>document.getElementById(id), wait=ms=>new Promise(r=>setTimeout(r,ms));
 const price=v=>Number(v).toLocaleString("ru-RU",{maximumFractionDigits:v>=1000?2:v>=1?5:8});
 const volume=v=>Number(v||0).toLocaleString("ru-RU",{notation:"compact",maximumFractionDigits:2});
@@ -39,9 +39,16 @@ async function getHistory(symbol){
  throw error||Error("Binance unavailable");
 }
 function merge(symbol,c){
- let a=history.get(symbol)||[],i=a.findIndex(x=>x.t===c.t);
- if(i>=0)a[i]=c;else{a.push(c);a.sort((x,y)=>x.t-y.t);}
- if(a.length>LIMIT)a=a.slice(-LIMIT);
+ let a=history.get(symbol)||[];
+ const last=a[a.length-1];
+ if(last&&last.t===c.t)a[a.length-1]=c;
+ else if(!last||c.t>last.t)a.push(c);
+ else{
+  let lo=0,hi=a.length;
+  while(lo<hi){const mid=(lo+hi)>>1;if(a[mid].t<c.t)lo=mid+1;else hi=mid;}
+  if(a[lo]?.t===c.t)a[lo]=c;else a.splice(lo,0,c);
+ }
+ if(a.length>LIMIT)a.splice(0,a.length-LIMIT);
  history.set(symbol,a);
 }
 function aggregate(a,ms){
@@ -54,7 +61,7 @@ function aggregate(a,ms){
   x.closed=x.closed&&!!c.closed;
   x.count++;
  }
- return [...m.values()].map(x=>({...x,closed:x.closed&&x.count>=ms/BASE})).sort((a,b)=>a.t-b.t);
+ return [...m.values()].map(x=>({...x,closed:x.closed&&x.count>=ms/BASE}));
 }
 function pivots(a,key,high,from){
  const p=[];for(let i=Math.max(2,from);i<a.length-2;i++){let ok=true;
@@ -63,10 +70,21 @@ function pivots(a,key,high,from){
  }return p;
 }
 function levelCluster(p,priceNow){
- let best=null;for(const x of p){const g=p.filter(y=>Math.abs(y.v-x.v)/x.v<.0035);if(g.length<2)continue;
-  const v=g.reduce((s,y)=>s+y.v,0)/g.length,d=Math.abs(priceNow-v)/v;
-  if(!best||g.length>best.n||(g.length===best.n&&d<best.d))best={v,n:g.length,d};
- }return best;
+ if(!p.length)return null;
+ const values=p.map(x=>x.v).filter(v=>Number.isFinite(v)&&v>0).sort((a,b)=>a-b);
+ const prefix=new Array(values.length+1).fill(0);
+ for(let i=0;i<values.length;i++)prefix[i+1]=prefix[i]+values[i];
+ const upperBound=value=>{let lo=0,hi=values.length;while(lo<hi){const mid=(lo+hi)>>1;if(values[mid]<=value)lo=mid+1;else hi=mid;}return lo;};
+ const lowerBound=value=>{let lo=0,hi=values.length;while(lo<hi){const mid=(lo+hi)>>1;if(values[mid]<value)lo=mid+1;else hi=mid;}return lo;};
+ let best=null;
+ for(const x of p){
+  if(!Number.isFinite(x.v)||x.v<=0)continue;
+  const left=upperBound(x.v*(1-.0035)),right=lowerBound(x.v*(1+.0035)),n=right-left;
+  if(n<2)continue;
+  const v=(prefix[right]-prefix[left])/n,d=Math.abs(priceNow-v)/v;
+  if(!best||n>best.n||(n===best.n&&d<best.d))best={v,n,d};
+ }
+ return best;
 }
 function detect(a){
  if(a.length<24)return[];
@@ -351,6 +369,10 @@ function scheduleEntrySetupsRender(){
  if(entryRenderTimer)return;
  entryRenderTimer=setTimeout(()=>{entryRenderTimer=null;renderEntrySetups();},750);
 }
+function scheduleFormationRender(){
+ if(formationRenderTimer)return;
+ formationRenderTimer=setTimeout(()=>{formationRenderTimer=null;render();},600);
+}
 function analyze(symbol,force=false){
  const base=history.get(symbol);if(!base||base.length<30)return;
  const now=Date.now();if(!force&&now-(lastRun.get(symbol)||0)<12000)return;lastRun.set(symbol,now);
@@ -377,7 +399,7 @@ function analyze(symbol,force=false){
    emitted.set(key,Date.now());
    signals.unshift({time:p.time||Date.now(),symbol,tf,...p,score,stage:stageOf(p)});
    if(signals.length>1500)signals.length=1500;
-   render();
+   scheduleFormationRender();
   }
  }
 }
