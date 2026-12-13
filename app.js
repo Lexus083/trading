@@ -4204,7 +4204,7 @@ async function handleChartClick(param) {
   }
 
   function setMainTab(tab) {
-    activeMainTab = ["alerts", "volume1000", "volume500", "volume100", "formations"].includes(tab)
+    activeMainTab = ["alerts", "volume1000", "volume500", "volume100", "formations", "entries"].includes(tab)
       ? tab
       : "chart";
 
@@ -4223,6 +4223,10 @@ async function handleChartClick(param) {
     $("formationsWorkspace")?.classList.toggle(
       "hidden",
       activeMainTab !== "formations"
+    );
+    $("entriesWorkspace")?.classList.toggle(
+      "hidden",
+      activeMainTab !== "entries"
     );
 
     document.querySelectorAll("[data-main-tab]").forEach((button) => {
