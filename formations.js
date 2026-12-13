@@ -180,7 +180,7 @@ function evaluateEntrySetup(symbol,base){
   const swing= q.slice(-7,-1);
   const stop=isLong?Math.min(...swing.map(x=>x.l))*.9985:Math.max(...swing.map(x=>x.h))*1.0015;
   const entry=last.c,risk=Math.abs(entry-stop);
-  if(!Number.isFinite(risk)||risk<=0)continue;
+  if(!Number.isFinite(risk)||risk<=0||(isLong&&stop>=entry)||(!isLong&&stop<=entry))continue;
   const opposite=isLong?resistance:support;
   const projected=entry+(isLong?1:-1)*risk*2.2;
   const target=opposite?(isLong&&opposite.v>entry?Math.min(projected,opposite.v):!isLong&&opposite.v<entry?Math.max(projected,opposite.v):projected):projected;
@@ -190,7 +190,7 @@ function evaluateEntrySetup(symbol,base){
   const score=Math.min(100,trendPoints+levelPoints+triggerPoints+volumePoints+rrPoints);
   let stage="Наблюдение";
   if(near&&(levelPoints>=10||trendPoints>=10))stage="Подготовка";
-  if(trigger&&score>=65&&rr>=2)stage="Вход подтверждён";
+  if(near&&trigger&&score>=65&&rr>=2)stage="Вход подтверждён";
   if(!near&&!trigger)continue;
   if(stage==="Наблюдение"&&score<25)continue;
   candidates.push({
