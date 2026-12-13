@@ -5379,14 +5379,29 @@ const expiresAt = new Date(
       line([{time:lastTime,value:Number(item.low)},{time:lastTime,value:Number(item.high)}], color, LightweightCharts.LineStyle.Dashed, 2);
     } else if (item.lineStartValue != null && item.lineEndValue != null) {
       line([{time:firstTime,value:Number(item.lineStartValue)},{time:lastTime,value:Number(item.lineEndValue)}], color, LightweightCharts.LineStyle.Solid, 3);
-    } else if (item.level != null) {
-      const price = Number(item.level);
-      const priceLine = candleSeries.createPriceLine({
-        price, color, lineWidth: 3, lineStyle: LightweightCharts.LineStyle.Solid,
-        axisLabelVisible: true, title: item.type.toUpperCase()
-      });
-      formationOverlayLines.push(priceLine);
-      line([{time:firstTime,value:price},{time:lastTime,value:price}], color, LightweightCharts.LineStyle.Dashed, 2);
+    } else {
+      if (item.entryPrice != null && Number.isFinite(Number(item.entryPrice))) {
+        const entryPrice = Number(item.entryPrice);
+        const entryColor = item.side === "SHORT" ? "#ff5252" : "#00c853";
+        const entryLine = candleSeries.createPriceLine({
+          price: entryPrice, color: entryColor, lineWidth: 3,
+          lineStyle: LightweightCharts.LineStyle.Solid,
+          axisLabelVisible: true, title: "ТОЧКА ВХОДА"
+        });
+        formationOverlayLines.push(entryLine);
+        line([{time:firstTime,value:entryPrice},{time:lastTime,value:entryPrice}], entryColor, LightweightCharts.LineStyle.Dashed, 2);
+      }
+      if (item.level != null && Number.isFinite(Number(item.level))) {
+        const levelPrice = Number(item.level);
+        const levelColor = item.side === "SHORT" ? "#f0b90b" : "#00c853";
+        const levelLine = candleSeries.createPriceLine({
+          price: levelPrice, color: levelColor, lineWidth: 2,
+          lineStyle: LightweightCharts.LineStyle.Dotted,
+          axisLabelVisible: true, title: item.levelType || item.type.toUpperCase()
+        });
+        formationOverlayLines.push(levelLine);
+        line([{time:firstTime,value:levelPrice},{time:lastTime,value:levelPrice}], levelColor, LightweightCharts.LineStyle.Dotted, 1);
+      }
     }
     const markerTime = Number(item.markerTime || lastTime);
     const markerCandle = candles.find(c => c.time === markerTime) || candles[candles.length-1];
