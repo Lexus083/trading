@@ -3,7 +3,7 @@
 const TFS=[["5m",300000],["15m",900000],["30m",1800000],["1h",3600000],["2h",7200000],["4h",14400000]];
 const LIMIT=1500, BASE=300000, history=new Map(), signals=[], lastRun=new Map(), emitted=new Map(), sockets=[];
 const quoteVolumes=new Map();
-let symbols=[], started=false, seeding=false, generation=0, volumeRefreshBusy=false;
+let symbols=[], started=false, seeding=false, generation=0, volumeRefreshBusy=false, entryRenderTimer=null, entryRefreshBusy=false;
 const $=id=>document.getElementById(id), wait=ms=>new Promise(r=>setTimeout(r,ms));
 const price=v=>Number(v).toLocaleString("ru-RU",{maximumFractionDigits:v>=1000?2:v>=1?5:8});
 const volume=v=>Number(v||0).toLocaleString("ru-RU",{notation:"compact",maximumFractionDigits:2});
@@ -347,12 +347,16 @@ function render(){
   tr.title="Открыть график "+s.symbol;tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart(s);});body.appendChild(tr);
  }
 }
+function scheduleEntrySetupsRender(){
+ if(entryRenderTimer)return;
+ entryRenderTimer=setTimeout(()=>{entryRenderTimer=null;renderEntrySetups();},750);
+}
 function analyze(symbol,force=false){
  const base=history.get(symbol);if(!base||base.length<30)return;
  const now=Date.now();if(!force&&now-(lastRun.get(symbol)||0)<12000)return;lastRun.set(symbol,now);
  const setup=evaluateEntrySetup(symbol,base);
  if(setup)entrySetups.set(symbol,setup);else entrySetups.delete(symbol);
- renderEntrySetups();
+ scheduleEntrySetupsRender();
  for(const [tf,ms] of TFS){
   const bars=aggregate(base,ms);
   const found=tf==="1h"?[...detectImpulseTail(bars),...detectTrendBreakLevels(bars)]:tf==="15m"?[...detectStaircaseTrend(bars),...detectSustainedSlopedTrend(bars)]:[];
@@ -382,7 +386,7 @@ function connect(){
  for(let i=0;i<symbols.length;i+=150){const group=symbols.slice(i,i+150),streams=group.map(s=>s.toLowerCase()+"@kline_5m").join("/");
   const ws=new WebSocket("wss://fstream.binance.com/stream?streams="+streams);sockets.push(ws);
   ws.onopen=()=>{if(gen===generation)status("WebSocket подключён · "+symbols.length+" пар · 6 таймфреймов");};
-  ws.onmessage=e=>{try{const k=JSON.parse(e.data).data.k;if(!k)return;merge(k.s,{t:+k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.q,closed:!!k.x});analyze(k.s);}catch(err){console.warn("Formation stream:",err);}};
+  ws.onmessage=e=>{try{const k=JSON.parse(e.data).data.k;if(!k)return;merge(k.s,{t:+k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.q,closed:!!k.x});if(k.x)analyze(k.s);}catch(err){console.warn("Formation stream:",err);}};
   ws.onerror=()=>status("Ошибка WebSocket, выполняется переподключение...");
   ws.onclose=()=>{if(gen===generation)setTimeout(()=>{if(gen===generation)connect();},5000);};
  }
@@ -397,12 +401,12 @@ async function seed(){
   done++;if(done%10===0||done===symbols.length)status("История: "+done+" / "+symbols.length+(failed?" · ошибок "+failed:"")+" · поток уже работает");
   analyze(symbol,true);await wait(310);
  }
- seeding=false;status("Сканирование активно · "+(symbols.length-failed)+" пар · 5m / 15m / 30m / 1h / 2h / 4h · WebSocket");
+ seeding=false;renderEntrySetups();status("Сканирование активно · "+(symbols.length-failed)+" пар · 5m / 15m / 30m / 1h / 2h / 4h · WebSocket");
 }
 function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();refresh24hVolumes();setInterval(refresh24hVolumes,60000);seed();}
 window.addEventListener("cryptochart:symbols-ready",e=>start(e.detail?.symbols||[]));
 for(const id of ["formationMinScore","formationTypeFilter","formationTfFilter","formationStageFilter","formationVolumeFilter"])$(id)?.addEventListener("change",render);
 $("formationSymbolSearch")?.addEventListener("input",render);
 $("refreshFormations")?.addEventListener("click",()=>{if(symbols.length){connect();status("WebSocket переподключён, история сохранена.");}});
-$("refreshEntries")?.addEventListener("click",()=>{for(const symbol of symbols)analyze(symbol,true);renderEntrySetups();});
+$("refreshEntries")?.addEventListener("click",()=>{if(entryRefreshBusy||!symbols.length)return;entryRefreshBusy=true;let index=0;status("Обновление точек входа: 0 / "+symbols.length);const runChunk=()=>{const end=Math.min(index+12,symbols.length);for(;index<end;index++)analyze(symbols[index],true);if(index<symbols.length){status("Обновление точек входа: "+index+" / "+symbols.length);setTimeout(runChunk,0);}else{entryRefreshBusy=false;renderEntrySetups();status("Сканирование активно · обновление точек входа завершено.");}};runChunk();});
 })();
