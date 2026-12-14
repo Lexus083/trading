@@ -244,6 +244,8 @@ function detectLectureLevels(hourly,currentPrice){
    const holdRatio=closesHeld/Math.max(1,bars.length-recentStart);
    // Проторговка — несколько отдельных касаний зоны с удержанием цены на рабочей стороне.
    const consolidation=recentTouches.length>=3&&recentEpisodes.length>=2&&holdRatio>=.65;
+   const consolidationStartTime=consolidation?Math.floor(bars[recentEpisodes[0].start].t/1000):null;
+   const consolidationEndTime=consolidation?Math.floor((bars[recentEpisodes[recentEpisodes.length-1].end].t+3600000)/1000):null;
    const roundStep=p.price>=1000?100:p.price>=100?10:p.price>=10?1:p.price>=1?.1:.01;
    const roundDistance=Math.abs(p.price/roundStep-Math.round(p.price/roundStep))*roundStep/p.price;
    const roundLevel=roundDistance<=.0015;
@@ -251,6 +253,7 @@ function detectLectureLevels(hourly,currentPrice){
     ...p,kind,zoneLower,zoneUpper,halfWidthPercent:.12,
     touches:touchIndexes.length,approaches,rejections,
     consolidation,consolidationTouches:recentTouches.length,
+    consolidationStartTime,consolidationEndTime,
     holdRatio,roundLevel,roundDistancePercent:roundDistance*100
    });
    if(result.length>=3)break;
@@ -556,6 +559,7 @@ function analyze(symbol,force=false){
      levelKind:match.kind,levelLower:match.zoneLower,levelUpper:match.zoneUpper,
      levelTouches:match.touches,approaches:match.approaches,rejections:match.rejections,
      consolidation:match.consolidation,consolidationTouches:match.consolidationTouches,
+     consolidationStartTime:match.consolidationStartTime,consolidationEndTime:match.consolidationEndTime,
      holdRatio:match.holdRatio,roundLevel:match.roundLevel
     });
    }
