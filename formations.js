@@ -47,7 +47,7 @@ async function refresh24hVolumes(){
  }finally{volumeRefreshBusy=false;}
 }
 async function getDailyHistory(symbol){
- const path="/fapi/v1/klines?symbol="+encodeURIComponent(symbol)+"&interval=1d&limit=30";
+ const path="/fapi/v1/klines?symbol="+encodeURIComponent(symbol)+"&interval=1d&limit=240";
  const rows=await requestBinance(path);
  return rows.map(x=>({t:+x[0],o:+x[1],h:+x[2],l:+x[3],c:+x[4],v:+x[7],closed:+x[6]<Date.now()})).filter(x=>x.closed);
 }
@@ -288,38 +288,46 @@ function detectLectureLevels(hourly,currentPrice){
  return {supports:build(supports,"Поддержка"),resistances:build(resistances,"Сопротивление")};
 }
 function detectDailyMarketState(source){
- const bars=(source||[]).filter(x=>x.closed).slice(-30);
- if(bars.length<15)return {label:"Недостаточно данных D",detail:"Для оценки рыночного состояния нужно не менее 15 закрытых дневных свечей.",rangeLow:null,rangeHigh:null,state:"unknown"};
- const recent=bars.slice(-5),previous=bars.slice(-15,-5);
+ const bars=(source||[]).filter(x=>x.closed).slice(-240);
+ if(bars.length<60)return {label:"Недостаточно данных D",detail:"Для оценки большой дневной структуры нужно не менее 60 закрытых дневных свечей.",rangeLow:null,rangeHigh:null,state:"unknown"};
+ // Большая структура строится по последним 180 дням, а локальная дневная активность — по последним 30.
+ const structural=bars.slice(-180),recent=structural.slice(-30),prior=structural.slice(-90,-30);
  const rangeOf=a=>({low:Math.min(...a.map(x=>x.l)),high:Math.max(...a.map(x=>x.h))});
- const recentRange=rangeOf(recent),previousRange=rangeOf(previous);
- const previousWidth=(previousRange.high-previousRange.low)/Math.max(previousRange.low,1e-12);
+ const broad=rangeOf(structural),recentRange=rangeOf(recent),priorRange=prior.length?rangeOf(prior):broad;
+ const broadWidth=(broad.high-broad.low)/Math.max(broad.low,1e-12);
  const recentWidth=(recentRange.high-recentRange.low)/Math.max(recentRange.low,1e-12);
- const contraction=previousWidth>0?recentWidth/previousWidth:1;
- const insidePrevious=recentRange.low>=previousRange.low*.985&&recentRange.high<=previousRange.high*1.015;
- const last=bars[bars.length-1];
- const recentClosesInside=recent.every(x=>x.c>=previousRange.low*.985&&x.c<=previousRange.high*1.015);
- const compressed=contraction<=.58&&recentWidth<=.22&&insidePrevious&&recentClosesInside;
- if(compressed){
-  const label="Дневная проторговка";
-  const detail="Сжатие диапазона последних 5 закрытых D-свечей относительно предыдущих 10. Границы: "+price(recentRange.low)+" — "+price(recentRange.high)+". Направление выхода не подтверждено.";
-  return {label,detail,rangeLow:recentRange.low,rangeHigh:recentRange.high,state:"consolidation",contraction};
- }
- const highs=pivots(bars,"h",true,Math.max(2,bars.length-20));
- const lows=pivots(bars,"l",false,Math.max(2,bars.length-20));
- if(highs.length>=2&&lows.length>=2){
-  const h1=highs[highs.length-2].v,h2=highs[highs.length-1].v;
-  const l1=lows[lows.length-2].v,l2=lows[lows.length-1].v;
-  if(h2>h1&&l2>l1)return {label:"Дневной восходящий тренд",detail:"Последовательность повышающихся дневных максимумов и минимумов.",rangeLow:null,rangeHigh:null,state:"uptrend"};
-  if(h2<h1&&l2<l1)return {label:"Дневной нисходящий тренд",detail:"Последовательность понижающихся дневных максимумов и минимумов.",rangeLow:null,rangeHigh:null,state:"downtrend"};
- }
- const breakoutUp=last.c>previousRange.high*1.003;
- const breakoutDown=last.c<previousRange.low*.997;
+ const recentInsideBroad=recentRange.low>=broad.low*.985&&recentRange.high<=broad.high*1.015;
+ const last=structural[structural.length-1];
+ const highs=pivots(structural,"h",true,Math.max(2,structural.length-90));
+ const lows=pivots(structural,"l",false,Math.max(2,structural.length-90));
+ const higherHighs=highs.length>=2&&highs.at(-1).v>highs.at(-2).v;
+ const lowerHighs=highs.length>=2&&highs.at(-1).v<highs.at(-2).v;
+ const higherLows=lows.length>=2&&lows.at(-1).v>lows.at(-2).v;
+ const lowerLows=lows.length>=2&&lows.at(-1).v<lows.at(-2).v;
+ const nearTop=recent.filter(x=>x.h>=broad.high*.98).length;
+ const nearBottom=recent.filter(x=>x.l<=broad.low*1.02).length;
+ const repeatedBoundaryTests=nearTop>=2&&nearBottom>=2;
+ const recentCompression=priorRange.high>priorRange.low&&recentWidth/((priorRange.high-priorRange.low)/Math.max(priorRange.low,1e-12))<=.9;
+ const broadRangeIsUsable=broadWidth<=1.5;
+ const breakoutUp=last.c>broad.high*.003+broad.high;
+ const breakoutDown=last.c<broad.low*.997;
  if(breakoutUp||breakoutDown){
-  const direction=breakoutUp?"вверх":"вниз";
-  return {label:"Возможный выход "+direction+" из диапазона",detail:"Дневное закрытие вышло за предыдущий диапазон. Для подтверждения нужно последующее поведение цены и тест границы.",rangeLow:previousRange.low,rangeHigh:previousRange.high,state:"breakout_pending"};
+  return {label:"Возможный выход из дневного диапазона",detail:"Последнее закрытие вышло за границу большой дневной области. Нужны последующее удержание и/или ретест; это ещё не подтверждённый пробой.",rangeLow:broad.low,rangeHigh:broad.high,state:"breakout_pending"};
  }
- return {label:"Дневной боковой / переходный рынок",detail:"Устойчивая последовательность дневных максимумов и минимумов не определена.",rangeLow:previousRange.low,rangeHigh:previousRange.high,state:"range"};
+ if(broadRangeIsUsable&&(repeatedBoundaryTests||recentCompression)&&recentInsideBroad){
+  return {label:"Дневная проторговка",detail:"Большая дневная область за последние 180 дней: "+price(broad.low)+" — "+price(broad.high)+". Последние 30 дней остаются внутри неё; локальная активность оценивается отдельно.",rangeLow:broad.low,rangeHigh:broad.high,state:"consolidation",localRangeLow:recentRange.low,localRangeHigh:recentRange.high};
+ }
+ if(higherHighs&&higherLows)return {label:"Дневной восходящий тренд",detail:"Последовательность повышающихся дневных максимумов и минимумов.",rangeLow:broad.low,rangeHigh:broad.high,state:"uptrend"};
+ if(lowerHighs&&lowerLows)return {label:"Дневной нисходящий тренд",detail:"Последовательность понижающихся дневных максимумов и минимумов.",rangeLow:broad.low,rangeHigh:broad.high,state:"downtrend"};
+ return {label:"Дневной боковой / переходный рынок",detail:"Дневная структура не показывает устойчивой последовательности максимумов и минимумов. Область последних 180 дней: "+price(broad.low)+" — "+price(broad.high)+".",rangeLow:broad.low,rangeHigh:broad.high,state:"range"};
+}
+function detectLocalHourlyRange(source){
+ const bars=(source||[]).filter(x=>x.closed).slice(-48);
+ if(bars.length<12)return {low:null,high:null,label:"Недостаточно данных 1H"};
+ const low=Math.min(...bars.map(x=>x.l)),high=Math.max(...bars.map(x=>x.h));
+ const width=(high-low)/Math.max(low,1e-12);
+ if(width>.25)return {low:null,high:null,label:"Чёткого локального диапазона нет"};
+ return {low,high,label:"Локальный диапазон 1H"};
 }
 function detectDailyDirection(source){
  const bars=(source||[]).filter(x=>x.closed);
@@ -578,7 +586,7 @@ function render(){
  if($("formationsCount"))$("formationsCount").textContent="Показано: "+shown.length+" · Всего групп: "+all.length+" · Скрыто слабых: "+all.filter(s=>s.score<min).length;
  if($("formationsUpdated"))$("formationsUpdated").textContent="Обновлено: "+new Date().toLocaleTimeString("ru-RU");
  body.innerHTML="";
- if(!shown.length){body.innerHTML='<tr><td colspan="11" class="volume-empty">Подходящих формаций нет. Можно снизить минимальный балл или изменить фильтры.</td></tr>';return;}
+ if(!shown.length){body.innerHTML='<tr><td colspan="13" class="volume-empty">Подходящих формаций нет. Можно снизить минимальный балл или изменить фильтры.</td></tr>';return;}
  for(const s of shown){
   const tr=document.createElement("tr");
   const scoreLabel=(s.type==="Лестничный тренд"||s.type==="Устойчивый тренд вдоль линии")
@@ -587,8 +595,10 @@ function render(){
    ?String(s.score)+" · диапазон "+s.rangeRatio.toFixed(1)+"× · объём "+s.volumeRatio.toFixed(1)+"×"
    :s.type==="Излом тренда"?String(s.score)+" · подходы "+(s.approaches||0)+" · реакции "+(s.rejections||0)+(s.consolidation?" · проторговка":""):String(s.score);
   const market=s.dailyMarketState||{label:"Недостаточно данных D",detail:""};
-  const vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tfs,s.type,s.dir,s.stage,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),market.label,scoreLabel,volume(s.v),volume(quoteVolumes.get(s.symbol)||0)];
-  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className="formation-type";if(i===4)td.className=s.dir==="Вверх"?"formation-up":s.dir==="Вниз"?"formation-down":"";if(i===7){td.className=market.state==="consolidation"?"formation-score-medium":market.state==="breakout_pending"?"formation-down":"";td.title=market.detail;}if(i===8){td.className=s.score>=80?"formation-score-high":"formation-score-medium";if(s.type==="Импульсный хвост")td.title="Диапазон свечи: "+s.rangeRatio.toFixed(2)+" от среднего. Объём: "+s.volumeRatio.toFixed(2)+" от среднего.";}if(i===9)td.title="24h Quote Volume, USDT";tr.appendChild(td);});
+  const dailyBounds=market.rangeLow!=null&&market.rangeHigh!=null?price(market.rangeLow)+" — "+price(market.rangeHigh):"—";
+  const localBounds=s.localRangeLow!=null&&s.localRangeHigh!=null?price(s.localRangeLow)+" — "+price(s.localRangeHigh):"—";
+  const vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tfs,s.type,s.dir,s.stage,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),market.label,dailyBounds,localBounds,scoreLabel,volume(s.v),volume(quoteVolumes.get(s.symbol)||0)];
+  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className="formation-type";if(i===4)td.className=s.dir==="Вверх"?"formation-up":s.dir==="Вниз"?"formation-down":"";if(i===7){td.className=market.state==="consolidation"?"formation-score-medium":market.state==="breakout_pending"?"formation-down":"";td.title=market.detail;}if(i===8){td.title="Большая дневная область за последние 180 закрытых D-свечей.";}if(i===9){td.title="Диапазон последних 48 закрытых часовых свечей.";}if(i===10){td.className=s.score>=80?"formation-score-high":"formation-score-medium";if(s.type==="Импульсный хвост")td.title="Диапазон свечи: "+s.rangeRatio.toFixed(2)+" от среднего. Объём: "+s.volumeRatio.toFixed(2)+" от среднего.";}if(i===12)td.title="24h Quote Volume, USDT";tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart(s);});body.appendChild(tr);
  }
 }
@@ -604,6 +614,7 @@ function analyze(symbol,force=false){
  const base=history.get(symbol);if(!base||base.length<30)return;
  const now=Date.now();if(!force&&now-(lastRun.get(symbol)||0)<12000)return;lastRun.set(symbol,now);
  const dailyMarketState=detectDailyMarketState(dailyHistory.get(symbol)||[]);
+ const hourlyContext=detectLocalHourlyRange(aggregate(base,3600000));
  const setup=evaluateEntrySetup(symbol,base);
  if(setup)entrySetups.set(symbol,setup);else entrySetups.delete(symbol);
  scheduleEntrySetupsRender();
@@ -641,7 +652,7 @@ function analyze(symbol,force=false){
    if(Date.now()-(emitted.get(key)||0)<1800000)continue;
    const score=scoreSignal(p,tf,bars);if(score<60)continue;
    emitted.set(key,Date.now());
-   signals.unshift({time:p.time||Date.now(),symbol,tf,...p,dailyMarketState,score,stage:stageOf(p)});
+   signals.unshift({time:p.time||Date.now(),symbol,tf,...p,dailyMarketState,localRangeLow:hourlyContext.low,localRangeHigh:hourlyContext.high,score,stage:stageOf(p)});
    if(signals.length>1500)signals.length=1500;
    scheduleFormationRender();
   }
