@@ -364,6 +364,27 @@ function detectAutomaticTrendlineBreakout(
   let renderedDrawingSeries = [];
   let formationOverlaySeries = [];
   let formationOverlayLines = [];
+  let formationConsolidationOverlay = null;
+
+  function updateFormationConsolidationOverlay() {
+    const overlay = formationConsolidationOverlay;
+    if (!overlay || !chart || !candleSeries || !overlay.box?.isConnected) return;
+    const x1 = chart.timeScale().timeToCoordinate(overlay.startTime);
+    const x2 = chart.timeScale().timeToCoordinate(overlay.endTime);
+    const y1 = candleSeries.priceToCoordinate(overlay.upper);
+    const y2 = candleSeries.priceToCoordinate(overlay.lower);
+    if (![x1, x2, y1, y2].every(Number.isFinite)) {
+      overlay.box.style.display = "none";
+      return;
+    }
+    overlay.box.style.display = "block";
+    Object.assign(overlay.box.style, {
+      left: Math.min(x1, x2) + "px",
+      top: Math.min(y1, y2) + "px",
+      width: Math.max(2, Math.abs(x2 - x1)) + "px",
+      height: Math.max(2, Math.abs(y2 - y1)) + "px"
+    });
+  }
 
 let activeTool = "cursor";
 let drawingStart = null;
@@ -1085,12 +1106,14 @@ candleSeries = chart.addSeries(
           width: container.clientWidth,
           height: container.clientHeight || 600
         });
+        updateFormationConsolidationOverlay();
       });
 
       observer.observe(container);
     }
 
 chart.subscribeClick(handleChartClick);
+chart.timeScale().subscribeVisibleLogicalRangeChange(updateFormationConsolidationOverlay);
 
 chart.subscribeCrosshairMove((param) => {
   updateRulerPreview(param);
@@ -5344,6 +5367,7 @@ const expiresAt = new Date(
     formationOverlayLines = [];
     const consolidationBox = $("formationConsolidationBox");
     if (consolidationBox) consolidationBox.remove();
+    formationConsolidationOverlay = null;
     if (window.pendingCryptoFormation) window.pendingCryptoFormation = null;
     const label = $("formationChartLabel");
     if (label) label.remove();
@@ -5462,6 +5486,14 @@ const expiresAt = new Date(
             zIndex: "2"
           });
           chartContainer.appendChild(box);
+          formationConsolidationOverlay = {
+            box,
+            startTime: startCandle.time,
+            endTime: endCandle.time,
+            upper: Number(item.levelUpper),
+            lower: Number(item.levelLower)
+          };
+          updateFormationConsolidationOverlay();
         }
       }
     }
