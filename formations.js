@@ -229,17 +229,33 @@ function detectLectureLevels(hourly,currentPrice){
     else episodes.push({start:index,end:index,bars:1});
    }
    let approaches=0,rejections=0;
+   const approachDetails=[];
    for(const episode of episodes){
     const before=bars[episode.start-1];
     if(!before)continue;
     const approachedFromExpectedSide=kind==="Поддержка"?before.c>zoneUpper:before.c<zoneLower;
     if(!approachedFromExpectedSide)continue;
-    approaches++;
-    const after=bars.slice(episode.end+1,Math.min(bars.length,episode.end+4));
+    const after=bars.slice(episode.end+1,Math.min(bars.length,episode.end+7));
     const rejected=kind==="Поддержка"
      ?after.some(x=>x.c>zoneUpper)
      :after.some(x=>x.c<zoneLower);
+    const favorableMove=after.length
+     ?kind==="Поддержка"
+      ?Math.max(...after.map(x=>x.h))-zoneUpper
+      :zoneLower-Math.min(...after.map(x=>x.l))
+     :0;
+    const reactionPercent=Math.max(0,favorableMove)/p.price*100;
+    approaches++;
     if(rejected)rejections++;
+    approachDetails.push({
+     startTime:Math.floor(bars[episode.start].t/1000),
+     contactTime:Math.floor(bars[episode.end].t/1000),
+     endTime:Math.floor((bars[episode.end].t+3600000)/1000),
+     reaction:rejected,
+     reactionPercent,
+     approachDistancePercent:Math.abs(before.c-p.price)/p.price*100,
+     contactBars:episode.bars
+    });
    }
    const recentStart=Math.max(0,bars.length-24);
    const recentTouches=touchIndexes.filter(i=>i>=recentStart);
@@ -255,7 +271,7 @@ function detectLectureLevels(hourly,currentPrice){
    const roundLevel=roundDistance<=.0015;
    result.push({
     ...p,kind,zoneLower,zoneUpper,halfWidthPercent:.12,
-    touches:touchIndexes.length,approaches,rejections,
+    touches:touchIndexes.length,approaches,rejections,approachDetails,
     consolidation,consolidationTouches:recentTouches.length,
     consolidationStartTime,consolidationEndTime,
     holdRatio,roundLevel,roundDistancePercent:roundDistance*100
@@ -562,6 +578,7 @@ function analyze(symbol,force=false){
     if(match)Object.assign(p,{
      levelKind:match.kind,levelLower:match.zoneLower,levelUpper:match.zoneUpper,
      levelTouches:match.touches,approaches:match.approaches,rejections:match.rejections,
+     levelEpisodes:match.approachDetails,
      consolidation:match.consolidation,consolidationTouches:match.consolidationTouches,
      consolidationStartTime:match.consolidationStartTime,consolidationEndTime:match.consolidationEndTime,
      holdRatio:match.holdRatio,roundLevel:match.roundLevel
