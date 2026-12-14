@@ -261,7 +261,7 @@ function detect15mTrendline(quarter){
  if(up)out.push(up);if(down)out.push(down);
  return out;
 }
-const entrySetups=new Map();
+
 function evaluateEntrySetup(symbol,base){
  const closed=base.filter(x=>x.closed);
  if(closed.length<120)return null;
