@@ -578,7 +578,7 @@ function render(){
  if($("formationsCount"))$("formationsCount").textContent="Показано: "+shown.length+" · Всего групп: "+all.length+" · Скрыто слабых: "+all.filter(s=>s.score<min).length;
  if($("formationsUpdated"))$("formationsUpdated").textContent="Обновлено: "+new Date().toLocaleTimeString("ru-RU");
  body.innerHTML="";
- if(!shown.length){body.innerHTML='<tr><td colspan="10" class="volume-empty">Подходящих формаций нет. Можно снизить минимальный балл или изменить фильтры.</td></tr>';return;}
+ if(!shown.length){body.innerHTML='<tr><td colspan="11" class="volume-empty">Подходящих формаций нет. Можно снизить минимальный балл или изменить фильтры.</td></tr>';return;}
  for(const s of shown){
   const tr=document.createElement("tr");
   const scoreLabel=(s.type==="Лестничный тренд"||s.type==="Устойчивый тренд вдоль линии")
@@ -586,7 +586,8 @@ function render(){
    :s.type==="Импульсный хвост"
    ?String(s.score)+" · диапазон "+s.rangeRatio.toFixed(1)+"× · объём "+s.volumeRatio.toFixed(1)+"×"
    :s.type==="Излом тренда"?String(s.score)+" · подходы "+(s.approaches||0)+" · реакции "+(s.rejections||0)+(s.consolidation?" · проторговка":""):String(s.score);
-  const market=s.dailyMarketState||{label:"Недостаточно данных D",detail:""};\n  const vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tfs,s.type,s.dir,s.stage,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),market.label,scoreLabel,volume(s.v),volume(quoteVolumes.get(s.symbol)||0)];
+  const market=s.dailyMarketState||{label:"Недостаточно данных D",detail:""};
+  const vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tfs,s.type,s.dir,s.stage,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),market.label,scoreLabel,volume(s.v),volume(quoteVolumes.get(s.symbol)||0)];
   vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className="formation-type";if(i===4)td.className=s.dir==="Вверх"?"formation-up":s.dir==="Вниз"?"formation-down":"";if(i===7){td.className=market.state==="consolidation"?"formation-score-medium":market.state==="breakout_pending"?"formation-down":"";td.title=market.detail;}if(i===8){td.className=s.score>=80?"formation-score-high":"formation-score-medium";if(s.type==="Импульсный хвост")td.title="Диапазон свечи: "+s.rangeRatio.toFixed(2)+" от среднего. Объём: "+s.volumeRatio.toFixed(2)+" от среднего.";}if(i===9)td.title="24h Quote Volume, USDT";tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart(s);});body.appendChild(tr);
  }
@@ -602,7 +603,8 @@ function scheduleFormationRender(){
 function analyze(symbol,force=false){
  const base=history.get(symbol);if(!base||base.length<30)return;
  const now=Date.now();if(!force&&now-(lastRun.get(symbol)||0)<12000)return;lastRun.set(symbol,now);
- const dailyMarketState=detectDailyMarketState(dailyHistory.get(symbol)||[]);\n const setup=evaluateEntrySetup(symbol,base);
+ const dailyMarketState=detectDailyMarketState(dailyHistory.get(symbol)||[]);
+ const setup=evaluateEntrySetup(symbol,base);
  if(setup)entrySetups.set(symbol,setup);else entrySetups.delete(symbol);
  scheduleEntrySetupsRender();
  for(const [tf,ms] of TFS){
