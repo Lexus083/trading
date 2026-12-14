@@ -289,7 +289,7 @@ function detectLectureLevels(hourly,currentPrice){
 }
 function detectDailyMarketState(source){
  const bars=(source||[]).filter(x=>x.closed).slice(-240);
- if(bars.length<60)return {label:"Недостаточно данных D",detail:"Для оценки дневной структуры нужно не менее 60 закрытых дневных свечей.",rangeLow:null,rangeHigh:null,state:"unknown"};
+ if(bars.length<60)return {label:"Недостаточно данных D",detail:"Для оценки дневной структуры нужно не менее 60 закрытых дневных свечей.",rangeLow:null,rangeHigh:null,state:"unknown",upperState:"Недостаточно данных",lowerState:"Недостаточно данных"};
  const structural=bars.slice(-180),n=structural.length,last=structural[n-1];
  const quantile=(values,q)=>{
   const sorted=values.filter(Number.isFinite).sort((a,b)=>a-b);
@@ -297,52 +297,89 @@ function detectDailyMarketState(source){
   return sorted[Math.max(0,Math.min(sorted.length-1,Math.round((sorted.length-1)*q)))];
  };
  const rangeOf=a=>({low:Math.min(...a.map(x=>x.l)),high:Math.max(...a.map(x=>x.h))});
- // Ищем базу, которой предшествовало выраженное снижение. База должна доходить до текущих свечей.
- let bestBase=null;
+ const boundaryEpisodes=(base,level,side)=>{
+  const near=side==="upper"?x=>x.h>=level*.975&&x.h<=level*1.04:x=>x.l<=level*1.025&&x.l>=level*.96;
+  const episodes=[];
+  for(let i=0;i<base.length;i++){
+   if(!near(base[i]))continue;
+   const prev=episodes[episodes.length-1];
+   if(prev&&i-prev.end<=2){prev.end=i;prev.bars++;}
+   else episodes.push({start:i,end:i,bars:1});
+  }
+  let reactions=0;
+  for(const e of episodes){
+   const later=base.slice(e.end+1,Math.min(base.length,e.end+7));
+   if(!later.length)continue;
+   const reaction=side==="upper"
+    ?Math.min(...later.map(x=>x.c))<=level*.975&&later.some(x=>x.c<level*.99)
+    :Math.max(...later.map(x=>x.c))>=level*1.025&&later.some(x=>x.c>level*1.01);
+   if(reaction)e.reaction=true,reactions++;
+  }
+  return {episodes,reactions};
+ };
+ const boundaryStatus=(base,level,side)=>{
+  if(!level)return "Не определена";
+  const latest=base[base.length-1],recent=base.slice(-6);
+  if(side==="upper"&&latest.c>level*1.015)return "Пробой верхней границы";
+  if(side==="lower"&&latest.c<level*.985)return "Пробой нижней границы";
+  const approach=recent.some(x=>side==="upper"?x.h>=level*.975:x.l<=level*1.025);
+  if(!approach)return "Ожидание подхода";
+  const touchedIndex=recent.map((x,i)=>({x,i})).filter(z=>side==="upper"?z.x.h>=level*.975:z.x.l<=level*1.025).at(-1)?.i;
+  if(touchedIndex==null)return "Ожидание подхода";
+  const after=recent.slice(touchedIndex+1);
+  if(after.length>=2){
+   const retreated=side==="upper"
+    ?after.every(x=>x.c<level*.99)&&Math.min(...after.map(x=>x.c))<=level*.975
+    :after.every(x=>x.c>level*1.01)&&Math.max(...after.map(x=>x.c))>=level*1.025;
+   if(retreated)return "Подтверждённый отбой от "+(side==="upper"?"верхней":"нижней")+" границы";
+  }
+  const touched=recent[recent.length-1];
+  const rejected=side==="upper"?touched.h>=level*.975&&touched.c<level*.99:touched.l<=level*1.025&&touched.c>level*1.01;
+  if(rejected)return "Возможный отбой от "+(side==="upper"?"верхней":"нижней")+" границы";
+  return "Подход к "+(side==="upper"?"верхней":"нижней")+" границе";
+ };
+ // Ищем постимпульсную область. До 120 свечей рассматриваются как кандидатная база.
+ let bestBase=null,formingBase=null;
  for(let start=Math.max(20,n-120);start<=n-20;start++){
   const base=structural.slice(start),length=base.length;
   if(length<20||length>120)continue;
   const pre=structural.slice(Math.max(0,start-40),start);
   if(pre.length<10)continue;
-  const preHigh=Math.max(...pre.map(x=>x.h));
-  const baseStart=base[0].o;
+  const preHigh=Math.max(...pre.map(x=>x.h)),baseStart=base[0].o;
   const drop=(preHigh-baseStart)/preHigh;
   if(drop<.15)continue;
   const lows=base.map(x=>x.l),highs=base.map(x=>x.h);
-  const raw=rangeOf(base);
   const robustLow=quantile(lows,.10),robustHigh=quantile(highs,.90);
   if(!(robustLow>0&&robustHigh>robustLow))continue;
   const width=(robustHigh-robustLow)/robustLow;
-  // После импульса цена должна перейти в относительно компактную область.
   if(width>.75||width>drop*3.2)continue;
   const closesInside=base.filter(x=>x.c>=robustLow*.97&&x.c<=robustHigh*1.03).length/length;
   if(closesInside<.80)continue;
-  const pivH=pivots(base,"h",true,2),pivL=pivots(base,"l",false,2);
-  const topTouches=pivH.filter(x=>Math.abs(x.v-robustHigh)/robustHigh<=.045).length;
-  const bottomTouches=pivL.filter(x=>Math.abs(x.v-robustLow)/robustLow<=.045).length;
-  const score=Math.min(length,90)*.25+Math.min(drop,.60)*35+(topTouches+bottomTouches)*2-width*12;
-  if(!bestBase||score>bestBase.score)bestBase={start,base,preHigh,drop,low:robustLow,high:robustHigh,width,topTouches,bottomTouches,score,closesInside};
+  const upper=boundaryEpisodes(base,robustHigh,"upper"),lower=boundaryEpisodes(base,robustLow,"lower");
+  const candidate={start,base,preHigh,drop,low:robustLow,high:robustHigh,width,upper,lower,closesInside};
+  const score=Math.min(length,120)*.2+Math.min(drop,.60)*35+(upper.reactions+lower.reactions)*5-width*10;
+  candidate.score=score;
+  if(length>=30&&upper.episodes.length>=3&&lower.episodes.length>=3&&upper.reactions>=3&&lower.reactions>=3){
+   if(!bestBase||score>bestBase.score)bestBase=candidate;
+  }else if(!formingBase||score>formingBase.score)formingBase=candidate;
  }
- if(bestBase){
-  const {base,preHigh,drop,low,high,width,topTouches,bottomTouches}=bestBase;
-  const breakoutUp=last.c>high*1.025,breakoutDown=last.c<low*.975;
-  const detail="После снижения примерно на "+(drop*100).toFixed(1)+"% от области "+price(preHigh)+" сформировалась база "+price(low)+" — "+price(high)+". Повторные реакции: верх "+topTouches+", низ "+bottomTouches+". Границы рассчитаны по устойчивым дневным экстремумам, единичные хвосты ослаблены.";
-  if(breakoutUp||breakoutDown){
-   return {label:"Возможный выход из дневной проторговки",detail:detail+" Последнее закрытие вышло за границу; требуется удержание или ретест.",rangeLow:low,rangeHigh:high,state:"breakout_pending",baseStartTime:base[0].t};
-  }
-  return {label:"Дневная проторговка после снижения",detail,rangeLow:low,rangeHigh:high,state:"consolidation",baseStartTime:base[0].t,dropPercent:drop*100,localRangeLow:quantile(base.map(x=>x.l),.20),localRangeHigh:quantile(base.map(x=>x.h),.80)};
+ const chosen=bestBase||formingBase;
+ if(chosen){
+  const {base,preHigh,drop,low,high,upper,lower}=chosen;
+  const upperState=boundaryStatus(base,high,"upper"),lowerState=boundaryStatus(base,low,"lower");
+  const confirmed=chosen===bestBase;
+  const label=confirmed?"Дневная проторговка после снижения":"Формируется дневная база";
+  const detail="После снижения примерно на "+(drop*100).toFixed(1)+"% от области "+price(preHigh)+" сформирована область "+price(low)+" — "+price(high)+". База: "+base.length+" дневных свечей. Верх: "+upper.episodes.length+" подхода / "+upper.reactions+" реакции; низ: "+lower.episodes.length+" подхода / "+lower.reactions+" реакции. Для готовой проторговки требуется минимум 30 свечей и по 3 подтверждённых реакции с каждой стороны.";
+  return {label,detail,rangeLow:low,rangeHigh:high,state:confirmed?"consolidation":"forming_base",baseStartTime:base[0].t,dropPercent:drop*100,upperTouches:upper.episodes.length,upperReactions:upper.reactions,lowerTouches:lower.episodes.length,lowerReactions:lower.reactions,upperState,lowerState,localRangeLow:quantile(base.map(x=>x.l),.20),localRangeHigh:quantile(base.map(x=>x.h),.80)};
  }
- // Если постимпульсная база не найдена, определяем направленность по дневным свингам.
- const highs=pivots(structural,"h",true,Math.max(2,n-90));
- const lows=pivots(structural,"l",false,Math.max(2,n-90));
+ const highs=pivots(structural,"h",true,Math.max(2,n-90)),lows=pivots(structural,"l",false,Math.max(2,n-90));
  if(highs.length>=2&&lows.length>=2){
-  const h1=highs[highs.length-2].v,h2=highs[highs.length-1].v;
-  const l1=lows[lows.length-2].v,l2=lows[lows.length-1].v;
-  if(h2>h1&&l2>l1)return {label:"Дневной восходящий тренд",detail:"Последовательность повышающихся дневных максимумов и минимумов.",rangeLow:null,rangeHigh:null,state:"uptrend"};
-  if(h2<h1&&l2<l1)return {label:"Дневной нисходящий тренд",detail:"Последовательность понижающихся дневных максимумов и минимумов.",rangeLow:null,rangeHigh:null,state:"downtrend"};
+  const h1=highs[highs.length-2].v,h2=highs[highs.length-1].v,l1=lows[lows.length-2].v,l2=lows[lows.length-1].v;
+  if(h2>h1&&l2>l1)return {label:"Дневной восходящий тренд",detail:"Последовательность повышающихся дневных максимумов и минимумов.",rangeLow:null,rangeHigh:null,state:"uptrend",upperState:"—",lowerState:"—"};
+  if(h2<h1&&l2<l1)return {label:"Дневной нисходящий тренд",detail:"Последовательность понижающихся дневных максимумов и минимумов.",rangeLow:null,rangeHigh:null,state:"downtrend",upperState:"—",lowerState:"—"};
  }
  const broad=rangeOf(structural);
- return {label:"Дневной боковой / переходный рынок",detail:"Не найдено достаточно подтверждений ни для постимпульсной базы, ни для устойчивого тренда. Контекстный диапазон 180 дней: "+price(broad.low)+" — "+price(broad.high)+".",rangeLow:broad.low,rangeHigh:broad.high,state:"range"};
+ return {label:"Дневной боковой / переходный рынок",detail:"Не найдено достаточно подтверждений для постимпульсной базы или устойчивого тренда.",rangeLow:broad.low,rangeHigh:broad.high,state:"range",upperState:"—",lowerState:"—"};
 }
 function detectLocalHourlyRange(source){
  const bars=(source||[]).filter(x=>x.closed).slice(-48);
@@ -609,7 +646,7 @@ function render(){
  if($("formationsCount"))$("formationsCount").textContent="Показано: "+shown.length+" · Всего групп: "+all.length+" · Скрыто слабых: "+all.filter(s=>s.score<min).length;
  if($("formationsUpdated"))$("formationsUpdated").textContent="Обновлено: "+new Date().toLocaleTimeString("ru-RU");
  body.innerHTML="";
- if(!shown.length){body.innerHTML='<tr><td colspan="13" class="volume-empty">Подходящих формаций нет. Можно снизить минимальный балл или изменить фильтры.</td></tr>';return;}
+ if(!shown.length){body.innerHTML='<tr><td colspan="14" class="volume-empty">Подходящих формаций нет. Можно снизить минимальный балл или изменить фильтры.</td></tr>';return;}
  for(const s of shown){
   const tr=document.createElement("tr");
   const scoreLabel=(s.type==="Лестничный тренд"||s.type==="Устойчивый тренд вдоль линии")
@@ -620,8 +657,9 @@ function render(){
   const market=s.dailyMarketState||{label:"Недостаточно данных D",detail:""};
   const dailyBounds=market.rangeLow!=null&&market.rangeHigh!=null?price(market.rangeLow)+" — "+price(market.rangeHigh):"—";
   const localBounds=s.localRangeLow!=null&&s.localRangeHigh!=null?price(s.localRangeLow)+" — "+price(s.localRangeHigh):"—";
-  const vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tfs,s.type,s.dir,s.stage,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),market.label,dailyBounds,localBounds,scoreLabel,volume(s.v),volume(quoteVolumes.get(s.symbol)||0)];
-  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className="formation-type";if(i===4)td.className=s.dir==="Вверх"?"formation-up":s.dir==="Вниз"?"formation-down":"";if(i===7){td.className=market.state==="consolidation"?"formation-score-medium":market.state==="breakout_pending"?"formation-down":"";td.title=market.detail;}if(i===8){td.title="Большая дневная область за последние 180 закрытых D-свечей.";}if(i===9){td.title="Диапазон последних 48 закрытых часовых свечей.";}if(i===10){td.className=s.score>=80?"formation-score-high":"formation-score-medium";if(s.type==="Импульсный хвост")td.title="Диапазон свечи: "+s.rangeRatio.toFixed(2)+" от среднего. Объём: "+s.volumeRatio.toFixed(2)+" от среднего.";}if(i===12)td.title="24h Quote Volume, USDT";tr.appendChild(td);});
+  const boundarySummary="Верх: "+(market.upperState||"—")+" · Низ: "+(market.lowerState||"—");
+  const vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tfs,s.type,s.dir,s.stage,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),market.label,dailyBounds,boundarySummary,localBounds,scoreLabel,volume(s.v),volume(quoteVolumes.get(s.symbol)||0)];
+  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className="formation-type";if(i===4)td.className=s.dir==="Вверх"?"formation-up":s.dir==="Вниз"?"formation-down":"";if(i===7){td.className=market.state==="consolidation"?"formation-score-medium":market.state==="breakout_pending"?"formation-down":"";td.title=market.detail;}if(i===8){td.title="Большая дневная область за последние 180 закрытых D-свечей.";}if(i===9){td.title=market.detail;}if(i===10){td.title="Диапазон последних 48 закрытых часовых свечей.";}if(i===11){td.className=s.score>=80?"formation-score-high":"formation-score-medium";if(s.type==="Импульсный хвост")td.title="Диапазон свечи: "+s.rangeRatio.toFixed(2)+" от среднего. Объём: "+s.volumeRatio.toFixed(2)+" от среднего.";}if(i===12)td.title="Объём свечи";if(i===13)td.title="24h Quote Volume, USDT";tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart(s);});body.appendChild(tr);
  }
 }
