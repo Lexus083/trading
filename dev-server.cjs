@@ -113,7 +113,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, "127.0.0.1", () => {
+server.listen(PORT, () => {
   console.log(`CryptoChart local server: http://localhost:${PORT}`);
   console.log("Binance Futures API requests are routed through the local proxy.");
 });
