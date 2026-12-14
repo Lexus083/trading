@@ -301,6 +301,42 @@ select:focus {
   height: 100%;
 }
 
+.daily-market-status {
+  position: absolute;
+  top: 10px;
+  left: 54px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: min(560px, calc(100% - 70px));
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid #9298a1;
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 2px 8px rgba(0,0,0,.10);
+  pointer-events: none;
+  font-size: 11px;
+}
+
+.daily-market-status strong {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.daily-market-status span {
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.daily-market-status.confirmed { border-left-color: #0ecb81; }
+.daily-market-status.forming { border-left-color: #f0b90b; }
+.daily-market-status.neutral { border-left-color: #9298a1; }
+.daily-market-status.hidden { display: none; }
+
+
 .chart-loading {
   position: absolute;
   inset: 0;
