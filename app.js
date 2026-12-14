@@ -5449,14 +5449,43 @@ const expiresAt = new Date(
     }
     const markerTime = Number(item.markerTime || lastTime);
     const markerCandle = candles.find(c => c.time === markerTime) || candles[candles.length-1];
-    if (markerCandle && typeof LightweightCharts.createSeriesMarkers === "function") {
-      const up = item.dir === "Вверх";
-      const markers = LightweightCharts.createSeriesMarkers(candleSeries, [{
-        time: markerCandle.time, position: up ? "belowBar" : "aboveBar",
-        color, shape: up ? "arrowUp" : "arrowDown",
-        text: item.type === "Пробой консолидации" ? "ПРОБОЙ" : "ФОРМАЦИЯ"
-      }]);
-      formationOverlaySeries.push({ _markerPlugin: markers });
+    if (typeof LightweightCharts.createSeriesMarkers === "function") {
+      const markers = [];
+      if (markerCandle) {
+        const up = item.dir === "Вверх";
+        markers.push({
+          time: markerCandle.time, position: up ? "belowBar" : "aboveBar",
+          color, shape: up ? "arrowUp" : "arrowDown",
+          text: item.type === "Пробой консолидации" ? "ПРОБОЙ" : "ФОРМАЦИЯ"
+        });
+      }
+      // Диагностика уровня: отдельная метка начала каждого подхода
+      // и метка реакции, если цена действительно отошла от зоны.
+      if (item.type === "Излом тренда" && Array.isArray(item.levelEpisodes)) {
+        item.levelEpisodes.forEach((episode, index) => {
+          const approach = candles.find(c => c.time === Number(episode.startTime));
+          const reaction = episode.reaction
+            ? candles.find(c => c.time === Number(episode.endTime))
+            : null;
+          if (approach) markers.push({
+            time: approach.time,
+            position: item.dir === "Вверх" ? "aboveBar" : "belowBar",
+            color: "#8b929c", shape: "circle",
+            text: "ПОДХОД " + (index + 1)
+          });
+          if (reaction) markers.push({
+            time: reaction.time,
+            position: item.dir === "Вверх" ? "belowBar" : "aboveBar",
+            color: item.dir === "Вверх" ? "#00a878" : "#e5484d",
+            shape: item.dir === "Вверх" ? "arrowUp" : "arrowDown",
+            text: "РЕАКЦИЯ " + (index + 1)
+          });
+        });
+      }
+      if (markers.length) {
+        const markerPlugin = LightweightCharts.createSeriesMarkers(candleSeries, markers.sort((a,b)=>a.time-b.time));
+        formationOverlaySeries.push({ _markerPlugin: markerPlugin });
+      }
     }
     const heading = document.querySelector(".chart-heading");
     if (heading) {
