@@ -167,10 +167,18 @@ function detectSustainedSlopedTrend(source){
   const up=move>0,values=w.map(x=>up?x.l:x.h),fit=regressionLine(values);
   if(!fit||(up?fit.slope<=0:fit.slope>=0)||fit.r2<.70)continue;
   const distances=w.map((x,i)=>Math.abs((up?x.l:x.h)-fit.predicted[i])/fit.predicted[i]);
-  const touches=distances.filter(d=>d<=.0025).length;
+  const touchIndexes=distances.map((d,i)=>d<=.0025?i:-1).filter(i=>i>=0);
+  // Соседние свечи возле линии — один подход, а не отдельные касания.
+  const touchEpisodes=[];
+  for(const index of touchIndexes){
+   const previous=touchEpisodes[touchEpisodes.length-1];
+   if(previous!==undefined&&index-previous<=2)touchEpisodes[touchEpisodes.length-1]=index;
+   else touchEpisodes.push(index);
+  }
+  const touches=touchEpisodes.length;
   const maxDeviation=Math.max(...distances);
   if(touches<3||maxDeviation>.006)continue;
-  best={type:"Устойчивый тренд вдоль линии",dir:up?"Вверх":"Вниз",level:fit.predicted[len-1],lineStartValue:fit.predicted[0],lineEndValue:fit.predicted[len-1],candles:len,touches,deviationPercent:maxDeviation*100,trendFit:fit.r2,movePercent:Math.abs(move)*100,v:end.v,...formationTimes(w)};
+  best={type:"Устойчивый тренд вдоль линии",dir:up?"Вверх":"Вниз",level:fit.predicted[len-1],lineStartValue:fit.predicted[0],lineEndValue:fit.predicted[len-1],candles:len,touches,touchBars:touchIndexes.length,deviationPercent:maxDeviation*100,trendFit:fit.r2,movePercent:Math.abs(move)*100,v:end.v,...formationTimes(w)};
  }
  return best?[best]:[];
 }
@@ -446,7 +454,16 @@ function detectImpulseTail(bars){
  return out;
 }
 function scoreSignal(p,tf,bars){
- const base=(p.type==="Лестничный тренд"||p.type==="Устойчивый тренд вдоль линии")?60:(p.type==="Импульсный хвост"?60:(p.type==="Излом тренда"?65:({"Пробой консолидации":55,"Повторный тест уровня":38,"Боковой диапазон":35,"Сжатие у уровня":43}[p.type]||30)));
+ if(p.type==="Лестничный тренд"||p.type==="Устойчивый тренд вдоль линии"){
+  const base=p.type==="Лестничный тренд"?42:40;
+  const touchBonus=Math.min(12,Math.max(0,(p.touches||0)-2)*3);
+  const fitBonus=Number.isFinite(p.trendFit)?Math.min(15,Math.max(0,(p.trendFit-.70)/.30*15)):0;
+  const moveBonus=Number.isFinite(p.movePercent)?Math.min(10,p.movePercent*2):0;
+  const durationBonus=Number.isFinite(p.candles)?Math.min(6,Math.max(0,p.candles-8)*.2):0;
+  const deviationPenalty=Number.isFinite(p.deviationPercent)?Math.min(10,Math.max(0,p.deviationPercent-.15)*10):0;
+  return Math.max(0,Math.min(100,Math.round(base+touchBonus+fitBonus+moveBonus+durationBonus-deviationPenalty)));
+ }
+ const base=p.type==="Импульсный хвост"?60:(p.type==="Излом тренда"?65:({"Пробой консолидации":55,"Повторный тест уровня":38,"Боковой диапазон":35,"Сжатие у уровня":43}[p.type]||30));
  const touchBonus=Math.min(20,Math.max(0,(p.touches||0)-2)*5);
  const contractionBonus=Math.min(15,Math.max(0,p.contraction||0)*25);
  const volumeBonus=p.type==="Импульсный хвост"?Math.min(15,Math.max(0,((p.volumeRatio||1)-1)*8)):Math.min(15,Math.max(0,((p.volumeRatio||1)-1)*10));
