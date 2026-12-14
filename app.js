@@ -855,6 +855,9 @@ function saveDetectedHistoricalTrend(trend, type) {
         });
 
         if (!response.ok) {
+          if (response.status === 418 || response.status === 429) {
+            throw new Error(`Binance API HTTP ${response.status}; REST requests paused by Binance`);
+          }
           throw new Error(`Binance API HTTP ${response.status}`);
         }
 
@@ -863,6 +866,9 @@ function saveDetectedHistoricalTrend(trend, type) {
       } catch (error) {
         lastError = error;
         console.warn("Binance host error:", host, error);
+        if (/HTTP 418|HTTP 429|REST requests paused/.test(String(error?.message || error))) {
+          throw error;
+        }
       }
     }
 
