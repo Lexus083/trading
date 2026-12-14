@@ -236,9 +236,8 @@ function detectLectureLevels(hourly,currentPrice){
     const approachedFromExpectedSide=kind==="Поддержка"?before.c>zoneUpper:before.c<zoneLower;
     if(!approachedFromExpectedSide)continue;
     const after=bars.slice(episode.end+1,Math.min(bars.length,episode.end+7));
-    const rejected=kind==="Поддержка"
-     ?after.some(x=>x.c>zoneUpper)
-     :after.some(x=>x.c<zoneLower);
+    const reactionBar=after.find(x=>kind==="Поддержка"?x.c>zoneUpper:x.c<zoneLower)||null;
+    const rejected=!!reactionBar;
     const favorableMove=after.length
      ?kind==="Поддержка"
       ?Math.max(...after.map(x=>x.h))-zoneUpper
@@ -252,6 +251,7 @@ function detectLectureLevels(hourly,currentPrice){
      contactTime:Math.floor(bars[episode.end].t/1000),
      endTime:Math.floor((bars[episode.end].t+3600000)/1000),
      reaction:rejected,
+     reactionTime:reactionBar?Math.floor(reactionBar.t/1000):null,
      reactionPercent,
      approachDistancePercent:Math.abs(before.c-p.price)/p.price*100,
      contactBars:episode.bars
