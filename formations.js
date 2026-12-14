@@ -463,14 +463,21 @@ function scoreSignal(p,tf,bars){
   const deviationPenalty=Number.isFinite(p.deviationPercent)?Math.min(10,Math.max(0,p.deviationPercent-.15)*10):0;
   return Math.max(0,Math.min(100,Math.round(base+touchBonus+fitBonus+moveBonus+durationBonus-deviationPenalty)));
  }
- const base=p.type==="Импульсный хвост"?60:(p.type==="Излом тренда"?65:({"Пробой консолидации":55,"Повторный тест уровня":38,"Боковой диапазон":35,"Сжатие у уровня":43}[p.type]||30));
+ if(p.type==="Излом тренда"){
+  const base=30;
+  const approachBonus=Math.min(24,Math.max(0,(p.approaches||0)-1)*8);
+  const rejectionBonus=Math.min(20,Math.max(0,p.rejections||0)*5);
+  const consolidationBonus=p.consolidation?15:0;
+  const roundBonus=p.roundLevel?3:0;
+  return Math.min(100,Math.round(base+approachBonus+rejectionBonus+consolidationBonus+roundBonus));
+ }
+ const base=p.type==="Импульсный хвост"?60:({"Пробой консолидации":55,"Повторный тест уровня":38,"Боковой диапазон":35,"Сжатие у уровня":43}[p.type]||30);
  const touchBonus=Math.min(20,Math.max(0,(p.touches||0)-2)*5);
  const contractionBonus=Math.min(15,Math.max(0,p.contraction||0)*25);
  const volumeBonus=p.type==="Импульсный хвост"?Math.min(15,Math.max(0,((p.volumeRatio||1)-1)*8)):Math.min(15,Math.max(0,((p.volumeRatio||1)-1)*10));
- // Для «Излома тренда» процент уже прошедшего движения не повышает оценку уровня.
  const rangeBonus=p.type==="Импульсный хвост"?Math.min(25,Math.max(0,((p.rangeRatio||3)-3)*8)):0;
  const durationBonus=Number.isFinite(p.candles)?Math.min(10,Math.max(0,p.candles-6)*.5):0;
- return Math.min(100,Math.round(base+touchBonus+contractionBonus+volumeBonus+durationBonus));
+ return Math.min(100,Math.round(base+touchBonus+contractionBonus+volumeBonus+durationBonus+rangeBonus));
 }
 function stageOf(p){
  if(p.type==="Лестничный тренд"||p.type==="Устойчивый тренд вдоль линии")return "Тренд формируется";
@@ -516,7 +523,7 @@ function render(){
    ?String(s.score)+" · свечей "+s.candles+(s.touches?" · касаний "+s.touches:"")+" · ход "+s.movePercent.toFixed(2)+"%"
    :s.type==="Импульсный хвост"
    ?String(s.score)+" · диапазон "+s.rangeRatio.toFixed(1)+"× · объём "+s.volumeRatio.toFixed(1)+"×"
-   :s.type==="Излом тренда"?String(s.score)+" · уровень найден · ход после экстремума "+s.reversalPercent.toFixed(1)+"%":String(s.score);
+   :s.type==="Излом тренда"?String(s.score)+" · подходы "+(s.approaches||0)+" · реакции "+(s.rejections||0)+(s.consolidation?" · проторговка":""):String(s.score);
   const vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tfs,s.type,s.dir,s.stage,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),scoreLabel,volume(s.v),volume(quoteVolumes.get(s.symbol)||0)];
   vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className="formation-type";if(i===4)td.className=s.dir==="Вверх"?"formation-up":s.dir==="Вниз"?"formation-down":"";if(i===7){td.className=s.score>=80?"formation-score-high":"formation-score-medium";if(s.type==="Импульсный хвост")td.title="Диапазон свечи: "+s.rangeRatio.toFixed(2)+" от среднего. Объём: "+s.volumeRatio.toFixed(2)+" от среднего.";}if(i===9)td.title="24h Quote Volume, USDT";tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart(s);});body.appendChild(tr);
@@ -539,6 +546,20 @@ function analyze(symbol,force=false){
  for(const [tf,ms] of TFS){
   const bars=aggregate(base,ms);
   const found=tf==="1h"?[...detectTrendBreakLevels(bars)]:tf==="15m"?[...detectStaircaseTrend(bars),...detectSustainedSlopedTrend(bars)]:[];
+  if(tf==="1h"&&found.length){
+   const hourlyLevels=detectLectureLevels(bars,bars.filter(x=>x.closed).at(-1)?.c||0);
+   for(const p of found){
+    if(p.type!=="Излом тренда")continue;
+    const pool=p.dir==="Вниз"?hourlyLevels.resistances:hourlyLevels.supports;
+    const match=pool.find(x=>Math.abs(x.price-p.level)/p.level<=.0025);
+    if(match)Object.assign(p,{
+     levelKind:match.kind,levelLower:match.zoneLower,levelUpper:match.zoneUpper,
+     levelTouches:match.touches,approaches:match.approaches,rejections:match.rejections,
+     consolidation:match.consolidation,consolidationTouches:match.consolidationTouches,
+     holdRatio:match.holdRatio,roundLevel:match.roundLevel
+    });
+   }
+  }
   for(const p of [...detect(bars),...found]){
    if(p.type!=="Импульсный хвост"&&p.type!=="Излом тренда"&&p.type!=="Лестничный тренд"&&p.type!=="Устойчивый тренд вдоль линии"){
     p.startTime=Math.floor(bars[Math.max(0,bars.length-45)].t/1000);
