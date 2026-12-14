@@ -188,13 +188,13 @@ function detectLectureLevels(hourly,currentPrice){
    const later=bars.slice(i+1),minAfter=Math.min(...later.map(x=>x.l));
    const broken=later.some(x=>x.c>p.h*1.0015);
    const reversal=(p.h-minAfter)/p.h;
-   if(!broken&&reversal>=.05&&p.h>currentPrice)supports.push({price:p.h,index:i,reversal});
+   if(!broken&&reversal>=.05&&p.h>currentPrice)resistances.push({price:p.h,index:i,reversal});
   }
   if(isLow){
    const later=bars.slice(i+1),maxAfter=Math.max(...later.map(x=>x.h));
    const broken=later.some(x=>x.c<p.l*.9985);
    const reversal=(maxAfter-p.l)/p.l;
-   if(!broken&&reversal>=.05&&p.l<currentPrice)resistances.push({price:p.l,index:i,reversal});
+   if(!broken&&reversal>=.05&&p.l<currentPrice)supports.push({price:p.l,index:i,reversal});
   }
  }
  const build=(items,kind)=>{
