@@ -467,9 +467,10 @@ function scoreSignal(p,tf,bars){
  const touchBonus=Math.min(20,Math.max(0,(p.touches||0)-2)*5);
  const contractionBonus=Math.min(15,Math.max(0,p.contraction||0)*25);
  const volumeBonus=p.type==="Импульсный хвост"?Math.min(15,Math.max(0,((p.volumeRatio||1)-1)*8)):Math.min(15,Math.max(0,((p.volumeRatio||1)-1)*10));
- const rangeBonus=p.type==="Импульсный хвост"?Math.min(25,Math.max(0,((p.rangeRatio||3)-3)*8)):(p.type==="Излом тренда"?Math.min(20,Math.max(0,((p.reversalPercent||5)-5)*1.5)):0);
+ // Для «Излома тренда» процент уже прошедшего движения не повышает оценку уровня.
+ const rangeBonus=p.type==="Импульсный хвост"?Math.min(25,Math.max(0,((p.rangeRatio||3)-3)*8)):0;
  const durationBonus=Number.isFinite(p.candles)?Math.min(10,Math.max(0,p.candles-6)*.5):0;
- return Math.min(100,Math.round(base+touchBonus+contractionBonus+volumeBonus+durationBonus+rangeBonus));
+ return Math.min(100,Math.round(base+touchBonus+contractionBonus+volumeBonus+durationBonus));
 }
 function stageOf(p){
  if(p.type==="Лестничный тренд"||p.type==="Устойчивый тренд вдоль линии")return "Тренд формируется";
@@ -515,7 +516,7 @@ function render(){
    ?String(s.score)+" · свечей "+s.candles+(s.touches?" · касаний "+s.touches:"")+" · ход "+s.movePercent.toFixed(2)+"%"
    :s.type==="Импульсный хвост"
    ?String(s.score)+" · диапазон "+s.rangeRatio.toFixed(1)+"× · объём "+s.volumeRatio.toFixed(1)+"×"
-   :s.type==="Излом тренда"?String(s.score)+" · ход после экстремума "+s.reversalPercent.toFixed(1)+"%":String(s.score);
+   :s.type==="Излом тренда"?String(s.score)+" · уровень найден · ход после экстремума "+s.reversalPercent.toFixed(1)+"%":String(s.score);
   const vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tfs,s.type,s.dir,s.stage,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),scoreLabel,volume(s.v),volume(quoteVolumes.get(s.symbol)||0)];
   vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className="formation-type";if(i===4)td.className=s.dir==="Вверх"?"formation-up":s.dir==="Вниз"?"formation-down":"";if(i===7){td.className=s.score>=80?"formation-score-high":"formation-score-medium";if(s.type==="Импульсный хвост")td.title="Диапазон свечи: "+s.rangeRatio.toFixed(2)+" от среднего. Объём: "+s.volumeRatio.toFixed(2)+" от среднего.";}if(i===9)td.title="24h Quote Volume, USDT";tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart(s);});body.appendChild(tr);
