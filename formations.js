@@ -615,6 +615,7 @@ function analyze(symbol,force=false){
  const now=Date.now();if(!force&&now-(lastRun.get(symbol)||0)<12000)return;lastRun.set(symbol,now);
  const dailyMarketState=detectDailyMarketState(dailyHistory.get(symbol)||[]);
  const hourlyContext=detectLocalHourlyRange(aggregate(base,3600000));
+ for(const signal of signals){if(signal.symbol===symbol){signal.dailyMarketState=dailyMarketState;signal.localRangeLow=hourlyContext.low;signal.localRangeHigh=hourlyContext.high;}}
  const setup=evaluateEntrySetup(symbol,base);
  if(setup)entrySetups.set(symbol,setup);else entrySetups.delete(symbol);
  scheduleEntrySetupsRender();
