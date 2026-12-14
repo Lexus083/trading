@@ -835,6 +835,18 @@ function saveDetectedHistoricalTrend(trend, type) {
   async function binanceRequest(path) {
     let lastError = null;
 
+    // При локальном запуске используем same-origin proxy, чтобы избежать CORS Binance.
+    if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
+      const response = await fetch("/api/binance" + path, {
+        method: "GET",
+        cache: "no-store"
+      });
+      if (!response.ok) {
+        throw new Error(`Local Binance proxy HTTP ${response.status}`);
+      }
+      return await response.json();
+    }
+
     for (const host of BINANCE_HOSTS) {
       try {
         const response = await fetch(host + path, {
