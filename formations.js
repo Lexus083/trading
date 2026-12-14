@@ -2,7 +2,7 @@
 "use strict";
 const TFS=[["5m",300000],["15m",900000],["30m",1800000],["1h",3600000],["2h",7200000],["4h",14400000]];
 const LIMIT=1500, BASE=300000, history=new Map(), signals=[], lastRun=new Map(), emitted=new Map(), sockets=[];
-const quoteVolumes=new Map();
+const quoteVolumes=new Map(), dailyHistory=new Map();
 let symbols=[], started=false, seeding=false, generation=0, volumeRefreshBusy=false, entryRenderTimer=null, entryRefreshBusy=false, formationRenderTimer=null;
 const $=id=>document.getElementById(id), wait=ms=>new Promise(r=>setTimeout(r,ms));
 const price=v=>Number(v).toLocaleString("ru-RU",{maximumFractionDigits:v>=1000?2:v>=1?5:8});
@@ -29,6 +29,19 @@ async function refresh24hVolumes(){
   }
   console.warn("24h quote volume update failed:",error);
  }finally{volumeRefreshBusy=false;}
+}
+async function getDailyHistory(symbol){
+ const path="/fapi/v1/klines?symbol="+encodeURIComponent(symbol)+"&interval=1d&limit=100";
+ let error;
+ for(const host of ["https://fapi.binance.com","https://fapi1.binance.com","https://fapi2.binance.com","https://fapi3.binance.com"]){
+  try{
+   const r=await fetch(host+path,{cache:"no-store"});
+   if(!r.ok)throw Error("HTTP "+r.status);
+   const rows=await r.json();
+   return rows.map(x=>({t:+x[0],o:+x[1],h:+x[2],l:+x[3],c:+x[4],v:+x[7],closed:+x[6]<Date.now()})).filter(x=>x.closed);
+  }catch(e){error=e;}
+ }
+ throw error||Error("Binance daily history unavailable");
 }
 async function getHistory(symbol){
  const path="/fapi/v1/klines?symbol="+encodeURIComponent(symbol)+"&interval=5m&limit="+LIMIT;
@@ -164,64 +177,148 @@ function detectSustainedSlopedTrend(source){
 
 
 const entrySetups=new Map();
+function detectLectureLevels(hourly,currentPrice){
+ const bars=hourly.filter(x=>x.closed),supports=[],resistances=[];
+ if(bars.length<12)return {supports,resistances};
+ for(let i=2;i<bars.length-2;i++){
+  const p=bars[i];
+  const isHigh=p.h>bars[i-1].h&&p.h>=bars[i-2].h&&p.h>=bars[i+1].h&&p.h>bars[i+2].h;
+  const isLow=p.l<bars[i-1].l&&p.l<=bars[i-2].l&&p.l<=bars[i+1].l&&p.l<bars[i+2].l;
+  if(isHigh){
+   const later=bars.slice(i+1),minAfter=Math.min(...later.map(x=>x.l));
+   const broken=later.some(x=>x.c>p.h*1.0015);
+   const reversal=(p.h-minAfter)/p.h;
+   if(!broken&&reversal>=.05&&p.h>currentPrice)supports.push({price:p.h,index:i,reversal});
+  }
+  if(isLow){
+   const later=bars.slice(i+1),maxAfter=Math.max(...later.map(x=>x.h));
+   const broken=later.some(x=>x.c<p.l*.9985);
+   const reversal=(maxAfter-p.l)/p.l;
+   if(!broken&&reversal>=.05&&p.l<currentPrice)resistances.push({price:p.l,index:i,reversal});
+  }
+ }
+ const build=(items,kind)=>{
+  const result=[];
+  items.sort((a,b)=>Math.abs(a.price-currentPrice)-Math.abs(b.price-currentPrice));
+  for(const p of items){
+   if(result.some(x=>Math.abs(x.price-p.price)/p.price<.0025))continue;
+   const touches=bars.filter(x=>Math.min(Math.abs(x.h-p.price),Math.abs(x.l-p.price))/p.price<=.015).length;
+   const nearBars=bars.filter(x=>{
+    const near=Math.min(Math.abs(x.h-p.price),Math.abs(x.l-p.price))/p.price<=.008;
+    const bodyCross=(Math.min(x.o,x.c)<p.price*.992&&Math.max(x.o,x.c)>p.price*1.008);
+    return near&&!bodyCross;
+   }).length;
+   result.push({...p,touches,consolidation:nearBars>=3,kind});
+   if(result.length>=3)break;
+  }
+  return result;
+ };
+ return {supports:build(supports,"Поддержка"),resistances:build(resistances,"Сопротивление")};
+}
+function detectDailyDirection(source){
+ const bars=(source||[]).filter(x=>x.closed);
+ if(bars.length<5)return "Недостаточно истории D";
+ const hi=pivots(bars,"h",true,Math.max(2,bars.length-80));
+ const lo=pivots(bars,"l",false,Math.max(2,bars.length-80));
+ if(hi.length<2||lo.length<2)return "Не определён";
+ const h1=hi[hi.length-2].v,h2=hi[hi.length-1].v;
+ const l1=lo[lo.length-2].v,l2=lo[lo.length-1].v;
+ if(h2>h1&&l2>l1)return "Восходящий";
+ if(h2<h1&&l2<l1)return "Нисходящий";
+ return "Боковой / переходный";
+}
+function detectHourlyImpulseContext(hourly){
+ const bars=hourly.filter(x=>x.closed),out=[];
+ for(let i=Math.max(20,bars.length-48);i<bars.length-1;i++){
+  const c=bars[i],prev=bars.slice(i-20,i);
+  const avgRange=prev.reduce((s,x)=>s+x.h-x.l,0)/prev.length;
+  const avgVol=prev.reduce((s,x)=>s+x.v,0)/prev.length;
+  if(!avgRange||!avgVol||(c.h-c.l)/avgRange<3||c.v/avgVol<1.2)continue;
+  const later=bars.slice(i+1);
+  const returned=later.some(x=>x.c<=c.h&&x.c>=c.l);
+  if(!returned)continue;
+  out.push({price:c.c>=c.o?c.h:c.l,direction:c.c>=c.o?"Вверх":"Вниз",rangeRatio:(c.h-c.l)/avgRange,volumeRatio:c.v/avgVol,time:c.t});
+ }
+ return out.slice(-3);
+}
+function detect15mTrendline(quarter){
+ const bars=quarter.filter(x=>x.closed),out=[];
+ if(bars.length<12)return out;
+ const highs=pivots(bars,"h",true,Math.max(2,bars.length-80));
+ const lows=pivots(bars,"l",false,Math.max(2,bars.length-80));
+ const make=(points,type)=>{
+  if(points.length<2)return null;
+  const a=points[points.length-2],b=points[points.length-1];
+  if(b.i<=a.i)return null;
+  const slope=(b.v-a.v)/(b.i-a.i);
+  if(type==="Восходящая"&&slope<=0)return null;
+  if(type==="Нисходящая"&&slope>=0)return null;
+  const projected=b.v+slope*(bars.length-1-b.i);
+  const priceNow=bars[bars.length-1].c;
+  return {type,price:projected,near:Math.abs(priceNow-projected)/projected<=.006,touches:points.length};
+ };
+ const up=make(lows,"Восходящая"),down=make(highs,"Нисходящая");
+ if(up)out.push(up);if(down)out.push(down);
+ return out;
+}
+const entrySetups=new Map();
 function evaluateEntrySetup(symbol,base){
  const closed=base.filter(x=>x.closed);
  if(closed.length<120)return null;
  const hourly=aggregate(closed,3600000).filter(x=>x.closed);
  const quarter=aggregate(closed,900000).filter(x=>x.closed);
  if(hourly.length<40||quarter.length<20)return null;
- const h=hourly.slice(-100),q=quarter.slice(-24),last=q[q.length-1],prior=q.slice(-9,-1);
- const trendBars=h.slice(-24),fit=regressionLine(trendBars.map(x=>x.c));
+ const last=quarter[quarter.length-1],hourLast=hourly[hourly.length-1];
+ const daily=dailyHistory.get(symbol)||[];
+ const dailyDirection=detectDailyDirection(daily);
+ const structure=detectLectureLevels(hourly,hourLast.c);
+ const supports=structure.supports,resistances=structure.resistances;
+ const trendBars=hourly.slice(-24);
  const trendMove=(trendBars[trendBars.length-1].c-trendBars[0].c)/trendBars[0].c;
- const trend=trendMove>.004?"Вверх":trendMove<-.004?"Вниз":"Нейтрально";
- const highs=pivots(h,"h",true,Math.max(2,h.length-90));
- const lows=pivots(h,"l",false,Math.max(2,h.length-90));
- // Сопротивление должно быть выше цены, поддержка — ниже.
- // Кластеры по другую сторону цены не могут подтверждать направление сделки.
- const resistance=levelCluster(highs.filter(x=>x.v>last.c),last.c);
- const support=levelCluster(lows.filter(x=>x.v<last.c),last.c);
- const avgVol=q.slice(-21,-1).reduce((s,x)=>s+x.v,0)/Math.max(1,q.slice(-21,-1).length);
- const volumeRatio=avgVol>0?last.v/avgVol:1;
- const localHigh=Math.max(...prior.map(x=>x.h)),localLow=Math.min(...prior.map(x=>x.l));
- const nearSupport=support&&Math.abs(last.c-support.v)/support.v<=.012;
- const nearResistance=resistance&&Math.abs(last.c-resistance.v)/resistance.v<=.012;
- const longBreak=last.c>localHigh*1.0005&&last.c>last.o;
- const shortBreak=last.c<localLow*.9995&&last.c<last.o;
- const longBounce=nearSupport&&last.c>last.o&&last.c>q[q.length-2].h;
- const shortReject=nearResistance&&last.c<last.o&&last.c<q[q.length-2].l;
+ const hourlyDirection=trendMove>.004?"Восходящий":trendMove<-.004?"Нисходящий":"Боковой / нейтральный";
+ const trendlines=detect15mTrendline(quarter);
+ const impulseZones=detectHourlyImpulseContext(hourly);
+ const nearSupport=supports.find(x=>Math.abs(last.c-x.price)/x.price<=.015)||null;
+ const nearResistance=resistances.find(x=>Math.abs(last.c-x.price)/x.price<=.015)||null;
+ const nearTrendline=trendlines.find(x=>x.near)||null;
  const candidates=[];
  for(const side of ["LONG","SHORT"]){
-  const isLong=side==="LONG",level=isLong?support:resistance,near=isLong?nearSupport:nearResistance;
-  const lastTwoClosed=q.slice(-2);
-  const closeConfirmed=!!level&&lastTwoClosed.length===2&&lastTwoClosed.every(x=>isLong?x.c>level.v:x.c<level.v);
-  const rawTrigger=isLong?(longBreak||longBounce):(shortBreak||shortReject);
-  // Прокол тенью не считается закреплением: нужны два последовательных закрытия 15m за уровнем.
-  const trigger=rawTrigger&&closeConfirmed;
-  const trendPoints=trend===(isLong?"Вверх":"Вниз")?25:trend==="Нейтрально"?10:0;
-  const levelDistance=level?Math.abs(last.c-level.v)/level.v:1;
-  const levelPoints=near?Math.round(25*Math.max(0,1-levelDistance/.012)):0;
-  const triggerPoints=trigger?20:(near?8:0);
-  const volumePoints=Math.round(15*Math.min(1,Math.max(0,(volumeRatio-.8)/.8)));
-  const swing= q.slice(-7,-1);
-  const stop=isLong?Math.min(...swing.map(x=>x.l))*.9985:Math.max(...swing.map(x=>x.h))*1.0015;
-  const entry=last.c,risk=Math.abs(entry-stop);
-  if(!Number.isFinite(risk)||risk<=0||(isLong&&stop>=entry)||(!isLong&&stop<=entry))continue;
-  const opposite=isLong?resistance:support;
-  const projected=entry+(isLong?1:-1)*risk*2.2;
-  const target=opposite?(isLong&&opposite.v>entry?Math.min(projected,opposite.v):!isLong&&opposite.v<entry?Math.max(projected,opposite.v):projected):projected;
-  const reward=isLong?target-entry:entry-target;
-  const rr=reward/risk;
-  const rrPoints=rr>=3?15:rr>=2?12:rr>=1.5?7:0;
-  const score=Math.min(100,trendPoints+levelPoints+triggerPoints+volumePoints+rrPoints);
+  const isLong=side==="LONG";
+  const level=isLong?nearSupport:nearResistance;
+  const expectedDaily=isLong?"Восходящий":"Нисходящий";
+  const expectedHourly=isLong?"Восходящий":"Нисходящий";
+  const oppositeDaily=dailyDirection===(isLong?"Нисходящий":"Восходящий");
+  const oppositeHourly=hourlyDirection===(isLong?"Нисходящий":"Восходящий");
+  const trendline=trendlines.find(x=>x.type===(isLong?"Восходящая":"Нисходящая"))||null;
+  const matchingImpulse=impulseZones.find(x=>x.direction===(isLong?"Вниз":"Вверх"))||null;
+  const scoreParts=[];
+  if(level)scoreParts.push(level.reversal>=.05?"Излом от 5%":"Уровень");
+  if(level?.touches>=3)scoreParts.push("Многократный подход ("+level.touches+" кас.)");
+  else if(level?.touches>=2)scoreParts.push("Повторные касания ("+level.touches+")");
+  if(level?.consolidation)scoreParts.push("Проторговка у уровня");
+  if(trendline?.near)scoreParts.push("Цена рядом с "+trendline.type.toLowerCase()+" трендовой 15m");
+  if(nearTrendline&&nearTrendline.type===(isLong?"Восходящая":"Нисходящая"))scoreParts.push("Совпадение с трендовой");
+  if(matchingImpulse)scoreParts.push("Возврат после импульса ("+matchingImpulse.rangeRatio.toFixed(1)+"× диапазон, "+matchingImpulse.volumeRatio.toFixed(1)+"× объём)");
+  if(oppositeDaily)scoreParts.push("ВНИМАНИЕ: дневной контекст против направления");
+  if(oppositeHourly)scoreParts.push("Часовой контекст против направления");
+  const hasContext=!!level||!!trendline?.near||!!matchingImpulse;
+  if(!hasContext)continue;
   let stage="Наблюдение";
-  if(near&&(levelPoints>=10||trendPoints>=10))stage="Подготовка";
-  if(near&&trigger&&score>=65&&rr>=2)stage="Вход подтверждён";
-  if(!near&&!trigger)continue;
-  if(stage==="Наблюдение"&&score<25)continue;
+  const supportiveDaily=dailyDirection===expectedDaily;
+  const supportiveHourly=hourlyDirection===expectedHourly;
+  if(level||trendline?.near||matchingImpulse)stage="Контекст найден";
+  if((oppositeDaily||oppositeHourly)&&!matchingImpulse)stage="Конфликт контекста";
+  const score=Math.min(100,
+   (level?25:0)+(level?.touches>=3?15:level?.touches===2?8:0)+
+   (level?.consolidation?15:0)+(trendline?.near?15:0)+(matchingImpulse?15:0)+
+   (supportiveDaily?10:0)+(supportiveHourly?5:0)
+  );
   candidates.push({
-   symbol,side,stage,entry,stop,target,rr,score,trend,volumeRatio,
-   level:level?.v||null,levelTouches:level?.n||0,trigger,closeConfirmed,
-   reason:[level?(isLong?"Поддержка":"Сопротивление")+" "+price(level.v)+" ("+level.n+" кас.)":"Нет подтверждённой часовой зоны", "Тренд 1H: "+trend, !closeConfirmed?"Нет двух закрытий 15m за уровнем":trigger?(longBreak||shortBreak?"Закрытие 15m за локальным экстремумом":"Отбой от часовой зоны"):"Триггер 15m ещё не подтверждён", "Объём "+volumeRatio.toFixed(2)+"× среднего"].join(" · "),
+   symbol,side,stage,score,dailyDirection,hourlyDirection,
+   level:level?.price||null,levelTouches:level?.touches||0,
+   trendline:trendline?.type||"—",trendlineNear:!!trendline?.near,
+   impulse:matchingImpulse?matchingImpulse.direction:null,
+   reason:scoreParts.length?scoreParts.join(" · "):"Контекст формируется",
    time:last.t+900000
   });
  }
@@ -230,17 +327,17 @@ function evaluateEntrySetup(symbol,base){
 }
 function renderEntrySetups(){
  const body=$("entriesBody");if(!body)return;
- const rows=[...entrySetups.values()].filter(x=>Date.now()-x.time<6*3600000).sort((a,b)=>(b.stage==="Вход подтверждён")-(a.stage==="Вход подтверждён")||b.score-a.score||b.time-a.time);
- $("entriesCount").textContent="Кандидатов: "+rows.length+" · подтверждено: "+rows.filter(x=>x.stage==="Вход подтверждён").length;
+ const rows=[...entrySetups.values()].filter(x=>Date.now()-x.time<6*3600000).sort((a,b)=>b.score-a.score||b.time-a.time);
+ $("entriesCount").textContent="Контекстов: "+rows.length+" · LONG: "+rows.filter(x=>x.side==="LONG").length+" · SHORT: "+rows.filter(x=>x.side==="SHORT").length;
  $("entriesStatus").textContent="Пересчёт по закрытым свечам · "+new Date().toLocaleTimeString("ru-RU");
  body.innerHTML="";
- if(!rows.length){body.innerHTML='<tr><td colspan="9" class="volume-empty">Сейчас нет подходящих условий. Сканер продолжает наблюдение.</td></tr>';return;}
+ if(!rows.length){body.innerHTML='<tr><td colspan="8" class="volume-empty">Подходящих контекстов пока нет. Сканер продолжает наблюдение.</td></tr>';return;}
  for(const s of rows){
   const tr=document.createElement("tr");
-  const vals=[s.symbol,s.side,s.stage,price(s.entry),price(s.stop),price(s.target),Number.isFinite(s.rr)?("1:"+s.rr.toFixed(2)):"—",s.score+"/100",s.reason];
-  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=s.stage==="Вход подтверждён"?"entry-stage-confirmed":s.stage==="Подготовка"?"entry-stage-prep":"entry-stage-watch";if(i===7&&s.score>=75)td.className="entry-score-high";tr.appendChild(td);});
+  const vals=[s.symbol,s.side,s.stage,s.dailyDirection,s.hourlyDirection,s.level?price(s.level):"—",s.score+"/100",s.reason];
+  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=s.stage==="Конфликт контекста"?"entry-stage-prep":"entry-stage-watch";if(i===6&&s.score>=65)td.className="entry-score-high";tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;
-  tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),entryPrice:s.entry,level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side});});
+  tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side});});
   body.appendChild(tr);
  }
 }
@@ -421,7 +518,7 @@ async function seed(){
  if(seeding)return;seeding=true;let done=0,failed=0;
  status("Загрузка истории 5m: 0 / "+symbols.length+" · первичный запуск может занять несколько минут.");
  for(const symbol of symbols){
-  try{const rows=await getHistory(symbol),map=new Map(rows.map(r=>[+r[0],{t:+r[0],o:+r[1],h:+r[2],l:+r[3],c:+r[4],v:+r[7],closed:+r[6]<Date.now()}]));
+  try{const rows=await getHistory(symbol),map=new Map(rows.map(r=>[+r[0],{t:+r[0],o:+r[1],h:+r[2],l:+r[3],c:+r[4],v:+r[7],closed:+r[6]<Date.now()}]));try{dailyHistory.set(symbol,await getDailyHistory(symbol));}catch(dailyError){console.warn("Daily context unavailable:",symbol,dailyError);dailyHistory.set(symbol,[]);}
    (history.get(symbol)||[]).forEach(c=>map.set(c.t,c));history.set(symbol,[...map.values()].sort((a,b)=>a.t-b.t).slice(-LIMIT));
   }catch(e){failed++;console.warn("Formation seed failed:",symbol,e);}
   done++;if(done%10===0||done===symbols.length)status("История: "+done+" / "+symbols.length+(failed?" · ошибок "+failed:"")+" · поток уже работает");
