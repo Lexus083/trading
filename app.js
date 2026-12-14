@@ -5342,6 +5342,8 @@ const expiresAt = new Date(
       try { candleSeries.removePriceLine(line); } catch (_) {}
     });
     formationOverlayLines = [];
+    const consolidationBox = $("formationConsolidationBox");
+    if (consolidationBox) consolidationBox.remove();
     if (window.pendingCryptoFormation) window.pendingCryptoFormation = null;
     const label = $("formationChartLabel");
     if (label) label.remove();
@@ -5428,6 +5430,41 @@ const expiresAt = new Date(
         to: Math.min(candles[candles.length-1].time, lastTime + Math.max(1, Math.round((lastTime-firstTime)*0.2)))
       });
     } catch (_) { chart.timeScale().fitContent(); }
+
+    // Едва заметная подсветка зоны проторговки, без заливки поверх свечей.
+    if (item.type === "Излом тренда" && item.consolidation &&
+        Number.isFinite(Number(item.levelLower)) && Number.isFinite(Number(item.levelUpper)) &&
+        Number.isFinite(Number(item.consolidationStartTime)) && Number.isFinite(Number(item.consolidationEndTime))) {
+      const chartContainer = $("chart");
+      const startCandle = candles.find(c => c.time >= Number(item.consolidationStartTime));
+      const endCandle = [...candles].reverse().find(c => c.time <= Number(item.consolidationEndTime));
+      if (chartContainer && startCandle && endCandle) {
+        chartContainer.style.position = "relative";
+        const x1 = chart.timeScale().timeToCoordinate(startCandle.time);
+        const x2 = chart.timeScale().timeToCoordinate(endCandle.time);
+        const y1 = candleSeries.priceToCoordinate(Number(item.levelUpper));
+        const y2 = candleSeries.priceToCoordinate(Number(item.levelLower));
+        if ([x1, x2, y1, y2].every(Number.isFinite)) {
+          const box = document.createElement("div");
+          box.id = "formationConsolidationBox";
+          box.setAttribute("aria-hidden", "true");
+          Object.assign(box.style, {
+            position: "absolute",
+            left: Math.min(x1, x2) + "px",
+            top: Math.min(y1, y2) + "px",
+            width: Math.max(2, Math.abs(x2 - x1)) + "px",
+            height: Math.max(2, Math.abs(y2 - y1)) + "px",
+            background: "rgba(240, 185, 11, 0.035)",
+            border: "1px solid rgba(240, 185, 11, 0.22)",
+            borderRadius: "3px",
+            boxSizing: "border-box",
+            pointerEvents: "none",
+            zIndex: "2"
+          });
+          chartContainer.appendChild(box);
+        }
+      }
+    }
   }
 
   window.openFormationOnChart = async function(item) {
