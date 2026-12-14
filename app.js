@@ -1478,23 +1478,46 @@ async function loadDailyMarketOverlay() {
 
 function renderDailyMarketOverlay() {
   clearDailyMarketOverlay();
-  if (!chart||!candleSeries||!dailyMarketContext) return;
+  const container=$("chart")?.parentElement;
+  let status=container?.querySelector("#daily-market-status");
+  if (!container) return;
+  if (!status) {
+    status=document.createElement("div");
+    status.id="daily-market-status";
+    status.className="daily-market-status";
+    container.appendChild(status);
+  }
+  if (!chart||!candleSeries||!dailyMarketContext) {
+    status.classList.add("hidden");
+    status.textContent="";
+    return;
+  }
   const context=dailyMarketContext;
-  const upperColor=context.upperState.includes("Пробой")?"#f6465d":
+  const upperBroken=context.upperState.includes("Пробой");
+  const lowerBroken=context.lowerState.includes("Пробой");
+  const upperColor=upperBroken?"#9298a1":
     context.upperState.includes("отбой")?"#f0b90b":"#ff8a65";
-  const lowerColor=context.lowerState.includes("Пробой")?"#f6465d":
+  const lowerColor=lowerBroken?"#9298a1":
     context.lowerState.includes("отбой")?"#0ecb81":"#26a69a";
   const upperLine=candleSeries.createPriceLine({
-    price:context.high,color:upperColor,lineWidth:2,
-    lineStyle:LightweightCharts.LineStyle.Dashed,
+    price:context.high,color:upperColor,lineWidth:upperBroken?1:2,
+    lineStyle:upperBroken?LightweightCharts.LineStyle.Dotted:LightweightCharts.LineStyle.Dashed,
     axisLabelVisible:true,title:"D верх · "+context.upperState
   });
   const lowerLine=candleSeries.createPriceLine({
-    price:context.low,color:lowerColor,lineWidth:2,
-    lineStyle:LightweightCharts.LineStyle.Dashed,
+    price:context.low,color:lowerColor,lineWidth:lowerBroken?1:2,
+    lineStyle:lowerBroken?LightweightCharts.LineStyle.Dotted:LightweightCharts.LineStyle.Dashed,
     axisLabelVisible:true,title:"D низ · "+context.lowerState
   });
   dailyMarketLines.push(upperLine,lowerLine);
+  const stateClass=context.state==="consolidation"?"confirmed":context.state==="forming_base"?"forming":"neutral";
+  status.className="daily-market-status "+stateClass;
+  status.innerHTML="";
+  const title=document.createElement("strong");
+  title.textContent=context.label;
+  const meta=document.createElement("span");
+  meta.textContent="D верх: "+context.upperState+" · D низ: "+context.lowerState;
+  status.append(title,meta);
   console.log("DAILY MARKET OVERLAY",{
     state:context.label,upper:context.high,upperState:context.upperState,
     lower:context.low,lowerState:context.lowerState
