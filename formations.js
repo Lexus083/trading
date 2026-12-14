@@ -233,7 +233,7 @@ function detectHourlyImpulseContext(hourly){
   const c=bars[i],prev=bars.slice(i-20,i);
   const avgRange=prev.reduce((s,x)=>s+x.h-x.l,0)/prev.length;
   const avgVol=prev.reduce((s,x)=>s+x.v,0)/prev.length;
-  if(!avgRange||!avgVol||(c.h-c.l)/avgRange<3||c.v/avgVol<1.2)continue;
+  if(!avgRange||!avgVol||(c.h-c.l)/avgRange<3||c.v<=avgVol)continue;
   const later=bars.slice(i+1);
   const returned=later.some(x=>x.c<=c.h&&x.c>=c.l);
   if(!returned)continue;
