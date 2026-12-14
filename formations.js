@@ -1,55 +1,59 @@
 (() => {
 "use strict";
 const TFS=[["5m",300000],["15m",900000],["30m",1800000],["1h",3600000],["2h",7200000],["4h",14400000]];
-const LIMIT=1500, BASE=300000, history=new Map(), signals=[], lastRun=new Map(), emitted=new Map(), sockets=[];
+const LIMIT=1000, BASE=300000, history=new Map(), signals=[], lastRun=new Map(), emitted=new Map(), sockets=[];
 const quoteVolumes=new Map(), dailyHistory=new Map();
-let symbols=[], started=false, seeding=false, generation=0, volumeRefreshBusy=false, entryRenderTimer=null, entryRefreshBusy=false, formationRenderTimer=null;
+let symbols=[], started=false, seeding=false, generation=0, volumeRefreshBusy=false, entryRenderTimer=null, entryRefreshBusy=false, formationRenderTimer=null, restPaused=false;
 const $=id=>document.getElementById(id), wait=ms=>new Promise(r=>setTimeout(r,ms));
 const price=v=>Number(v).toLocaleString("ru-RU",{maximumFractionDigits:v>=1000?2:v>=1?5:8});
 const volume=v=>Number(v||0).toLocaleString("ru-RU",{notation:"compact",maximumFractionDigits:2});
 function status(s){if($("formationsStatus"))$("formationsStatus").textContent=s;}
+async function requestBinance(path){
+ if(restPaused)throw new Error("Binance REST временно приостановлен после ограничения 418/429.");
+ const url=(location.hostname==="localhost"||location.hostname==="127.0.0.1")
+  ?"/api/binance"+path
+  :"https://fapi.binance.com"+path;
+ const response=await fetch(url,{cache:"no-store"});
+ if(!response.ok){
+  let detail="";
+  try{detail=(await response.clone().json()).msg||"";}catch(_){}
+  if(response.status===418||response.status===429){
+   restPaused=true;
+   const error=new Error("Binance HTTP "+response.status+(detail?": "+detail:""));
+   error.rateLimited=true;
+   throw error;
+  }
+  throw new Error("Binance HTTP "+response.status);
+ }
+ return response.json();
+}
 async function refresh24hVolumes(){
  if(volumeRefreshBusy)return;
  volumeRefreshBusy=true;
  const path="/fapi/v1/ticker/24hr";
  let error;
  try{
-  for(const host of ["https://fapi.binance.com","https://fapi1.binance.com","https://fapi2.binance.com","https://fapi3.binance.com"]){
-   try{
-    const r=await fetch(host+path,{cache:"no-store"});
-    if(!r.ok)throw Error("HTTP "+r.status);
-    const rows=await r.json();
+  try{
+    const rows=await requestBinance(path);
     for(const item of rows){
      const value=Number(item.quoteVolume);
      if(item.symbol&&Number.isFinite(value))quoteVolumes.set(item.symbol,value);
     }
     render();
-    return;
-   }catch(e){error=e;}
+  }catch(e){
+   error=e;
+   console.warn("24h quote volume update failed:",error);
   }
-  console.warn("24h quote volume update failed:",error);
  }finally{volumeRefreshBusy=false;}
 }
 async function getDailyHistory(symbol){
- const path="/fapi/v1/klines?symbol="+encodeURIComponent(symbol)+"&interval=1d&limit=100";
- let error;
- for(const host of ["https://fapi.binance.com","https://fapi1.binance.com","https://fapi2.binance.com","https://fapi3.binance.com"]){
-  try{
-   const r=await fetch(host+path,{cache:"no-store"});
-   if(!r.ok)throw Error("HTTP "+r.status);
-   const rows=await r.json();
-   return rows.map(x=>({t:+x[0],o:+x[1],h:+x[2],l:+x[3],c:+x[4],v:+x[7],closed:+x[6]<Date.now()})).filter(x=>x.closed);
-  }catch(e){error=e;}
- }
- throw error||Error("Binance daily history unavailable");
+ const path="/fapi/v1/klines?symbol="+encodeURIComponent(symbol)+"&interval=1d&limit=30";
+ const rows=await requestBinance(path);
+ return rows.map(x=>({t:+x[0],o:+x[1],h:+x[2],l:+x[3],c:+x[4],v:+x[7],closed:+x[6]<Date.now()})).filter(x=>x.closed);
 }
 async function getHistory(symbol){
  const path="/fapi/v1/klines?symbol="+encodeURIComponent(symbol)+"&interval=5m&limit="+LIMIT;
- let error;
- for(const host of ["https://fapi.binance.com","https://fapi1.binance.com","https://fapi2.binance.com","https://fapi3.binance.com"]){
-  try{const r=await fetch(host+path,{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);return await r.json();}catch(e){error=e;}
- }
- throw error||Error("Binance unavailable");
+ return requestBinance(path);
 }
 function merge(symbol,c){
  let a=history.get(symbol)||[];
@@ -601,13 +605,20 @@ async function seed(){
  for(const symbol of symbols){
   try{const rows=await getHistory(symbol),map=new Map(rows.map(r=>[+r[0],{t:+r[0],o:+r[1],h:+r[2],l:+r[3],c:+r[4],v:+r[7],closed:+r[6]<Date.now()}]));try{dailyHistory.set(symbol,await getDailyHistory(symbol));}catch(dailyError){console.warn("Daily context unavailable:",symbol,dailyError);dailyHistory.set(symbol,[]);}
    (history.get(symbol)||[]).forEach(c=>map.set(c.t,c));history.set(symbol,[...map.values()].sort((a,b)=>a.t-b.t).slice(-LIMIT));
-  }catch(e){failed++;console.warn("Formation seed failed:",symbol,e);}
-  done++;if(done%10===0||done===symbols.length)status("История: "+done+" / "+symbols.length+(failed?" · ошибок "+failed:"")+" · поток уже работает");
-  analyze(symbol,true);await wait(310);
+  }catch(e){
+   failed++;console.warn("Formation seed failed:",symbol,e);
+   if(e.rateLimited||restPaused){
+    status("REST-загрузка остановлена: Binance ограничил запросы (418/429). WebSocket продолжает обновления.");
+    break;
+   }
+  }
+  done++;if(done%10===0||done===symbols.length)status("История: "+done+" / "+symbols.length+(failed?" · ошибок "+failed:"")+" · WebSocket обновляет новые свечи");
+  analyze(symbol,true);await wait(500);
  }
- seeding=false;renderEntrySetups();status("Сканирование активно · "+(symbols.length-failed)+" пар · 5m / 15m / 30m / 1h / 2h / 4h · WebSocket");
+ seeding=false;renderEntrySetups();
+ if(!restPaused)status("Сканирование активно · "+(symbols.length-failed)+" пар · 5m / 15m / 30m / 1h / 2h / 4h · WebSocket");
 }
-function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();refresh24hVolumes();setInterval(refresh24hVolumes,60000);seed();}
+function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();refresh24hVolumes();setInterval(refresh24hVolumes,5*60*1000);seed();}
 window.addEventListener("cryptochart:symbols-ready",e=>start(e.detail?.symbols||[]));
 for(const id of ["formationMinScore","formationTypeFilter","formationTfFilter","formationStageFilter","formationVolumeFilter"])$(id)?.addEventListener("change",render);
 $("formationSymbolSearch")?.addEventListener("input",render);
