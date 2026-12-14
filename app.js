@@ -5464,8 +5464,8 @@ const expiresAt = new Date(
       if (item.type === "Излом тренда" && Array.isArray(item.levelEpisodes)) {
         item.levelEpisodes.forEach((episode, index) => {
           const approach = candles.find(c => c.time === Number(episode.startTime));
-          const reaction = episode.reaction
-            ? candles.find(c => c.time === Number(episode.endTime))
+          const reaction = episode.reaction && Number.isFinite(Number(episode.reactionTime))
+            ? candles.find(c => c.time === Number(episode.reactionTime))
             : null;
           if (approach) markers.push({
             time: approach.time,
