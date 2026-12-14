@@ -1482,6 +1482,24 @@ function analyzeDailyMarketContext(source) {
   };
   addBoundaryMarkers("upper", chosen.high, chosen.upper.episodes, "DВ", "#ff8a65", "aboveBar", "arrowDown");
   addBoundaryMarkers("lower", chosen.low, chosen.lower.episodes, "DН", "#26a69a", "belowBar", "arrowUp");
+
+  // Отмечаем исторические выходы за дневные границы и возвраты обратно.
+  let outsideBoundary = null;
+  chosen.base.forEach(bar => {
+    if (!outsideBoundary && bar.close > chosen.high*1.015) {
+      outsideBoundary = "upper";
+      markers.push({time:bar.time,position:"aboveBar",color:"#ff8a65",shape:"arrowUp",text:"Пробой D↑",size:1});
+    } else if (!outsideBoundary && bar.close < chosen.low*.985) {
+      outsideBoundary = "lower";
+      markers.push({time:bar.time,position:"belowBar",color:"#26a69a",shape:"arrowDown",text:"Пробой D↓",size:1});
+    } else if (outsideBoundary === "upper" && bar.close < chosen.high*.99) {
+      markers.push({time:bar.time,position:"belowBar",color:"#f0b90b",shape:"circle",text:"Возврат D",size:1});
+      outsideBoundary = null;
+    } else if (outsideBoundary === "lower" && bar.close > chosen.low*1.01) {
+      markers.push({time:bar.time,position:"aboveBar",color:"#f0b90b",shape:"circle",text:"Возврат D",size:1});
+      outsideBoundary = null;
+    }
+  });
   markers.sort((a,b) => a.time-b.time);
   const visibleMarkers = markers.slice(-24);
   return {
