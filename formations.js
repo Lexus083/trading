@@ -202,13 +202,49 @@ function detectLectureLevels(hourly,currentPrice){
   items.sort((a,b)=>Math.abs(a.price-currentPrice)-Math.abs(b.price-currentPrice));
   for(const p of items){
    if(result.some(x=>Math.abs(x.price-p.price)/p.price<.0025))continue;
-   const touches=bars.filter(x=>Math.min(Math.abs(x.h-p.price),Math.abs(x.l-p.price))/p.price<=.015).length;
-   const nearBars=bars.filter(x=>{
-    const near=Math.min(Math.abs(x.h-p.price),Math.abs(x.l-p.price))/p.price<=.008;
-    const bodyCross=(Math.min(x.o,x.c)<p.price*.992&&Math.max(x.o,x.c)>p.price*1.008);
-    return near&&!bodyCross;
-   }).length;
-   result.push({...p,touches,consolidation:nearBars>=3,kind});
+   // Узкая рабочая область вокруг экстремума; касания считаются по зоне, а не по одной цене.
+   const halfWidth=p.price*.0012,zoneLower=p.price-halfWidth,zoneUpper=p.price+halfWidth;
+   const touchIndexes=[];
+   for(let i=Math.max(0,p.index-120);i<bars.length;i++){
+    const c=bars[i];
+    if(c.h>=zoneLower&&c.l<=zoneUpper)touchIndexes.push(i);
+   }
+   // Соседние свечи одного подхода объединяем. Новый подход фиксируем после выхода из зоны.
+   const episodes=[];
+   for(const index of touchIndexes){
+    const last=episodes[episodes.length-1];
+    if(last&&index-last.end<=2){last.end=index;last.bars++;}
+    else episodes.push({start:index,end:index,bars:1});
+   }
+   let approaches=0,rejections=0;
+   for(const episode of episodes){
+    const before=bars[episode.start-1];
+    if(!before)continue;
+    const approachedFromExpectedSide=kind==="Поддержка"?before.c>zoneUpper:before.c<zoneLower;
+    if(!approachedFromExpectedSide)continue;
+    approaches++;
+    const after=bars.slice(episode.end+1,Math.min(bars.length,episode.end+4));
+    const rejected=kind==="Поддержка"
+     ?after.some(x=>x.c>zoneUpper)
+     :after.some(x=>x.c<zoneLower);
+    if(rejected)rejections++;
+   }
+   const recentStart=Math.max(0,bars.length-24);
+   const recentTouches=touchIndexes.filter(i=>i>=recentStart);
+   const recentEpisodes=episodes.filter(x=>x.end>=recentStart);
+   const closesHeld=bars.slice(recentStart).filter(x=>kind==="Поддержка"?x.c>zoneUpper:x.c<zoneLower).length;
+   const holdRatio=closesHeld/Math.max(1,bars.length-recentStart);
+   // Проторговка — несколько отдельных касаний зоны с удержанием цены на рабочей стороне.
+   const consolidation=recentTouches.length>=3&&recentEpisodes.length>=2&&holdRatio>=.65;
+   const roundStep=p.price>=1000?100:p.price>=100?10:p.price>=10?1:p.price>=1?.1:.01;
+   const roundDistance=Math.abs(p.price/roundStep-Math.round(p.price/roundStep))*roundStep/p.price;
+   const roundLevel=roundDistance<=.0015;
+   result.push({
+    ...p,kind,zoneLower,zoneUpper,halfWidthPercent:.12,
+    touches:touchIndexes.length,approaches,rejections,
+    consolidation,consolidationTouches:recentTouches.length,
+    holdRatio,roundLevel,roundDistancePercent:roundDistance*100
+   });
    if(result.length>=3)break;
   }
   return result;
@@ -293,9 +329,11 @@ function evaluateEntrySetup(symbol,base){
   const matchingImpulse=impulseZones.find(x=>x.direction===(isLong?"Вниз":"Вверх"))||null;
   const scoreParts=[];
   if(level)scoreParts.push(level.reversal>=.05?"Излом от 5%":"Уровень");
-  if(level?.touches>=3)scoreParts.push("Многократный подход ("+level.touches+" кас.)");
-  else if(level?.touches>=2)scoreParts.push("Повторные касания ("+level.touches+")");
-  if(level?.consolidation)scoreParts.push("Проторговка у уровня");
+  if(level?.approaches>=3)scoreParts.push("Многократные подходы ("+level.approaches+")");
+  else if(level?.approaches>=2)scoreParts.push("Повторные подходы ("+level.approaches+")");
+  if(level?.rejections)scoreParts.push("Реакция от зоны ("+level.rejections+")");
+  if(level?.consolidation)scoreParts.push("Проторговка у границы");
+  if(level?.roundLevel)scoreParts.push("Круглый ценовой ориентир");
   if(trendline?.near)scoreParts.push("Цена рядом с "+trendline.type.toLowerCase()+" трендовой 15m");
   if(nearTrendline&&nearTrendline.type===(isLong?"Восходящая":"Нисходящая"))scoreParts.push("Совпадение с трендовой");
   if(matchingImpulse)scoreParts.push("Возврат после импульса ("+matchingImpulse.rangeRatio.toFixed(1)+"× диапазон, "+matchingImpulse.volumeRatio.toFixed(1)+"× объём)");
@@ -309,13 +347,13 @@ function evaluateEntrySetup(symbol,base){
   if(level||trendline?.near||matchingImpulse)stage="Контекст найден";
   if((oppositeDaily||oppositeHourly)&&!matchingImpulse)stage="Конфликт контекста";
   const score=Math.min(100,
-   (level?25:0)+(level?.touches>=3?15:level?.touches===2?8:0)+
-   (level?.consolidation?15:0)+(trendline?.near?15:0)+(matchingImpulse?15:0)+
+   (level?25:0)+(level?.approaches>=3?15:level?.approaches===2?8:0)+
+   (level?.rejections>=2?8:level?.rejections===1?4:0)+(level?.consolidation?15:0)+(level?.roundLevel?3:0)+(trendline?.near?15:0)+(matchingImpulse?15:0)+
    (supportiveDaily?10:0)+(supportiveHourly?5:0)
   );
   candidates.push({
    symbol,side,stage,score,dailyDirection,hourlyDirection,
-   level:level?.price||null,levelTouches:level?.touches||0,
+   level:level?.price||null,levelLower:level?.zoneLower||null,levelUpper:level?.zoneUpper||null,levelTouches:level?.touches||0,levelApproaches:level?.approaches||0,levelRejections:level?.rejections||0,levelConsolidation:!!level?.consolidation,
    trendline:trendline?.type||"—",trendlineNear:!!trendline?.near,
    impulse:matchingImpulse?matchingImpulse.direction:null,
    reason:scoreParts.length?scoreParts.join(" · "):"Контекст формируется",
