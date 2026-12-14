@@ -246,9 +246,14 @@ function detectLectureLevels(hourly,currentPrice){
     const reactionPercent=Math.max(0,favorableMove)/p.price*100;
     approaches++;
     if(rejected)rejections++;
+    const episodeBars=bars.slice(episode.start,episode.end+1);
+    const contactOffset=kind==="Поддержка"
+     ?episodeBars.reduce((best,x,i)=>x.l<episodeBars[best].l?i:best,0)
+     :episodeBars.reduce((best,x,i)=>x.h>episodeBars[best].h?i:best,0);
+    const contactBar=episodeBars[contactOffset];
     approachDetails.push({
      startTime:Math.floor(bars[episode.start].t/1000),
-     contactTime:Math.floor(bars[episode.end].t/1000),
+     contactTime:Math.floor(contactBar.t/1000),
      endTime:Math.floor((bars[episode.end].t+3600000)/1000),
      reaction:rejected,
      reactionTime:reactionBar?Math.floor(reactionBar.t/1000):null,
