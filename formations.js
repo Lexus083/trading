@@ -289,37 +289,60 @@ function detectLectureLevels(hourly,currentPrice){
 }
 function detectDailyMarketState(source){
  const bars=(source||[]).filter(x=>x.closed).slice(-240);
- if(bars.length<60)return {label:"Недостаточно данных D",detail:"Для оценки большой дневной структуры нужно не менее 60 закрытых дневных свечей.",rangeLow:null,rangeHigh:null,state:"unknown"};
- // Большая структура строится по последним 180 дням, а локальная дневная активность — по последним 30.
- const structural=bars.slice(-180),recent=structural.slice(-30),prior=structural.slice(-90,-30);
+ if(bars.length<60)return {label:"Недостаточно данных D",detail:"Для оценки дневной структуры нужно не менее 60 закрытых дневных свечей.",rangeLow:null,rangeHigh:null,state:"unknown"};
+ const structural=bars.slice(-180),n=structural.length,last=structural[n-1];
+ const quantile=(values,q)=>{
+  const sorted=values.filter(Number.isFinite).sort((a,b)=>a-b);
+  if(!sorted.length)return null;
+  return sorted[Math.max(0,Math.min(sorted.length-1,Math.round((sorted.length-1)*q)))];
+ };
  const rangeOf=a=>({low:Math.min(...a.map(x=>x.l)),high:Math.max(...a.map(x=>x.h))});
- const broad=rangeOf(structural),recentRange=rangeOf(recent),priorRange=prior.length?rangeOf(prior):broad;
- const broadWidth=(broad.high-broad.low)/Math.max(broad.low,1e-12);
- const recentWidth=(recentRange.high-recentRange.low)/Math.max(recentRange.low,1e-12);
- const recentInsideBroad=recentRange.low>=broad.low*.985&&recentRange.high<=broad.high*1.015;
- const last=structural[structural.length-1];
- const highs=pivots(structural,"h",true,Math.max(2,structural.length-90));
- const lows=pivots(structural,"l",false,Math.max(2,structural.length-90));
- const higherHighs=highs.length>=2&&highs.at(-1).v>highs.at(-2).v;
- const lowerHighs=highs.length>=2&&highs.at(-1).v<highs.at(-2).v;
- const higherLows=lows.length>=2&&lows.at(-1).v>lows.at(-2).v;
- const lowerLows=lows.length>=2&&lows.at(-1).v<lows.at(-2).v;
- const nearTop=recent.filter(x=>x.h>=broad.high*.98).length;
- const nearBottom=recent.filter(x=>x.l<=broad.low*1.02).length;
- const repeatedBoundaryTests=nearTop>=2&&nearBottom>=2;
- const recentCompression=priorRange.high>priorRange.low&&recentWidth/((priorRange.high-priorRange.low)/Math.max(priorRange.low,1e-12))<=.9;
- const broadRangeIsUsable=broadWidth<=1.5;
- const breakoutUp=last.c>broad.high*.003+broad.high;
- const breakoutDown=last.c<broad.low*.997;
- if(breakoutUp||breakoutDown){
-  return {label:"Возможный выход из дневного диапазона",detail:"Последнее закрытие вышло за границу большой дневной области. Нужны последующее удержание и/или ретест; это ещё не подтверждённый пробой.",rangeLow:broad.low,rangeHigh:broad.high,state:"breakout_pending"};
+ // Ищем базу, которой предшествовало выраженное снижение. База должна доходить до текущих свечей.
+ let bestBase=null;
+ for(let start=Math.max(20,n-120);start<=n-20;start++){
+  const base=structural.slice(start),length=base.length;
+  if(length<20||length>120)continue;
+  const pre=structural.slice(Math.max(0,start-40),start);
+  if(pre.length<10)continue;
+  const preHigh=Math.max(...pre.map(x=>x.h));
+  const baseStart=base[0].o;
+  const drop=(preHigh-baseStart)/preHigh;
+  if(drop<.15)continue;
+  const lows=base.map(x=>x.l),highs=base.map(x=>x.h);
+  const raw=rangeOf(base);
+  const robustLow=quantile(lows,.10),robustHigh=quantile(highs,.90);
+  if(!(robustLow>0&&robustHigh>robustLow))continue;
+  const width=(robustHigh-robustLow)/robustLow;
+  // После импульса цена должна перейти в относительно компактную область.
+  if(width>.75||width>drop*3.2)continue;
+  const closesInside=base.filter(x=>x.c>=robustLow*.97&&x.c<=robustHigh*1.03).length/length;
+  if(closesInside<.80)continue;
+  const pivH=pivots(base,"h",true,2),pivL=pivots(base,"l",false,2);
+  const topTouches=pivH.filter(x=>Math.abs(x.v-robustHigh)/robustHigh<=.045).length;
+  const bottomTouches=pivL.filter(x=>Math.abs(x.v-robustLow)/robustLow<=.045).length;
+  const score=Math.min(length,90)*.25+Math.min(drop,.60)*35+(topTouches+bottomTouches)*2-width*12;
+  if(!bestBase||score>bestBase.score)bestBase={start,base,preHigh,drop,low:robustLow,high:robustHigh,width,topTouches,bottomTouches,score,closesInside};
  }
- if(broadRangeIsUsable&&(repeatedBoundaryTests||recentCompression)&&recentInsideBroad){
-  return {label:"Дневная проторговка",detail:"Большая дневная область за последние 180 дней: "+price(broad.low)+" — "+price(broad.high)+". Последние 30 дней остаются внутри неё; локальная активность оценивается отдельно.",rangeLow:broad.low,rangeHigh:broad.high,state:"consolidation",localRangeLow:recentRange.low,localRangeHigh:recentRange.high};
+ if(bestBase){
+  const {base,preHigh,drop,low,high,width,topTouches,bottomTouches}=bestBase;
+  const breakoutUp=last.c>high*1.025,breakoutDown=last.c<low*.975;
+  const detail="После снижения примерно на "+(drop*100).toFixed(1)+"% от области "+price(preHigh)+" сформировалась база "+price(low)+" — "+price(high)+". Повторные реакции: верх "+topTouches+", низ "+bottomTouches+". Границы рассчитаны по устойчивым дневным экстремумам, единичные хвосты ослаблены.";
+  if(breakoutUp||breakoutDown){
+   return {label:"Возможный выход из дневной проторговки",detail:detail+" Последнее закрытие вышло за границу; требуется удержание или ретест.",rangeLow:low,rangeHigh:high,state:"breakout_pending",baseStartTime:base[0].t};
+  }
+  return {label:"Дневная проторговка после снижения",detail,rangeLow:low,rangeHigh:high,state:"consolidation",baseStartTime:base[0].t,dropPercent:drop*100,localRangeLow:quantile(base.map(x=>x.l),.20),localRangeHigh:quantile(base.map(x=>x.h),.80)};
  }
- if(higherHighs&&higherLows)return {label:"Дневной восходящий тренд",detail:"Последовательность повышающихся дневных максимумов и минимумов.",rangeLow:broad.low,rangeHigh:broad.high,state:"uptrend"};
- if(lowerHighs&&lowerLows)return {label:"Дневной нисходящий тренд",detail:"Последовательность понижающихся дневных максимумов и минимумов.",rangeLow:broad.low,rangeHigh:broad.high,state:"downtrend"};
- return {label:"Дневной боковой / переходный рынок",detail:"Дневная структура не показывает устойчивой последовательности максимумов и минимумов. Область последних 180 дней: "+price(broad.low)+" — "+price(broad.high)+".",rangeLow:broad.low,rangeHigh:broad.high,state:"range"};
+ // Если постимпульсная база не найдена, определяем направленность по дневным свингам.
+ const highs=pivots(structural,"h",true,Math.max(2,n-90));
+ const lows=pivots(structural,"l",false,Math.max(2,n-90));
+ if(highs.length>=2&&lows.length>=2){
+  const h1=highs[highs.length-2].v,h2=highs[highs.length-1].v;
+  const l1=lows[lows.length-2].v,l2=lows[lows.length-1].v;
+  if(h2>h1&&l2>l1)return {label:"Дневной восходящий тренд",detail:"Последовательность повышающихся дневных максимумов и минимумов.",rangeLow:null,rangeHigh:null,state:"uptrend"};
+  if(h2<h1&&l2<l1)return {label:"Дневной нисходящий тренд",detail:"Последовательность понижающихся дневных максимумов и минимумов.",rangeLow:null,rangeHigh:null,state:"downtrend"};
+ }
+ const broad=rangeOf(structural);
+ return {label:"Дневной боковой / переходный рынок",detail:"Не найдено достаточно подтверждений ни для постимпульсной базы, ни для устойчивого тренда. Контекстный диапазон 180 дней: "+price(broad.low)+" — "+price(broad.high)+".",rangeLow:broad.low,rangeHigh:broad.high,state:"range"};
 }
 function detectLocalHourlyRange(source){
  const bars=(source||[]).filter(x=>x.closed).slice(-48);
