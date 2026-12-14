@@ -360,6 +360,7 @@ function detectAutomaticTrendlineBreakout(
   let hourlyCandles = [];
   let supportResistanceLines = [];
   let dailyMarketLines = [];
+  let dailyMarketMarkers = null;
   let dailyMarketContext = null;
   let dailyMarketRequestId = 0;
   let hourlyLevelsRequestId = 0;
@@ -1359,12 +1360,18 @@ async function loadHourlyCandles() {
 // ============================================================
 
 function clearDailyMarketOverlay() {
-  if (!candleSeries) return;
-  dailyMarketLines.forEach((line) => {
-    try { candleSeries.removePriceLine(line); }
-    catch (error) { console.warn("Cannot remove daily market line:", error); }
-  });
+  if (candleSeries) {
+    dailyMarketLines.forEach((line) => {
+      try { candleSeries.removePriceLine(line); }
+      catch (error) { console.warn("Cannot remove daily market line:", error); }
+    });
+  }
   dailyMarketLines = [];
+  if (dailyMarketMarkers) {
+    try { dailyMarketMarkers.setMarkers([]); }
+    catch (error) { console.warn("Cannot clear daily market markers:", error); }
+    dailyMarketMarkers = null;
+  }
 }
 
 function analyzeDailyMarketContext(source) {
@@ -1390,10 +1397,15 @@ function analyzeDailyMarketContext(source) {
     for (const episode of episodes) {
       const later=base.slice(episode.end+1,Math.min(base.length,episode.end+7));
       if (!later.length) continue;
-      const reacted = side==="upper"
-        ? Math.min(...later.map(x=>x.close))<=level*.975 && later.some(x=>x.close<level*.99)
-        : Math.max(...later.map(x=>x.close))>=level*1.025 && later.some(x=>x.close>level*1.01);
-      if (reacted) { episode.reaction=true; reactions++; }
+      const reactionOffset = later.findIndex(x => side==="upper"
+        ? x.close<level*.99 && Math.min(...later.slice(0, later.indexOf(x)+1).map(y=>y.close))<=level*.975
+        : x.close>level*1.01 && Math.max(...later.slice(0, later.indexOf(x)+1).map(y=>y.close))>=level*1.025);
+      const reacted = reactionOffset >= 0;
+      if (reacted) {
+        episode.reaction=true;
+        episode.reactionIndex=episode.end+1+reactionOffset;
+        reactions++;
+      }
     }
     return {episodes,reactions};
   };
@@ -1442,12 +1454,47 @@ function analyzeDailyMarketContext(source) {
   }
   const chosen=best||forming;
   if (!chosen) return null;
+  const markers = [];
+  const addBoundaryMarkers = (side, level, episodes, label, color, position, shape) => {
+    episodes.forEach((episode, index) => {
+      const touchBar = chosen.base[episode.start];
+      if (!touchBar) return;
+      markers.push({
+        time: touchBar.time,
+        position,
+        color,
+        shape,
+        text: label + (index + 1) + (episode.reaction ? " ✓" : ""),
+        size: 1
+      });
+      if (episode.reaction && Number.isFinite(episode.reactionIndex)) {
+        const reactionBar = chosen.base[episode.reactionIndex];
+        if (reactionBar) markers.push({
+          time: reactionBar.time,
+          position: side === "upper" ? "belowBar" : "aboveBar",
+          color,
+          shape: "circle",
+          text: "Отбой D",
+          size: 1
+        });
+      }
+    });
+  };
+  addBoundaryMarkers("upper", chosen.high, chosen.upper.episodes, "DВ", "#ff8a65", "aboveBar", "arrowDown");
+  addBoundaryMarkers("lower", chosen.low, chosen.lower.episodes, "DН", "#26a69a", "belowBar", "arrowUp");
+  markers.sort((a,b) => a.time-b.time);
+  const visibleMarkers = markers.slice(-24);
   return {
     state:best?"consolidation":"forming_base",
     label:best?"Дневная проторговка после снижения":"Формируется дневная база",
     low:chosen.low,high:chosen.high,
     upperState:boundaryState(chosen.base,chosen.high,"upper"),
     lowerState:boundaryState(chosen.base,chosen.low,"lower"),
+    upperApproaches:chosen.upper.episodes.length,
+    upperReactions:chosen.upper.reactions,
+    lowerApproaches:chosen.lower.episodes.length,
+    lowerReactions:chosen.lower.reactions,
+    markers:visibleMarkers,
     candles:chosen.base.length
   };
 }
@@ -1510,13 +1557,18 @@ function renderDailyMarketOverlay() {
     axisLabelVisible:true,title:"D низ · "+context.lowerState
   });
   dailyMarketLines.push(upperLine,lowerLine);
+  if (typeof LightweightCharts.createSeriesMarkers === "function") {
+    dailyMarketMarkers = LightweightCharts.createSeriesMarkers(candleSeries, context.markers || []);
+  } else {
+    console.warn("Daily history markers unavailable: Lightweight Charts marker API is missing.");
+  }
   const stateClass=context.state==="consolidation"?"confirmed":context.state==="forming_base"?"forming":"neutral";
   status.className="daily-market-status "+stateClass;
   status.innerHTML="";
   const title=document.createElement("strong");
   title.textContent=context.label;
   const meta=document.createElement("span");
-  meta.textContent="D верх: "+context.upperState+" · D низ: "+context.lowerState;
+  meta.textContent="D верх: "+context.upperState+" ("+(context.upperApproaches||0)+" подхода / "+(context.upperReactions||0)+" реакции) · D низ: "+context.lowerState+" ("+(context.lowerApproaches||0)+" / "+(context.lowerReactions||0)+")";
   status.append(title,meta);
   console.log("DAILY MARKET OVERLAY",{
     state:context.label,upper:context.high,upperState:context.upperState,
