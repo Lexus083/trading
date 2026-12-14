@@ -359,6 +359,9 @@ function detectAutomaticTrendlineBreakout(
   let drawings = [];
   let hourlyCandles = [];
   let supportResistanceLines = [];
+  let dailyMarketLines = [];
+  let dailyMarketContext = null;
+  let dailyMarketRequestId = 0;
   let hourlyLevelsRequestId = 0;
   let hourlyLevelsTimer = null;
   let renderedDrawingSeries = [];
@@ -1338,6 +1341,7 @@ async function loadHourlyCandles() {
     ));
 
     renderSupportResistance();
+    loadDailyMarketOverlay();
 
     console.log("1H SUPPORT/RESISTANCE DATA", {
       symbol: symbolAtRequest,
@@ -1349,6 +1353,153 @@ async function loadHourlyCandles() {
   }
 }
   
+
+// ============================================================
+// Daily market structure overlay (independent from 1H S/R levels)
+// ============================================================
+
+function clearDailyMarketOverlay() {
+  if (!candleSeries) return;
+  dailyMarketLines.forEach((line) => {
+    try { candleSeries.removePriceLine(line); }
+    catch (error) { console.warn("Cannot remove daily market line:", error); }
+  });
+  dailyMarketLines = [];
+}
+
+function analyzeDailyMarketContext(source) {
+  const bars = (source || []).filter(x => x.closed).slice(-240);
+  if (bars.length < 60) return null;
+  const structural = bars.slice(-180), n = structural.length;
+  const quantile = (values, q) => {
+    const sorted = values.filter(Number.isFinite).sort((a,b) => a-b);
+    return sorted.length ? sorted[Math.max(0, Math.min(sorted.length-1, Math.round((sorted.length-1)*q)))] : null;
+  };
+  const episodesFor = (base, level, side) => {
+    const near = side === "upper"
+      ? x => x.high >= level*.975 && x.high <= level*1.04
+      : x => x.low <= level*1.025 && x.low >= level*.96;
+    const episodes = [];
+    for (let i=0;i<base.length;i++) {
+      if (!near(base[i])) continue;
+      const prev = episodes[episodes.length-1];
+      if (prev && i-prev.end<=2) { prev.end=i; prev.bars++; }
+      else episodes.push({start:i,end:i,bars:1});
+    }
+    let reactions=0;
+    for (const episode of episodes) {
+      const later=base.slice(episode.end+1,Math.min(base.length,episode.end+7));
+      if (!later.length) continue;
+      const reacted = side==="upper"
+        ? Math.min(...later.map(x=>x.close))<=level*.975 && later.some(x=>x.close<level*.99)
+        : Math.max(...later.map(x=>x.close))>=level*1.025 && later.some(x=>x.close>level*1.01);
+      if (reacted) { episode.reaction=true; reactions++; }
+    }
+    return {episodes,reactions};
+  };
+  const boundaryState = (base, level, side) => {
+    const last=base[base.length-1],recent=base.slice(-6);
+    if (side==="upper" && last.close>level*1.015) return "Пробой верхней границы";
+    if (side==="lower" && last.close<level*.985) return "Пробой нижней границы";
+    const touched=recent.map((x,i)=>({x,i})).filter(z=>side==="upper"?z.x.high>=level*.975:z.x.low<=level*1.025).at(-1);
+    if (!touched) return "Ожидание подхода";
+    const after=recent.slice(touched.i+1);
+    if (after.length>=2) {
+      const retreated=side==="upper"
+        ? after.every(x=>x.close<level*.99)&&Math.min(...after.map(x=>x.close))<=level*.975
+        : after.every(x=>x.close>level*1.01)&&Math.max(...after.map(x=>x.close))>=level*1.025;
+      if (retreated) return "Подтверждённый отбой от "+(side==="upper"?"верхней":"нижней")+" границы";
+    }
+    const lastRecent=recent[recent.length-1];
+    const rejected=side==="upper"
+      ? lastRecent.high>=level*.975&&lastRecent.close<level*.99
+      : lastRecent.low<=level*1.025&&lastRecent.close>level*1.01;
+    if (rejected) return "Возможный отбой от "+(side==="upper"?"верхней":"нижней")+" границы";
+    return "Подход к "+(side==="upper"?"верхней":"нижней")+" границе";
+  };
+
+  let best=null, forming=null;
+  for (let start=Math.max(20,n-120);start<=n-20;start++) {
+    const base=structural.slice(start),length=base.length;
+    if (length<20||length>120) continue;
+    const pre=structural.slice(Math.max(0,start-40),start);
+    if (pre.length<10) continue;
+    const preHigh=Math.max(...pre.map(x=>x.high));
+    const drop=(preHigh-base[0].open)/preHigh;
+    if (drop<.15) continue;
+    const low=quantile(base.map(x=>x.low),.10),high=quantile(base.map(x=>x.high),.90);
+    if (!(low>0&&high>low)) continue;
+    const width=(high-low)/low;
+    if (width>.75||width>drop*3.2) continue;
+    const inside=base.filter(x=>x.close>=low*.97&&x.close<=high*1.03).length/length;
+    if (inside<.80) continue;
+    const upper=episodesFor(base,high,"upper"),lower=episodesFor(base,low,"lower");
+    const score=Math.min(length,120)*.2+Math.min(drop,.60)*35+(upper.reactions+lower.reactions)*5-width*10;
+    const item={base,low,high,upper,lower,score};
+    if (length>=30&&upper.episodes.length>=3&&lower.episodes.length>=3&&upper.reactions>=3&&lower.reactions>=3) {
+      if (!best||score>best.score) best=item;
+    } else if (!forming||score>forming.score) forming=item;
+  }
+  const chosen=best||forming;
+  if (!chosen) return null;
+  return {
+    state:best?"consolidation":"forming_base",
+    label:best?"Дневная проторговка после снижения":"Формируется дневная база",
+    low:chosen.low,high:chosen.high,
+    upperState:boundaryState(chosen.base,chosen.high,"upper"),
+    lowerState:boundaryState(chosen.base,chosen.low,"lower"),
+    candles:chosen.base.length
+  };
+}
+
+async function loadDailyMarketOverlay() {
+  if (!chartReady||!candleSeries) return;
+  const requestId=++dailyMarketRequestId,symbolAtRequest=currentSymbol;
+  try {
+    const query="/fapi/v1/klines?symbol="+encodeURIComponent(symbolAtRequest)+"&interval=1d&limit=240";
+    const data=await binanceRequest(query);
+    if (requestId!==dailyMarketRequestId||symbolAtRequest!==currentSymbol) return;
+    if (!Array.isArray(data)) throw new Error("Empty daily candles");
+    const now=Date.now();
+    const daily=data.map(item=>({
+      time:Math.floor(Number(item[0])/1000),
+      open:Number(item[1]),high:Number(item[2]),low:Number(item[3]),close:Number(item[4]),
+      closed:Number(item[6])<now
+    })).filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.open)&&Number.isFinite(x.high)&&Number.isFinite(x.low)&&Number.isFinite(x.close));
+    dailyMarketContext=analyzeDailyMarketContext(daily);
+    renderDailyMarketOverlay();
+    console.log("DAILY MARKET CONTEXT",symbolAtRequest,dailyMarketContext);
+  } catch(error) {
+    console.warn("Daily market context loading error:",error);
+    clearDailyMarketOverlay();
+    dailyMarketContext=null;
+  }
+}
+
+function renderDailyMarketOverlay() {
+  clearDailyMarketOverlay();
+  if (!chart||!candleSeries||!dailyMarketContext) return;
+  const context=dailyMarketContext;
+  const upperColor=context.upperState.includes("Пробой")?"#f6465d":
+    context.upperState.includes("отбой")?"#f0b90b":"#ff8a65";
+  const lowerColor=context.lowerState.includes("Пробой")?"#f6465d":
+    context.lowerState.includes("отбой")?"#0ecb81":"#26a69a";
+  const upperLine=candleSeries.createPriceLine({
+    price:context.high,color:upperColor,lineWidth:2,
+    lineStyle:LightweightCharts.LineStyle.Dashed,
+    axisLabelVisible:true,title:"D верх · "+context.upperState
+  });
+  const lowerLine=candleSeries.createPriceLine({
+    price:context.low,color:lowerColor,lineWidth:2,
+    lineStyle:LightweightCharts.LineStyle.Dashed,
+    axisLabelVisible:true,title:"D низ · "+context.lowerState
+  });
+  dailyMarketLines.push(upperLine,lowerLine);
+  console.log("DAILY MARKET OVERLAY",{
+    state:context.label,upper:context.high,upperState:context.upperState,
+    lower:context.low,lowerState:context.lowerState
+  });
+}
 
 // ============================================================
 // Live updates
@@ -4126,6 +4277,8 @@ async function handleChartClick(param) {
     lastCandleTime = null;
     
     currentSymbol = symbol;
+    dailyMarketContext = null;
+    clearDailyMarketOverlay();
 
     savePreferences();
     updateSymbolInterface();
