@@ -2,7 +2,8 @@
 "use strict";
 const TFS=[["5m",300000],["15m",900000],["30m",1800000],["1h",3600000],["2h",7200000],["4h",14400000]];
 const LIMIT=1000, BASE=300000, history=new Map(), signals=[], lastRun=new Map(), emitted=new Map(), sockets=[];
-const quoteVolumes=new Map(), dailyHistory=new Map();
+const quoteVolumes=new Map(), dailyHistory=new Map(), livePrices=new Map();
+let livePriceRefreshBusy=false, livePriceTimer=null;
 let symbols=[], started=false, seeding=false, generation=0, volumeRefreshBusy=false, entryRenderTimer=null, entryRefreshBusy=false, formationRenderTimer=null, restPaused=false;
 const $=id=>document.getElementById(id), wait=ms=>new Promise(r=>setTimeout(r,ms));
 const price=v=>Number(v).toLocaleString("ru-RU",{maximumFractionDigits:v>=1000?2:v>=1?5:8});
@@ -26,6 +27,31 @@ async function requestBinance(path){
   throw new Error("Binance HTTP "+response.status);
  }
  return response.json();
+}
+async function refreshLivePrices(){
+ if(livePriceRefreshBusy||!symbols.length)return;
+ livePriceRefreshBusy=true;
+ try{
+  const rows=await requestBinance("/fapi/v1/ticker/price");
+  const now=Date.now();
+  for(const item of rows){
+   const value=Number(item.price);
+   if(item.symbol&&Number.isFinite(value)&&value>0)livePrices.set(item.symbol,{price:value,time:now});
+  }
+  let changed=false;
+  for(const [symbol,setup] of entrySetups){
+   const quote=livePrices.get(symbol);
+   if(!quote)continue;
+   setup.currentPrice=quote.price;
+   setup.priceUpdatedAt=quote.time;
+   setup.entryDeviationPercent=Math.abs(quote.price-setup.entryPrice)/setup.entryPrice*100;
+   setup.entryStatus=setup.entryDeviationPercent>0.6?"moved":"active";
+   setup.entryStatusLabel=setup.entryStatus==="moved"?"Цена ушла от входа":"Актуален";
+   changed=true;
+  }
+  if(changed)scheduleEntrySetupsRender();
+ }catch(error){console.warn("Live entry prices update failed:",error);}
+ finally{livePriceRefreshBusy=false;}
 }
 async function refresh24hVolumes(){
  if(volumeRefreshBusy)return;
@@ -920,13 +946,18 @@ function analyze(symbol,force=false){
   entrySetups.set(symbol,candidate);
   tracked=candidate;
  }
- if(tracked&&latestClosed5m){
-  const deviation=Math.abs(latestClosed5m.c-tracked.entryPrice)/tracked.entryPrice*100;
-  tracked.currentPrice=latestClosed5m.c;
-  tracked.entryDeviationPercent=deviation;
-  tracked.entryStatus=deviation>0.6?"moved":"active";
-  tracked.entryStatusLabel=tracked.entryStatus==="moved"?"Цена ушла от входа":"Актуален";
-  entrySetups.set(symbol,tracked);
+ if(tracked){
+  const live=livePrices.get(symbol);
+  const referencePrice=live?.price??latestClosed5m?.c;
+  if(Number.isFinite(referencePrice)){
+   const deviation=Math.abs(referencePrice-tracked.entryPrice)/tracked.entryPrice*100;
+   tracked.currentPrice=referencePrice;
+   tracked.priceUpdatedAt=live?.time??latestClosed5m?.t??now;
+   tracked.entryDeviationPercent=deviation;
+   tracked.entryStatus=deviation>0.6?"moved":"active";
+   tracked.entryStatusLabel=tracked.entryStatus==="moved"?"Цена ушла от входа":"Актуален";
+   entrySetups.set(symbol,tracked);
+  }
  }
  if(previousSetup&&now-previousSetup.time>=6*3600000)entrySetups.delete(symbol);
  scheduleEntrySetupsRender();
@@ -999,7 +1030,7 @@ async function seed(){
  seeding=false;renderEntrySetups();
  if(!restPaused)status("Сканирование активно · "+(symbols.length-failed)+" пар · 5m / 15m / 30m / 1h / 2h / 4h · WebSocket");
 }
-function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();refresh24hVolumes();setInterval(refresh24hVolumes,5*60*1000);seed();}
+function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();refresh24hVolumes();setInterval(refresh24hVolumes,5*60*1000);refreshLivePrices();livePriceTimer=setInterval(refreshLivePrices,15000);seed();}
 window.addEventListener("cryptochart:symbols-ready",e=>start(e.detail?.symbols||[]));
 for(const id of ["formationMinScore","formationTypeFilter","formationTfFilter","formationStageFilter","formationVolumeFilter"])$(id)?.addEventListener("change",render);
 $("formationSymbolSearch")?.addEventListener("input",render);
