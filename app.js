@@ -916,7 +916,7 @@ data.symbols.forEach((item) => {
         .filter((item) => (
           item.status === "TRADING" &&
           item.contractType === "PERPETUAL" &&
-          ["USDT", "USDC"].includes(item.quoteAsset)
+          item.quoteAsset === "USDT"
         ))
         .map((item) => item.symbol)
         .sort();
