@@ -1529,8 +1529,8 @@ function analyzeDailyMarketContext(source) {
     // Проверяем широкий дневной диапазон по повторным реакциям от обеих границ.
     const recent=structural.slice(-90);
     const quantile=(values,q)=>{const a=values.filter(Number.isFinite).sort((x,y)=>x-y);return a.length?a[Math.round((a.length-1)*q)]:null;};
-    const rangeLow=quantile(recent.map(x=>x.low),.15),rangeHigh=quantile(recent.map(x=>x.high),.85);
-    if(recent.length>=60&&rangeLow>0&&rangeHigh>rangeLow&&(rangeHigh-rangeLow)/rangeLow<=.85){
+    const rangeLow=quantile(recent.map(x=>x.low),.10),rangeHigh=quantile(recent.map(x=>x.high),.90);
+    if(recent.length>=60&&rangeLow>0&&rangeHigh>rangeLow&&(rangeHigh-rangeLow)/rangeLow<=1.50){
       const inside=recent.filter(x=>x.close>=rangeLow*.97&&x.close<=rangeHigh*1.03).length/recent.length;
       const countEpisodes=(side,level)=>{
         const episodes=[];
