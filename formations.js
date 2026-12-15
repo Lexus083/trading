@@ -304,25 +304,11 @@ function classifyDailyStructure(bars,highs,lows){
  if(localDirection==="Восходящий"||localDirection==="Нисходящий")return {state:"local_only",label:"Локальное движение "+localDirection.toLowerCase()+"; основная структура не определена",direction:"Боковой / переходный",primaryDirection,localDirection,detail:"Локальная структура D: "+localDirection.toLowerCase()+". Для определения основного направления недостаточно swing-подтверждений."};
  return {state:"range",label:"Дневная структура не определена",direction:"Боковой / переходный",primaryDirection,localDirection,detail:"Недостаточно подтверждённых swing-точек для определения основной и локальной структуры."};
 }
- const hp=highs.slice(-3),lp=lows.slice(-3);
- if(hp.length<2||lp.length<2)return {state:"range",label:"Дневной боковой / переходный рынок",direction:"Боковой / переходный",detail:"Недостаточно swing-точек для подтверждения направления."};
- const h1=hp[hp.length-2].v,h2=hp[hp.length-1].v,l1=lp[lp.length-2].v,l2=lp[lp.length-1].v;
- const up=h2>h1&&l2>l1,down=h2<h1&&l2<l1,mixed=(h2>h1&&l2<l1)||(h2<h1&&l2>l1);
- if(up||down){
-  const hm=Math.abs((h2-h1)/h1),lm=Math.abs((l2-l1)/l1),ph=hp.length>=3?Math.abs((hp[1].v-hp[0].v)/hp[0].v):null,pl=lp.length>=3?Math.abs((lp[1].v-lp[0].v)/lp[0].v):null;
-  const slowing=ph!==null&&pl!==null&&hm<ph*.5&&lm<pl*.5,last=bars[bars.length-1],brokeAgainst=up?last.c<l2*.995:last.c>h2*1.005,weak=slowing||brokeAgainst;
-  const state=up?(weak?"uptrend_weakening":"uptrend"):(weak?"downtrend_weakening":"downtrend");
-  const label=up?(weak?"Ослабевающий дневной восходящий тренд":"Дневной восходящий тренд"):(weak?"Ослабевающий дневной нисходящий тренд":"Дневной нисходящий тренд");
-  const detail=(up?"Максимумы и минимумы пока повышаются. ":"Максимумы и минимумы пока понижаются. ")+(slowing?"Последние swing-движения меньше предыдущих. ":brokeAgainst?"Закрытие вышло за последний опорный swing против направления. ":"Структура сохраняет последовательность swing-точек.");
-  return {state,label,direction:up?"Восходящий":"Нисходящий",detail};
- }
- if(mixed)return {state:"transition",label:"Переходная дневная структура",direction:"Боковой / переходный",detail:"Максимумы и минимумы движутся в разных направлениях; разворот ещё не подтверждён."};
- return {state:"range",label:"Дневной боковой / переходный рынок",direction:"Боковой / переходный",detail:"Последние swing-точки не подтверждают единое направление."};
-}
 function detectDailyMarketState(source){
  const bars=(source||[]).filter(x=>x.closed).slice(-240);
  if(bars.length<60)return {label:"Недостаточно данных D",detail:"Для оценки дневной структуры нужно не менее 60 закрытых дневных свечей.",rangeLow:null,rangeHigh:null,state:"unknown",upperState:"Недостаточно данных",lowerState:"Недостаточно данных"};
  const structural=bars.slice(-180),n=structural.length,last=structural[n-1];
+ const primaryLocal=classifyDailyStructure(structural,[],[]);
  const quantile=(values,q)=>{
   const sorted=values.filter(Number.isFinite).sort((a,b)=>a-b);
   if(!sorted.length)return null;
@@ -452,7 +438,7 @@ function detectDailyMarketState(source){
   const confirmed=chosen===bestBase;
   const label=confirmed?"Дневная проторговка после снижения":"Формируется дневная база";
   const detail="После снижения примерно на "+(drop*100).toFixed(1)+"% от области "+price(preHigh)+" сформирована область "+price(low)+" — "+price(high)+". Границы выбраны по кластерам тел свечей с учётом хвостов импульсов. База: "+base.length+" дневных свечей. Верх: "+upper.episodes.length+" подхода / "+upper.reactions+" реакции; низ: "+lower.episodes.length+" подхода / "+lower.reactions+" реакции. Для готовой проторговки требуется минимум 30 свечей и по 3 подтверждённых реакции с каждой стороны.";
-  return {label,detail,rangeLow:low,rangeHigh:high,state:confirmed?"consolidation":"forming_base",baseStartTime:base[0].t,dropPercent:drop*100,upperTouches:upper.episodes.length,upperReactions:upper.reactions,upperBodyTouches:chosen.upperZone.bodyTouches,upperImpulseTouches:chosen.upperZone.impulseTouches,lowerTouches:lower.episodes.length,lowerReactions:lower.reactions,lowerBodyTouches:chosen.lowerZone.bodyTouches,lowerImpulseTouches:chosen.lowerZone.impulseTouches,upperState,lowerState,localRangeLow:quantile(base.map(x=>x.l),.20),localRangeHigh:quantile(base.map(x=>x.h),.80)};
+  return {...primaryLocal,label,detail:detail+" Основная структура D: "+(primaryLocal.primaryDirection||"не определена")+". Локальная структура D: "+(primaryLocal.localDirection||"не определена")+".",rangeLow:low,rangeHigh:high,state:confirmed?"consolidation":"forming_base",baseStartTime:base[0].t,dropPercent:drop*100,upperTouches:upper.episodes.length,upperReactions:upper.reactions,upperBodyTouches:chosen.upperZone.bodyTouches,upperImpulseTouches:chosen.upperZone.impulseTouches,lowerTouches:lower.episodes.length,lowerReactions:lower.reactions,lowerBodyTouches:chosen.lowerZone.bodyTouches,lowerImpulseTouches:chosen.lowerZone.impulseTouches,upperState,lowerState,localRangeLow:quantile(base.map(x=>x.l),.20),localRangeHigh:quantile(base.map(x=>x.h),.80),state:confirmed?"consolidation":"forming_base"};
  }
  const highs=pivots(structural,"h",true,Math.max(2,n-90)),lows=pivots(structural,"l",false,Math.max(2,n-90));
  const structure=classifyDailyStructure(structural,highs,lows);
