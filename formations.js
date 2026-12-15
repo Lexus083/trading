@@ -360,7 +360,7 @@ function detectDailyMarketState(source){
     for(let i=0;i<base.length;i++){
      const bar=base[i],body=side==="upper"?Math.max(bar.o,bar.c):Math.min(bar.o,bar.c),wick=side==="upper"?bar.h:bar.l;
      const bodyNear=Math.abs(body-level)/level<=.004,wickNear=Math.abs(wick-level)/level<=.004;
-     if(bodyNear||wickNear)observations.push({index:i,weight:bodyNear?2:.8,bodyNear,wickNear});
+     if(bodyNear||wickNear)observations.push({index:i,weight:bodyNear?2:.8,bodyNear,wickNear,bodyPrice:body,wickPrice:wick});
     }
     const indexes=[...new Set(observations.map(x=>x.index))],episodes=[];
     for(const index of indexes){const prev=episodes[episodes.length-1];if(prev&&index-prev.end<=2){prev.end=index;prev.bars++;}else episodes.push({start:index,end:index,bars:1});}
@@ -380,10 +380,7 @@ function detectDailyMarketState(source){
     }
     if(episodes.length<2)continue;
     const weightTotal=observations.reduce((s,x)=>s+x.weight,0);
-    const weightedLevel=observations.reduce((s,x)=>{
-     const bar=base[x.index],value=x.kind==="wick"?(side==="upper"?bar.h:bar.l):(side==="upper"?Math.max(bar.o,bar.c):Math.min(bar.o,bar.c));
-     return s+value*x.weight;
-    },0)/Math.max(weightTotal,1e-9);
+    const weightedLevel=observations.reduce((s,x)=>s+(x.bodyNear?x.bodyPrice:x.wickPrice)*x.weight,0)/Math.max(weightTotal,1e-9);
     const score=episodes.length*2.5+reactions*4+impulseTouches*2+weightTotal*.25;
     if(!best||score>best.score)best={level:weightedLevel,episodes,reactions,score,impulseTouches,bodyTouches:observations.filter(x=>x.bodyNear).length};
    }
