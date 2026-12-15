@@ -720,10 +720,11 @@ function renderEntrySetups(){
  if(!rows.length){body.innerHTML='<tr><td colspan="9" class="volume-empty">Подтверждённых точек входа пока нет. Сканер продолжает наблюдение.</td></tr>';return;}
  for(const s of rows){
   const tr=document.createElement("tr");
-  const statusLabel=s.entryStatus==="moved"?"Цена ушла от входа":"Актуален";
+  const hasFreshness=Number.isFinite(s.currentPrice)&&Number.isFinite(s.entryDeviationPercent);
+  const statusLabel=hasFreshness?(s.entryStatus==="moved"?"Цена ушла от входа":"Актуален"):"Ожидание обновления";
   const stageLabel=s.stage+" · "+statusLabel;
   const ageMinutes=Math.max(0,Math.floor((Date.now()-s.time)/60000));
-  const reason=s.reason+" · Текущая цена: "+price(s.currentPrice)+" · Отклонение: "+s.entryDeviationPercent.toFixed(2)+"% · Сигналу: "+ageMinutes+" мин.";
+  const reason=s.reason+(hasFreshness?" · Текущая цена: "+price(s.currentPrice)+" · Отклонение: "+s.entryDeviationPercent.toFixed(2)+"%":"")+" · Сигналу: "+ageMinutes+" мин.";
   const vals=[s.symbol,s.side,stageLabel,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.score+"/100",reason];
   vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=s.entryStatus==="moved"?"entry-stage-prep":"entry-stage-watch";if(i===7&&s.score>=75)td.className="entry-score-high";tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;
@@ -904,7 +905,7 @@ function analyze(symbol,force=false){
    ?latest15m.c<=previousSetup.validityLevel
    :latest15m.c>=previousSetup.validityLevel;
  }
- const latestClosed5m=closed[closed.length-1];
+ const latestClosed5m=base.filter(x=>x.closed).at(-1);
  const candidate=setup||(previousIsStair&&previousStairValid?previousSetup:null);
  let tracked=candidate||previousSetup;
  if(candidate){
