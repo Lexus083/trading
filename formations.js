@@ -440,6 +440,30 @@ function detectDailyMarketState(source){
   const detail="После снижения примерно на "+(drop*100).toFixed(1)+"% от области "+price(preHigh)+" сформирована область "+price(low)+" — "+price(high)+". Границы выбраны по кластерам тел свечей с учётом хвостов импульсов. База: "+base.length+" дневных свечей. Верх: "+upper.episodes.length+" подхода / "+upper.reactions+" реакции; низ: "+lower.episodes.length+" подхода / "+lower.reactions+" реакции. Для готовой проторговки требуется минимум 30 свечей и по 3 подтверждённых реакции с каждой стороны.";
   return {...primaryLocal,label,detail:detail+" Основная структура D: "+(primaryLocal.primaryDirection||"не определена")+". Локальная структура D: "+(primaryLocal.localDirection||"не определена")+".",rangeLow:low,rangeHigh:high,state:confirmed?"consolidation":"forming_base",baseStartTime:base[0].t,dropPercent:drop*100,upperTouches:upper.episodes.length,upperReactions:upper.reactions,upperBodyTouches:chosen.upperZone.bodyTouches,upperImpulseTouches:chosen.upperZone.impulseTouches,lowerTouches:lower.episodes.length,lowerReactions:lower.reactions,lowerBodyTouches:chosen.lowerZone.bodyTouches,lowerImpulseTouches:chosen.lowerZone.impulseTouches,upperState,lowerState,localRangeLow:quantile(base.map(x=>x.l),.20),localRangeHigh:quantile(base.map(x=>x.h),.80),state:confirmed?"consolidation":"forming_base"};
  }
+ const recent=structural.slice(-90);
+ const rangeQuantile=(values,q)=>{const a=values.filter(Number.isFinite).sort((x,y)=>x-y);return a.length?a[Math.round((a.length-1)*q)]:null;};
+ const rangeLow=rangeQuantile(recent.map(x=>x.l),.15),rangeHigh=rangeQuantile(recent.map(x=>x.h),.85);
+ if(recent.length>=60&&rangeLow>0&&rangeHigh>rangeLow&&(rangeHigh-rangeLow)/rangeLow<=.70){
+  const inside=recent.filter(x=>x.c>=rangeLow*.98&&x.c<=rangeHigh*1.02).length/recent.length;
+  const countEpisodes=(side,level)=>{
+   const episodes=[];
+   recent.forEach((bar,i)=>{
+    const hit=side==="upper"?bar.h>=level*.975&&bar.h<=level*1.04:bar.l<=level*1.025&&bar.l>=level*.96;
+    if(!hit)return;
+    const prev=episodes[episodes.length-1];
+    if(prev&&i-prev.end<=3)prev.end=i;else episodes.push({start:i,end:i});
+   });
+   let reactions=0;
+   for(const e of episodes){const later=recent.slice(e.end+1,e.end+8);if(later.some(x=>side==="upper"?x.c<=level*.97:x.c>=level*1.03))reactions++;}
+   return {touches:episodes.length,reactions};
+  };
+  const upper=countEpisodes("upper",rangeHigh),lower=countEpisodes("lower",rangeLow);
+  if(inside>=.78&&upper.touches>=2&&lower.touches>=2&&upper.reactions>=2&&lower.reactions>=2){
+   const prior=structural.slice(Math.max(0,structural.length-120),Math.max(0,structural.length-90));
+   const priorHigh=prior.length?Math.max(...prior.map(x=>x.h)):null,afterDrop=priorHigh&&((priorHigh-rangeHigh)/priorHigh)>=.15;
+   return {state:afterDrop?"daily_range_after_decline":"daily_range",label:afterDrop?"Дневной боковик после снижения":"Дневной боковик",direction:"Боковой / переходный",primaryDirection:"Боковой / переходный",localDirection:primaryLocal.localDirection,detail:"Цена удерживается внутри диапазона "+price(rangeLow)+" — "+price(rangeHigh)+". Повторные подходы: верх "+upper.touches+" (реакций "+upper.reactions+"), низ "+lower.touches+" (реакций "+lower.reactions+"). Локальное движение: "+(primaryLocal.localDirection||"не определено").toLowerCase()+". Выход из диапазона пока не подтверждён.",rangeLow,rangeHigh,upperState:"Боковая граница",lowerState:"Боковая граница",upperApproaches:upper.touches,upperReactions:upper.reactions,lowerApproaches:lower.touches,lowerReactions:lower.reactions};
+  }
+ }
  const highs=pivots(structural,"h",true,Math.max(2,n-90)),lows=pivots(structural,"l",false,Math.max(2,n-90));
  const structure=classifyDailyStructure(structural,highs,lows);
  return {...structure,rangeLow:null,rangeHigh:null,upperState:"—",lowerState:"—"};
