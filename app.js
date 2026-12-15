@@ -1577,6 +1577,19 @@ function analyzeDailyMarketContext(source) {
     }
     return {state,label,detail,primaryDirection,localDirection,high:null,low:null,upperState:"—",lowerState:"—",upperApproaches:0,upperReactions:0,lowerApproaches:0,lowerReactions:0,markers:[]};
   }
+  const getDailyDirection=(bars)=>{
+    const hs=[],ls=[];
+    for(let i=2;i<bars.length-2;i++){
+      const b=bars[i];
+      if(b.high>=bars[i-1].high&&b.high>=bars[i-2].high&&b.high>=bars[i+1].high&&b.high>=bars[i+2].high)hs.push(b.high);
+      if(b.low<=bars[i-1].low&&b.low<=bars[i-2].low&&b.low<=bars[i+1].low&&b.low<=bars[i+2].low)ls.push(b.low);
+    }
+    if(hs.length<2||ls.length<2)return "Не определён";
+    const h1=hs[hs.length-2],h2=hs[hs.length-1],l1=ls[ls.length-2],l2=ls[ls.length-1];
+    return h2>h1&&l2>l1?"Восходящий":h2<h1&&l2<l1?"Нисходящий":"Боковой / переходный";
+  };
+  const primaryDirection=getDailyDirection(structural.slice(0,Math.max(0,structural.length-45)));
+  const localDirection=getDailyDirection(structural.slice(-60));
   const markers = [];
   const addBoundaryMarkers = (side, level, episodes, label, color, position, shape) => {
     episodes.forEach((episode, index) => {
@@ -1628,6 +1641,7 @@ function analyzeDailyMarketContext(source) {
   return {
     state:best?"consolidation":"forming_base",
     label:best?"Дневная проторговка после снижения":"Формируется дневная база",
+    primaryDirection,localDirection,
     low:chosen.low,high:chosen.high,
     upperState:boundaryState(chosen.base,chosen.high,"upper"),
     lowerState:boundaryState(chosen.base,chosen.low,"lower"),
@@ -1721,7 +1735,7 @@ function renderDailyMarketOverlay() {
   const title=document.createElement("strong");
   title.textContent=context.label;
   const meta=document.createElement("span");
-  meta.textContent="D верх: "+context.upperState+" ("+(context.upperApproaches||0)+" подхода / "+(context.upperReactions||0)+" реакции, тела "+(context.upperBodyTouches||0)+", импульсные хвосты "+(context.upperImpulseTouches||0)+") · D низ: "+context.lowerState+" ("+(context.lowerApproaches||0)+" / "+(context.lowerReactions||0)+", тела "+(context.lowerBodyTouches||0)+", хвосты "+(context.lowerImpulseTouches||0)+")";
+  meta.textContent="Основная D: "+(context.primaryDirection||"—")+" · Локальная D: "+(context.localDirection||"—")+" · Верх: "+context.upperState+" ("+(context.upperApproaches||0)+" подхода / "+(context.upperReactions||0)+" реакции) · Низ: "+context.lowerState+" ("+(context.lowerApproaches||0)+" / "+(context.lowerReactions||0)+")";
   status.append(title,meta);
   console.log("DAILY MARKET OVERLAY",{
     state:context.label,upper:context.high,upperState:context.upperState,
