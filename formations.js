@@ -601,12 +601,55 @@ function evaluateEntrySetup(symbol,base){
  const retestDown=supports.find(x=>prev.c<x.zoneLower&&last.h>=x.zoneLower&&last.c<x.zoneLower&&bearish);
  if(retestUp)add("LONG","Ретест пробитого уровня","Вход подтверждён",retestUp,true,["Возврат к бывшему сопротивлению","Цена удержалась выше зоны и закрылась вверх"],76);
  if(retestDown)add("SHORT","Ретест пробитого уровня","Вход подтверждён",retestDown,true,["Возврат к бывшей поддержке","Цена удержалась ниже зоны и закрылась вниз"],76);
- // 5) Продолжение ступенчатого тренда после локального отката.
- const last3=quarter.slice(-4);
- const risingSteps=last3.length===4&&last3[3].c>last3[2].c&&last3[2].c>last3[1].c&&last3[1].c>last3[0].c&&last3[3].l>=last3[2].l*.998&&last3[2].l>=last3[1].l*.998;
- const fallingSteps=last3.length===4&&last3[3].c<last3[2].c&&last3[2].c<last3[1].c&&last3[1].c<last3[0].c&&last3[3].h<=last3[2].h*1.002&&last3[2].h<=last3[1].h*1.002;
- if(risingSteps&&hourlyDirection==="Восходящий")add("LONG","Ступенчатое продолжение тренда","Формирование продолжения",nearSupport,true,["Последовательность повышающихся закрытий 15m","Часовая структура направлена вверх"],60);
- if(fallingSteps&&hourlyDirection==="Нисходящий")add("SHORT","Ступенчатое продолжение тренда","Формирование продолжения",nearResistance,true,["Последовательность понижающихся закрытий 15m","Часовая структура направлена вниз"],60);
+ // 5) Ступенчатое продолжение: импульс -> коррекционный откат -> пробой локального экстремума.
+ // Используем подтверждённые swing-точки 15m (по 2 свечи слева и справа).
+ const stairBars=quarter.slice(-48);
+ const stairHighs=pivots(stairBars,"h",true,2);
+ const stairLows=pivots(stairBars,"l",false,2);
+ const lastStairHigh=stairHighs[stairHighs.length-1];
+ const prevStairHigh=stairHighs[stairHighs.length-2];
+ const lastStairLow=stairLows[stairLows.length-1];
+ const prevStairLow=stairLows[stairLows.length-2];
+ // SHORT: после предыдущего максимума сформирован минимум, затем более низкий максимум;
+ // сигнал появляется только при закрытии ниже минимума, от которого начался откат.
+ if(hourlyDirection==="Нисходящий"&&prevStairHigh&&lastStairHigh&&lastStairHigh.i>prevStairHigh.i){
+  const pullbackLow=stairLows.filter(x=>x.i>prevStairHigh.i&&x.i<lastStairHigh.i).at(-1);
+  const lowerHigh=lastStairHigh.v<prevStairHigh.v*.9985;
+  const pullbackSize=pullbackLow?(lastStairHigh.v-pullbackLow.v)/pullbackLow.v:0;
+  const freshPullback=lastStairHigh.i>=stairBars.length-12;
+  const breakdown=pullbackLow&&prev.c>=pullbackLow.v&&last.c<pullbackLow.v&&bearish&&closeNearLow;
+  if(lowerHigh&&pullbackSize>=.0025&&freshPullback&&breakdown){
+   add("SHORT","Ступенчатое продолжение тренда","Вход подтверждён",{
+    price:pullbackLow.v,zoneLower:pullbackLow.v,zoneUpper:pullbackLow.v,
+    approaches:2,rejections:2
+   },true,[
+    "Импульс вниз сформировал локальный минимум",
+    "Откат завершился более низким максимумом",
+    "Закрытие 15m ниже минимума отката",
+    "Часовая структура направлена вниз"
+   ],72+(volumeRatio>=1.2?6:0));
+  }
+ }
+ // LONG: после предыдущего минимума сформирован максимум, затем более высокий минимум;
+ // сигнал появляется только при закрытии выше максимума, от которого началась коррекция.
+ if(hourlyDirection==="Восходящий"&&prevStairLow&&lastStairLow&&lastStairLow.i>prevStairLow.i){
+  const pullbackHigh=stairHighs.filter(x=>x.i>prevStairLow.i&&x.i<lastStairLow.i).at(-1);
+  const higherLow=lastStairLow.v>prevStairLow.v*1.0015;
+  const pullbackSize=pullbackHigh?(pullbackHigh.v-lastStairLow.v)/lastStairLow.v:0;
+  const freshPullback=lastStairLow.i>=stairBars.length-12;
+  const breakout=pullbackHigh&&prev.c<=pullbackHigh.v&&last.c>pullbackHigh.v&&bullish&&closeNearHigh;
+  if(higherLow&&pullbackSize>=.0025&&freshPullback&&breakout){
+   add("LONG","Ступенчатое продолжение тренда","Вход подтверждён",{
+    price:pullbackHigh.v,zoneLower:pullbackHigh.v,zoneUpper:pullbackHigh.v,
+    approaches:2,rejections:2
+   },true,[
+    "Импульс вверх сформировал локальный максимум",
+    "Откат завершился более высоким минимумом",
+    "Закрытие 15m выше максимума отката",
+    "Часовая структура направлена вверх"
+   ],72+(volumeRatio>=1.2?6:0));
+  }
+ }
  // 6) «Забор»: цена находится между сильными поддержкой и сопротивлением — наблюдаем, не выдаём направление без подтверждения.
  if(nearSupport&&nearResistance&&nearSupport.price<last.c&&nearResistance.price>last.c){
   const width=(nearResistance.price-nearSupport.price)/last.c;
