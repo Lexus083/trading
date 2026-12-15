@@ -1542,26 +1542,40 @@ function analyzeDailyMarketContext(source) {
       return points;
     };
     const highs=pivotPoints("high",true), lows=pivotPoints("low",false);
-    if (highs.length>=2&&lows.length>=2) {
-      const hp=highs.slice(-3),lp=lows.slice(-3),h1=hp[hp.length-2].value,h2=hp[hp.length-1].value,l1=lp[lp.length-2].value,l2=lp[lp.length-1].value;
-      const up=h2>h1&&l2>l1,down=h2<h1&&l2<l1,mixed=(h2>h1&&l2<l1)||(h2<h1&&l2>l1);
-      let state="range",label="Дневной боковой / переходный рынок",detail="Последние swing-точки не подтверждают единое направление.";
-      if(up||down){
-        const hm=Math.abs((h2-h1)/h1),lm=Math.abs((l2-l1)/l1);
-        const ph=hp.length>=3?Math.abs((hp[1].value-hp[0].value)/hp[0].value):null,pl=lp.length>=3?Math.abs((lp[1].value-lp[0].value)/lp[0].value):null;
-        const slowing=ph!==null&&pl!==null&&hm<ph*.5&&lm<pl*.5,lastClose=structural[n-1].close,brokeAgainst=up?lastClose<l2*.995:lastClose>h2*1.005,weak=slowing||brokeAgainst;
-        state=up?(weak?"uptrend_weakening":"uptrend"):(weak?"downtrend_weakening":"downtrend");
-        label=up?(weak?"Ослабевающий дневной восходящий тренд":"Дневной восходящий тренд"):(weak?"Ослабевающий дневной нисходящий тренд":"Дневной нисходящий тренд");
-        detail=(up?"Максимумы и минимумы пока повышаются. ":"Максимумы и минимумы пока понижаются. ")+(slowing?"Последние swing-движения заметно меньше предыдущих. ":brokeAgainst?"Закрытие вышло за последний опорный swing против направления. ":"Структура сохраняет последовательность swing-точек.");
-      }else if(mixed){state="transition";label="Переходная дневная структура";detail="Максимумы и минимумы движутся в разных направлениях; смена тренда ещё не подтверждена.";}
-      return {state,label,detail,high:null,low:null,upperState:"—",lowerState:"—",upperApproaches:0,upperReactions:0,lowerApproaches:0,lowerReactions:0,markers:[]};
-    }
-    return {
-      state:"range",label:"Дневной боковой / переходный рынок",
-      detail:"Не найдено достаточно подтверждений для постимпульсной базы или устойчивого тренда.",
-      high:null,low:null,upperState:"—",lowerState:"—",
-      upperApproaches:0,upperReactions:0,lowerApproaches:0,lowerReactions:0,markers:[]
+    const getDirection=(bars)=>{
+      const hs=[],ls=[];
+      for(let i=2;i<bars.length-2;i++){
+        const b=bars[i];
+        if(b.high>=bars[i-1].high&&b.high>=bars[i-2].high&&b.high>=bars[i+1].high&&b.high>=bars[i+2].high)hs.push({value:b.high});
+        if(b.low<=bars[i-1].low&&b.low<=bars[i-2].low&&b.low<=bars[i+1].low&&b.low<=bars[i+2].low)ls.push({value:b.low});
+      }
+      if(hs.length<2||ls.length<2)return "Не определён";
+      const h1=hs[hs.length-2].value,h2=hs[hs.length-1].value,l1=ls[ls.length-2].value,l2=ls[ls.length-1].value;
+      return h2>h1&&l2>l1?"Восходящий":h2<h1&&l2<l1?"Нисходящий":"Боковой / переходный";
     };
+    const primaryBars=structural.slice(0,Math.max(0,structural.length-45)),localBars=structural.slice(-60);
+    const primaryDirection=getDirection(primaryBars),localDirection=getDirection(localBars);
+    let state="range",label="Дневная структура не определена",detail="Недостаточно подтверждённых swing-точек.";
+    if(primaryDirection==="Восходящий"||primaryDirection==="Нисходящий"){
+      if(localDirection===primaryDirection){
+        state=primaryDirection==="Восходящий"?"uptrend":"downtrend";
+        label="Основная дневная структура: "+primaryDirection.toLowerCase();
+        detail="Основное и локальное направления D совпадают ("+primaryDirection.toLowerCase()+").";
+      }else if(localDirection==="Восходящий"||localDirection==="Нисходящий"){
+        state="countertrend_move";
+        label=localDirection==="Восходящий"?"Восстановление внутри основной нисходящей структуры":"Коррекция внутри основной восходящей структуры";
+        detail="Основная структура D: "+primaryDirection.toLowerCase()+". Локальная структура D: "+localDirection.toLowerCase()+". Смена основного направления не подтверждена.";
+      }else{
+        state="primary_trend_pause";
+        label="Пауза внутри основной "+(primaryDirection==="Восходящий"?"восходящей":"нисходящей")+" структуры";
+        detail="Основное направление D: "+primaryDirection.toLowerCase()+". Локальные swing-точки пока не подтверждают продолжение или разворот.";
+      }
+    }else if(localDirection==="Восходящий"||localDirection==="Нисходящий"){
+      state="local_only";
+      label="Локальное движение "+localDirection.toLowerCase()+"; основная структура не определена";
+      detail="Локальная структура D: "+localDirection.toLowerCase()+". Для определения основного направления недостаточно swing-подтверждений.";
+    }
+    return {state,label,detail,primaryDirection,localDirection,high:null,low:null,upperState:"—",lowerState:"—",upperApproaches:0,upperReactions:0,lowerApproaches:0,lowerReactions:0,markers:[]};
   }
   const markers = [];
   const addBoundaryMarkers = (side, level, episodes, label, color, position, shape) => {
