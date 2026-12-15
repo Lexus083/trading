@@ -215,6 +215,40 @@ function detectSustainedSlopedTrend(source){
 
 
 const entrySetups=new Map();
+const publishedEntrySignals=new Set();
+async function publishEntrySignal(setup){
+ const signalType=setup.stage==="Вход подтверждён"?"confirmed":
+  setup.formation==="Импульсный пробой без проторговки"?"early_impulse":null;
+ if(!signalType)return;
+ const client=window.cryptoChartSupabase;
+ if(!client)return;
+ const signalTime=new Date(setup.time).toISOString();
+ const dedupeKey=[setup.symbol,setup.side,setup.formation,signalTime].join("|");
+ if(publishedEntrySignals.has(dedupeKey))return;
+ publishedEntrySignals.add(dedupeKey);
+ try{
+  const {data:{user},error:userError}=await client.auth.getUser();
+  if(userError)throw userError;
+  if(!user)return;
+  const {error}=await client.from("entry_signal_events").upsert({
+   user_id:user.id,
+   symbol:setup.symbol,
+   side:setup.side,
+   signal_type:signalType,
+   formation:setup.formation,
+   entry_price:setup.entryPrice,
+   score:Math.round(setup.score),
+   daily_direction:setup.dailyDirection||null,
+   hourly_direction:setup.hourlyDirection||null,
+   reason:setup.reason||"",
+   signal_time:signalTime
+  },{onConflict:"user_id,symbol,side,formation,signal_time",ignoreDuplicates:true});
+  if(error)throw error;
+ }catch(error){
+  publishedEntrySignals.delete(dedupeKey);
+  console.warn("Entry Telegram queue insert failed:",setup.symbol,error);
+ }
+}
 function detectLectureLevels(hourly,currentPrice){
  const bars=hourly.filter(x=>x.closed),supports=[],resistances=[];
  if(bars.length<12)return {supports,resistances};
@@ -945,6 +979,7 @@ function analyze(symbol,force=false){
   }
   entrySetups.set(symbol,candidate);
   tracked=candidate;
+  publishEntrySignal(candidate);
  }
  if(tracked){
   const live=livePrices.get(symbol);
