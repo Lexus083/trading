@@ -1524,6 +1524,62 @@ function analyzeDailyMarketContext(source) {
       if (!best||score>best.score) best=item;
     } else if (!forming||score>forming.score) forming=item;
   }
+  // Сначала проверяем широкий боковик на последних 90 D-свечах.
+  // Это отдельный сценарий: сильные старые импульсы не должны заставлять
+  // классификатор объявлять текущую фазу восходящим/нисходящим трендом.
+  {
+    const recent=structural.slice(-90);
+    const quantile=(values,q)=>{const a=values.filter(Number.isFinite).sort((x,y)=>x-y);return a.length?a[Math.round((a.length-1)*q)]:null;};
+    const rangeLow=quantile(recent.map(x=>x.low),.10),rangeHigh=quantile(recent.map(x=>x.high),.90);
+    if(recent.length>=60&&rangeLow>0&&rangeHigh>rangeLow&&(rangeHigh-rangeLow)/rangeLow<=1.50){
+      const inside=recent.filter(x=>x.close>=rangeLow*.97&&x.close<=rangeHigh*1.03).length/recent.length;
+      const countEpisodes=(side,level)=>{
+        const episodes=[];
+        recent.forEach((bar,i)=>{
+          const hit=side==="upper"?bar.high>=level*.96&&bar.high<=level*1.06:bar.low<=level*1.04&&bar.low>=level*.94;
+          if(!hit)return;
+          const prev=episodes[episodes.length-1];
+          if(prev&&i-prev.end<=4){prev.end=i;prev.bars++;}
+          else episodes.push({start:i,end:i,bars:1});
+        });
+        let reactions=0;
+        for(const episode of episodes){
+          const later=recent.slice(episode.end+1,episode.end+10);
+          const reactionIndex=later.findIndex(x=>side==="upper"?x.close<=level*.95:x.close>=level*1.05);
+          if(reactionIndex>=0){episode.reaction=true;episode.reactionIndex=episode.end+1+reactionIndex;reactions++;}
+        }
+        return {episodes,reactions};
+      };
+      const upper=countEpisodes("upper",rangeHigh),lower=countEpisodes("lower",rangeLow);
+      if(inside>=.70&&upper.episodes.length>=2&&lower.episodes.length>=2&&(upper.reactions+lower.reactions)>=2){
+        const prior=structural.slice(Math.max(0,structural.length-120),Math.max(0,structural.length-90));
+        const priorHigh=prior.length?Math.max(...prior.map(x=>x.high)):null;
+        const afterDrop=priorHigh&&((priorHigh-rangeHigh)/priorHigh)>=.15;
+        const markers=[];
+        const addRangeMarkers=(episodes,side)=>{
+          episodes.forEach((episode,index)=>{
+            const approach=recent[episode.start];
+            if(approach)markers.push({time:approach.time,position:side==="upper"?"aboveBar":"belowBar",color:side==="upper"?"#ff8a65":"#26a69a",shape:side==="upper"?"arrowDown":"arrowUp",text:(side==="upper"?"Верх D ":"Низ D ")+(index+1),size:1});
+            if(episode.reaction&&recent[episode.reactionIndex])markers.push({time:recent[episode.reactionIndex].time,position:side==="upper"?"belowBar":"aboveBar",color:side==="upper"?"#f0b90b":"#00a878",shape:"circle",text:"Отбой D",size:1});
+          });
+        };
+        addRangeMarkers(upper.episodes,"upper");addRangeMarkers(lower.episodes,"lower");
+        markers.sort((a,b)=>a.time-b.time);
+        const localDirection=getDirection(recent);
+        return {
+          state:afterDrop?"daily_range_after_decline":"daily_range",
+          label:afterDrop?"Дневной боковик после снижения":"Дневной боковик",
+          detail:"Диапазон D: "+rangeLow.toPrecision(6)+" — "+rangeHigh.toPrecision(6)+". Верх: "+upper.episodes.length+" подхода / "+upper.reactions+" реакции. Низ: "+lower.episodes.length+" подхода / "+lower.reactions+" реакции. Локальное движение: "+localDirection.toLowerCase()+". Выход не подтверждён.",
+          primaryDirection:"Боковой / переходный",localDirection,
+          high:rangeHigh,low:rangeLow,
+          upperState:"Боковая граница",lowerState:"Боковая граница",
+          upperApproaches:upper.episodes.length,upperReactions:upper.reactions,
+          lowerApproaches:lower.episodes.length,lowerReactions:lower.reactions,
+          markers:markers.slice(-24)
+        };
+      }
+    }
+  }
   const chosen=best||forming;
   if (!chosen) {
     // Проверяем широкий дневной диапазон по повторным реакциям от обеих границ.
@@ -1728,7 +1784,7 @@ function renderDailyMarketOverlay() {
     return;
   }
   const context=dailyMarketContext;
-  if (["uptrend","downtrend","uptrend_weakening","downtrend_weakening","transition","range","countertrend_move","primary_trend_pause","local_only","daily_range","daily_range_after_decline"].includes(context.state)) {
+  if (["uptrend","downtrend","uptrend_weakening","downtrend_weakening","transition","range","countertrend_move","primary_trend_pause","local_only"].includes(context.state)) {
     status.className="daily-market-status neutral";
     status.innerHTML="";
     const title=document.createElement("strong");
