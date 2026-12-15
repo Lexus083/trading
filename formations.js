@@ -443,22 +443,22 @@ function detectDailyMarketState(source){
  const recent=structural.slice(-90);
  const rangeQuantile=(values,q)=>{const a=values.filter(Number.isFinite).sort((x,y)=>x-y);return a.length?a[Math.round((a.length-1)*q)]:null;};
  const rangeLow=rangeQuantile(recent.map(x=>x.l),.15),rangeHigh=rangeQuantile(recent.map(x=>x.h),.85);
- if(recent.length>=60&&rangeLow>0&&rangeHigh>rangeLow&&(rangeHigh-rangeLow)/rangeLow<=.70){
-  const inside=recent.filter(x=>x.c>=rangeLow*.98&&x.c<=rangeHigh*1.02).length/recent.length;
+ if(recent.length>=60&&rangeLow>0&&rangeHigh>rangeLow&&(rangeHigh-rangeLow)/rangeLow<=.85){
+  const inside=recent.filter(x=>x.c>=rangeLow*.97&&x.c<=rangeHigh*1.03).length/recent.length;
   const countEpisodes=(side,level)=>{
    const episodes=[];
    recent.forEach((bar,i)=>{
-    const hit=side==="upper"?bar.h>=level*.975&&bar.h<=level*1.04:bar.l<=level*1.025&&bar.l>=level*.96;
+    const hit=side==="upper"?bar.h>=level*.96&&bar.h<=level*1.06:bar.l<=level*1.04&&bar.l>=level*.94;
     if(!hit)return;
     const prev=episodes[episodes.length-1];
-    if(prev&&i-prev.end<=3)prev.end=i;else episodes.push({start:i,end:i});
+    if(prev&&i-prev.end<=4)prev.end=i;else episodes.push({start:i,end:i});
    });
    let reactions=0;
-   for(const e of episodes){const later=recent.slice(e.end+1,e.end+8);if(later.some(x=>side==="upper"?x.c<=level*.97:x.c>=level*1.03))reactions++;}
+   for(const e of episodes){const later=recent.slice(e.end+1,e.end+10);if(later.some(x=>side==="upper"?x.c<=level*.95:x.c>=level*1.05))reactions++;}
    return {touches:episodes.length,reactions};
   };
   const upper=countEpisodes("upper",rangeHigh),lower=countEpisodes("lower",rangeLow);
-  if(inside>=.78&&upper.touches>=2&&lower.touches>=2&&upper.reactions>=2&&lower.reactions>=2){
+  if(inside>=.70&&upper.touches>=2&&lower.touches>=2&&(upper.reactions+lower.reactions)>=2){
    const prior=structural.slice(Math.max(0,structural.length-120),Math.max(0,structural.length-90));
    const priorHigh=prior.length?Math.max(...prior.map(x=>x.h)):null,afterDrop=priorHigh&&((priorHigh-rangeHigh)/priorHigh)>=.15;
    return {state:afterDrop?"daily_range_after_decline":"daily_range",label:afterDrop?"Дневной боковик после снижения":"Дневной боковик",direction:"Боковой / переходный",primaryDirection:"Боковой / переходный",localDirection:primaryLocal.localDirection,detail:"Цена удерживается внутри диапазона "+price(rangeLow)+" — "+price(rangeHigh)+". Повторные подходы: верх "+upper.touches+" (реакций "+upper.reactions+"), низ "+lower.touches+" (реакций "+lower.reactions+"). Локальное движение: "+(primaryLocal.localDirection||"не определено").toLowerCase()+". Выход из диапазона пока не подтверждён.",rangeLow,rangeHigh,upperState:"Боковая граница",lowerState:"Боковая граница",upperApproaches:upper.touches,upperReactions:upper.reactions,lowerApproaches:lower.touches,lowerReactions:lower.reactions};
