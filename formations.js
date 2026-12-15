@@ -1065,10 +1065,29 @@ async function seed(){
  seeding=false;renderEntrySetups();
  if(!restPaused)status("Сканирование активно · "+(symbols.length-failed)+" пар · 5m / 15m / 30m / 1h / 2h / 4h · WebSocket");
 }
-function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();refresh24hVolumes();setInterval(refresh24hVolumes,5*60*1000);refreshLivePrices();livePriceTimer=setInterval(refreshLivePrices,15000);seed();}
+function refreshAllEntrySetups(){
+ if(entryRefreshBusy||seeding||!symbols.length)return;
+ entryRefreshBusy=true;
+ let index=0;
+ status("Автообновление точек входа: 0 / "+symbols.length);
+ const runChunk=()=>{
+  const end=Math.min(index+12,symbols.length);
+  for(;index<end;index++)analyze(symbols[index],true);
+  if(index<symbols.length){
+   status("Автообновление точек входа: "+index+" / "+symbols.length);
+   setTimeout(runChunk,50);
+  }else{
+   entryRefreshBusy=false;
+   renderEntrySetups();
+   status("Сканирование активно · точки входа обновлены.");
+  }
+ };
+ runChunk();
+}
+function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();refresh24hVolumes();setInterval(refresh24hVolumes,5*60*1000);refreshLivePrices();livePriceTimer=setInterval(refreshLivePrices,15000);setInterval(refreshAllEntrySetups,60*1000);seed();}
 window.addEventListener("cryptochart:symbols-ready",e=>start(e.detail?.symbols||[]));
 for(const id of ["formationMinScore","formationTypeFilter","formationTfFilter","formationStageFilter","formationVolumeFilter"])$(id)?.addEventListener("change",render);
 $("formationSymbolSearch")?.addEventListener("input",render);
 $("refreshFormations")?.addEventListener("click",()=>{if(symbols.length){connect();status("WebSocket переподключён, история сохранена.");}});
-$("refreshEntries")?.addEventListener("click",()=>{if(entryRefreshBusy||!symbols.length)return;entryRefreshBusy=true;let index=0;status("Обновление точек входа: 0 / "+symbols.length);const runChunk=()=>{const end=Math.min(index+12,symbols.length);for(;index<end;index++)analyze(symbols[index],true);if(index<symbols.length){status("Обновление точек входа: "+index+" / "+symbols.length);setTimeout(runChunk,0);}else{entryRefreshBusy=false;renderEntrySetups();status("Сканирование активно · обновление точек входа завершено.");}};runChunk();});
+$("refreshEntries")?.addEventListener("click",refreshAllEntrySetups);
 })();
