@@ -288,6 +288,22 @@ function detectLectureLevels(hourly,currentPrice){
  return {supports:build(supports,"Поддержка"),resistances:build(resistances,"Сопротивление")};
 }
 function classifyDailyStructure(bars,highs,lows){
+ const direction=(source)=>{
+  const hs=pivots(source,"h",true,Math.max(2,source.length-180)),ls=pivots(source,"l",false,Math.max(2,source.length-180));
+  if(hs.length<2||ls.length<2)return "Не определён";
+  const h1=hs[hs.length-2].v,h2=hs[hs.length-1].v,l1=ls[ls.length-2].v,l2=ls[ls.length-1].v;
+  return h2>h1&&l2>l1?"Восходящий":h2<h1&&l2<l1?"Нисходящий":"Боковой / переходный";
+ };
+ const primaryBars=bars.slice(0,Math.max(0,bars.length-45)),localBars=bars.slice(-60);
+ const primaryDirection=direction(primaryBars),localDirection=direction(localBars);
+ if(primaryDirection==="Восходящий"||primaryDirection==="Нисходящий"){
+  if(localDirection===primaryDirection)return {state:primaryDirection==="Восходящий"?"uptrend":"downtrend",label:"Основная дневная структура: "+primaryDirection.toLowerCase(),direction:primaryDirection,primaryDirection,localDirection,detail:"Основное и локальное направления D совпадают ("+primaryDirection.toLowerCase()+")."};
+  if(localDirection==="Восходящий"||localDirection==="Нисходящий")return {state:"countertrend_move",label:localDirection==="Восходящий"?"Восстановление внутри основной нисходящей структуры":"Коррекция внутри основной восходящей структуры",direction:primaryDirection,primaryDirection,localDirection,detail:"Основная структура D: "+primaryDirection.toLowerCase()+". Локальная структура D: "+localDirection.toLowerCase()+". Смена основного направления не подтверждена."};
+  return {state:"primary_trend_pause",label:"Пауза внутри основной "+(primaryDirection==="Восходящий"?"восходящей":"нисходящей")+" структуры",direction:primaryDirection,primaryDirection,localDirection,detail:"Основное направление D: "+primaryDirection.toLowerCase()+". Локальные swing-точки пока не подтверждают продолжение или разворот."};
+ }
+ if(localDirection==="Восходящий"||localDirection==="Нисходящий")return {state:"local_only",label:"Локальное движение "+localDirection.toLowerCase()+"; основная структура не определена",direction:"Боковой / переходный",primaryDirection,localDirection,detail:"Локальная структура D: "+localDirection.toLowerCase()+". Для определения основного направления недостаточно swing-подтверждений."};
+ return {state:"range",label:"Дневная структура не определена",direction:"Боковой / переходный",primaryDirection,localDirection,detail:"Недостаточно подтверждённых swing-точек для определения основной и локальной структуры."};
+}
  const hp=highs.slice(-3),lp=lows.slice(-3);
  if(hp.length<2||lp.length<2)return {state:"range",label:"Дневной боковой / переходный рынок",direction:"Боковой / переходный",detail:"Недостаточно swing-точек для подтверждения направления."};
  const h1=hp[hp.length-2].v,h2=hp[hp.length-1].v,l1=lp[lp.length-2].v,l2=lp[lp.length-1].v;
