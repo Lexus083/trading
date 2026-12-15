@@ -1543,20 +1543,18 @@ function analyzeDailyMarketContext(source) {
     };
     const highs=pivotPoints("high",true), lows=pivotPoints("low",false);
     if (highs.length>=2&&lows.length>=2) {
-      const h1=highs[highs.length-2].value,h2=highs[highs.length-1].value;
-      const l1=lows[lows.length-2].value,l2=lows[lows.length-1].value;
-      if (h2>h1&&l2>l1) return {
-        state:"uptrend",label:"Дневной восходящий тренд",
-        detail:"Последовательность повышающихся дневных максимумов и минимумов.",
-        high:null,low:null,upperState:"—",lowerState:"—",
-        upperApproaches:0,upperReactions:0,lowerApproaches:0,lowerReactions:0,markers:[]
-      };
-      if (h2<h1&&l2<l1) return {
-        state:"downtrend",label:"Дневной нисходящий тренд",
-        detail:"Последовательность понижающихся дневных максимумов и минимумов.",
-        high:null,low:null,upperState:"—",lowerState:"—",
-        upperApproaches:0,upperReactions:0,lowerApproaches:0,lowerReactions:0,markers:[]
-      };
+      const hp=highs.slice(-3),lp=lows.slice(-3),h1=hp[hp.length-2].value,h2=hp[hp.length-1].value,l1=lp[lp.length-2].value,l2=lp[lp.length-1].value;
+      const up=h2>h1&&l2>l1,down=h2<h1&&l2<l1,mixed=(h2>h1&&l2<l1)||(h2<h1&&l2>l1);
+      let state="range",label="Дневной боковой / переходный рынок",detail="Последние swing-точки не подтверждают единое направление.";
+      if(up||down){
+        const hm=Math.abs((h2-h1)/h1),lm=Math.abs((l2-l1)/l1);
+        const ph=hp.length>=3?Math.abs((hp[1].value-hp[0].value)/hp[0].value):null,pl=lp.length>=3?Math.abs((lp[1].value-lp[0].value)/lp[0].value):null;
+        const slowing=ph!==null&&pl!==null&&hm<ph*.5&&lm<pl*.5,lastClose=structural[n-1].close,brokeAgainst=up?lastClose<l2*.995:lastClose>h2*1.005,weak=slowing||brokeAgainst;
+        state=up?(weak?"uptrend_weakening":"uptrend"):(weak?"downtrend_weakening":"downtrend");
+        label=up?(weak?"Ослабевающий дневной восходящий тренд":"Дневной восходящий тренд"):(weak?"Ослабевающий дневной нисходящий тренд":"Дневной нисходящий тренд");
+        detail=(up?"Максимумы и минимумы пока повышаются. ":"Максимумы и минимумы пока понижаются. ")+(slowing?"Последние swing-движения заметно меньше предыдущих. ":brokeAgainst?"Закрытие вышло за последний опорный swing против направления. ":"Структура сохраняет последовательность swing-точек.");
+      }else if(mixed){state="transition";label="Переходная дневная структура";detail="Максимумы и минимумы движутся в разных направлениях; смена тренда ещё не подтверждена.";}
+      return {state,label,detail,high:null,low:null,upperState:"—",lowerState:"—",upperApproaches:0,upperReactions:0,lowerApproaches:0,lowerReactions:0,markers:[]};
     }
     return {
       state:"range",label:"Дневной боковой / переходный рынок",
