@@ -1549,7 +1549,7 @@ function analyzeDailyMarketContext(source) {
       };
       const upper=countEpisodes("upper",rangeHigh),lower=countEpisodes("lower",rangeLow);
       const recentSwing=getDirection(recent);
-      if(inside>=.70&&upper.touches>=2&&lower.touches>=2&&(upper.reactions+lower.reactions)>=2&&recentSwing!=="Восходящий"&&recentSwing!=="Нисходящий"){
+      if(inside>=.70&&upper.touches>=2&&lower.touches>=2&&(upper.reactions+lower.reactions)>=2){
         const prior=structural.slice(Math.max(0,structural.length-120),Math.max(0,structural.length-90));
         const priorHigh=prior.length?Math.max(...prior.map(x=>x.high)):null;
         const afterDrop=priorHigh&&((priorHigh-rangeHigh)/priorHigh)>=.15;
