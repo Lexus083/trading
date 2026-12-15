@@ -909,7 +909,9 @@ function analyze(symbol,force=false){
  let tracked=candidate||previousSetup;
  if(candidate){
   const sameSignal=previousSetup&&previousSetup.side===candidate.side&&previousSetup.formation===candidate.formation&&
-   Math.abs(previousSetup.entryPrice-candidate.entryPrice)/Math.max(previousSetup.entryPrice,1e-12)<=.006;
+   (Number.isFinite(previousSetup.level)&&Number.isFinite(candidate.level)
+    ?Math.abs(previousSetup.level-candidate.level)/Math.max(previousSetup.level,1e-12)<=.006
+    :Math.abs(previousSetup.entryPrice-candidate.entryPrice)/Math.max(previousSetup.entryPrice,1e-12)<=.006);
   if(sameSignal){
    candidate.time=previousSetup.time;
    candidate.entryPrice=previousSetup.entryPrice;
