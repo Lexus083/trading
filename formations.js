@@ -524,79 +524,129 @@ function evaluateEntrySetup(symbol,base){
  if(closed.length<120)return null;
  const hourly=aggregate(closed,3600000).filter(x=>x.closed);
  const quarter=aggregate(closed,900000).filter(x=>x.closed);
- if(hourly.length<40||quarter.length<20)return null;
- const last=quarter[quarter.length-1],hourLast=hourly[hourly.length-1];
+ if(hourly.length<40||quarter.length<24)return null;
+ const last=quarter[quarter.length-1],prev=quarter[quarter.length-2],prev2=quarter[quarter.length-3];
  const daily=dailyHistory.get(symbol)||[];
  const dailyDirection=detectDailyDirection(daily);
- const structure=detectLectureLevels(hourly,hourLast.c);
+ const structure=detectLectureLevels(hourly,hourly[hourly.length-1].c);
  const supports=structure.supports,resistances=structure.resistances;
  const trendBars=hourly.slice(-24);
  const trendMove=(trendBars[trendBars.length-1].c-trendBars[0].c)/trendBars[0].c;
  const hourlyDirection=trendMove>.004?"Восходящий":trendMove<-.004?"Нисходящий":"Боковой / нейтральный";
  const trendlines=detect15mTrendline(quarter);
  const impulseZones=detectHourlyImpulseContext(hourly);
- const nearSupport=supports.find(x=>Math.abs(last.c-x.price)/x.price<=.015)||null;
- const nearResistance=resistances.find(x=>Math.abs(last.c-x.price)/x.price<=.015)||null;
- const nearTrendline=trendlines.find(x=>x.near)||null;
+ const avgVol=quarter.slice(-21,-1).reduce((s,x)=>s+x.v,0)/20;
+ const volumeRatio=avgVol>0?last.v/avgVol:1;
+ const near=(items)=>items.map(x=>({...x,distance:Math.abs(last.c-x.price)/x.price})).sort((a,b)=>a.distance-b.distance)[0]||null;
+ const support=near(supports),resistance=near(resistances);
+ const nearSupport=support&&support.distance<=.018?support:null;
+ const nearResistance=resistance&&resistance.distance<=.018?resistance:null;
+ const candleRange=Math.max(last.h-last.l,1e-12);
+ const body=Math.abs(last.c-last.o);
+ const bullish=last.c>last.o,bearish=last.c<last.o;
+ const closeNearHigh=(last.h-last.c)/candleRange<=.25;
+ const closeNearLow=(last.c-last.l)/candleRange<=.25;
  const candidates=[];
- for(const side of ["LONG","SHORT"]){
+ const add=(side,formation,stage,level,confirm,parts,score)=>{
+  if(!confirm)return;
   const isLong=side==="LONG";
-  const level=isLong?nearSupport:nearResistance;
-  const expectedDaily=isLong?"Восходящий":"Нисходящий";
-  const expectedHourly=isLong?"Восходящий":"Нисходящий";
   const oppositeDaily=dailyDirection===(isLong?"Нисходящий":"Восходящий");
   const oppositeHourly=hourlyDirection===(isLong?"Нисходящий":"Восходящий");
-  const trendline=trendlines.find(x=>x.type===(isLong?"Восходящая":"Нисходящая"))||null;
-  const matchingImpulse=impulseZones.find(x=>x.direction===(isLong?"Вниз":"Вверх"))||null;
-  const scoreParts=[];
-  if(level)scoreParts.push(level.reversal>=.05?"Излом от 5%":"Уровень");
-  if(level?.approaches>=3)scoreParts.push("Многократные подходы ("+level.approaches+")");
-  else if(level?.approaches>=2)scoreParts.push("Повторные подходы ("+level.approaches+")");
-  if(level?.rejections)scoreParts.push("Реакция от зоны ("+level.rejections+")");
-  if(level?.consolidation)scoreParts.push("Проторговка у границы");
-  if(level?.roundLevel)scoreParts.push("Круглый ценовой ориентир");
-  if(trendline?.near)scoreParts.push("Цена рядом с "+trendline.type.toLowerCase()+" трендовой 15m");
-  if(nearTrendline&&nearTrendline.type===(isLong?"Восходящая":"Нисходящая"))scoreParts.push("Совпадение с трендовой");
-  if(matchingImpulse)scoreParts.push("Возврат после импульса ("+matchingImpulse.rangeRatio.toFixed(1)+"× диапазон, "+matchingImpulse.volumeRatio.toFixed(1)+"× объём)");
-  if(oppositeDaily)scoreParts.push("ВНИМАНИЕ: дневной контекст против направления");
-  if(oppositeHourly)scoreParts.push("Часовой контекст против направления");
-  const hasContext=!!level||!!trendline?.near||!!matchingImpulse;
-  if(!hasContext)continue;
-  let stage="Наблюдение";
-  const supportiveDaily=dailyDirection===expectedDaily;
-  const supportiveHourly=hourlyDirection===expectedHourly;
-  if(level||trendline?.near||matchingImpulse)stage="Контекст найден";
-  if((oppositeDaily||oppositeHourly)&&!matchingImpulse)stage="Конфликт контекста";
-  const score=Math.min(100,
-   (level?25:0)+(level?.approaches>=3?15:level?.approaches===2?8:0)+
-   (level?.rejections>=2?8:level?.rejections===1?4:0)+(level?.consolidation?15:0)+(level?.roundLevel?3:0)+(trendline?.near?15:0)+(matchingImpulse?15:0)+
-   (supportiveDaily?10:0)+(supportiveHourly?5:0)
-  );
+  if(oppositeDaily)parts.push("D-контекст направлен противоположно");
+  if(oppositeHourly)parts.push("1H-контекст направлен противоположно");
   candidates.push({
-   symbol,side,stage,score,dailyDirection,hourlyDirection,
-   level:level?.price||null,levelLower:level?.zoneLower||null,levelUpper:level?.zoneUpper||null,levelTouches:level?.touches||0,levelApproaches:level?.approaches||0,levelRejections:level?.rejections||0,levelConsolidation:!!level?.consolidation,
-   trendline:trendline?.type||"—",trendlineNear:!!trendline?.near,
-   impulse:matchingImpulse?matchingImpulse.direction:null,
-   reason:scoreParts.length?scoreParts.join(" · "):"Контекст формируется",
+   symbol,side,formation,stage,score:Math.max(0,Math.min(100,score-(oppositeDaily?12:0)-(oppositeHourly?8:0))),
+   dailyDirection,hourlyDirection,level:level?.price??null,
+   entryPrice:last.c,entryTime:last.t+900000,
+   levelLower:level?.zoneLower??null,levelUpper:level?.zoneUpper??null,
+   levelApproaches:level?.approaches||0,levelRejections:level?.rejections||0,
+   trendline: isLong?"Восходящая":"Нисходящая",
+   volumeRatio,reason:parts.join(" · "),
    time:last.t+900000
   });
+ };
+ // 1) Отбой от сильной зоны 1H: цена коснулась области и закрылась обратно на рабочей стороне.
+ if(nearSupport&&last.l<=nearSupport.zoneUpper&&last.c>nearSupport.zoneUpper&&bullish&&closeNearHigh){
+  const parts=["Отбой от поддержки 1H","Подходы: "+nearSupport.approaches,"Реакции: "+nearSupport.rejections];
+  if(nearSupport.consolidation)parts.push("Ранее была проторговка у границы");
+  if(volumeRatio>=1.2)parts.push("Объём "+volumeRatio.toFixed(1)+"× среднего 15m");
+  add("LONG","Отбой от сильного уровня","Вход подтверждён",nearSupport,true,parts,58+Math.min(15,nearSupport.approaches*3)+(volumeRatio>=1.2?8:0)+(nearSupport.consolidation?8:0));
  }
+ if(nearResistance&&last.h>=nearResistance.zoneLower&&last.c<nearResistance.zoneLower&&bearish&&closeNearLow){
+  const parts=["Отбой от сопротивления 1H","Подходы: "+nearResistance.approaches,"Реакции: "+nearResistance.rejections];
+  if(nearResistance.consolidation)parts.push("Ранее была проторговка у границы");
+  if(volumeRatio>=1.2)parts.push("Объём "+volumeRatio.toFixed(1)+"× среднего 15m");
+  add("SHORT","Отбой от сильного уровня","Вход подтверждён",nearResistance,true,parts,58+Math.min(15,nearResistance.approaches*3)+(volumeRatio>=1.2?8:0)+(nearResistance.consolidation?8:0));
+ }
+ // 2) Пробой с проторговкой: две закрытые свечи за зоной и подтверждающая свеча.
+ const breakoutUp=supports.find(x=>prev2.c>x.zoneUpper&&prev.c>x.zoneUpper&&last.c>x.zoneUpper&&last.c>prev.c);
+ const breakoutDown=resistances.find(x=>prev2.c<x.zoneLower&&prev.c<x.zoneLower&&last.c<x.zoneLower&&last.c<prev.c);
+ if(breakoutUp&&bullish){
+  const parts=["Пробой сопротивления/границы с удержанием","Две предыдущие закрытые 15m-свечи закрепились выше зоны"];
+  if(volumeRatio>=1.2)parts.push("Объём подтверждает движение: "+volumeRatio.toFixed(1)+"×");
+  add("LONG","Пробой с проторговкой","Вход подтверждён",breakoutUp,true,parts,72+(volumeRatio>=1.2?10:0)+(breakoutUp.approaches>=3?8:0));
+ }
+ if(breakoutDown&&bearish){
+  const parts=["Пробой поддержки/границы с удержанием","Две предыдущие закрытые 15m-свечи закрепились ниже зоны"];
+  if(volumeRatio>=1.2)parts.push("Объём подтверждает движение: "+volumeRatio.toFixed(1)+"×");
+  add("SHORT","Пробой с проторговкой","Вход подтверждён",breakoutDown,true,parts,72+(volumeRatio>=1.2?10:0)+(breakoutDown.approaches>=3?8:0));
+ }
+ // 3) Импульсный пробой без проторговки — показываем отдельно как ранний, более рискованный тип входного сигнала.
+ const impulseBreakUp=resistances.find(x=>prev.c<=x.zoneUpper&&last.c>x.zoneUpper&&bullish&&body/candleRange>=.65&&volumeRatio>=1.4);
+ const impulseBreakDown=supports.find(x=>prev.c>=x.zoneLower&&last.c<x.zoneLower&&bearish&&body/candleRange>=.65&&volumeRatio>=1.4);
+ if(impulseBreakUp)add("LONG","Импульсный пробой без проторговки","Ранний сигнал",impulseBreakUp,true,["Импульсное закрытие выше зоны без ожидания закрепления","Объём "+volumeRatio.toFixed(1)+"× среднего 15m","Требует отдельного подтверждения"],55);
+ if(impulseBreakDown)add("SHORT","Импульсный пробой без проторговки","Ранний сигнал",impulseBreakDown,true,["Импульсное закрытие ниже зоны без ожидания закрепления","Объём "+volumeRatio.toFixed(1)+"× среднего 15m","Требует отдельного подтверждения"],55);
+ // 4) Ретест пробитой зоны: предыдущая свеча уже закрылась за зоной, текущая вернулась к ней и удержала.
+ const retestUp=supports.find(x=>prev.c>x.zoneUpper&&last.l<=x.zoneUpper&&last.c>x.zoneUpper&&bullish);
+ const retestDown=resistances.find(x=>prev.c<x.zoneLower&&last.h>=x.zoneLower&&last.c<x.zoneLower&&bearish);
+ if(retestUp)add("LONG","Ретест пробитого уровня","Вход подтверждён",retestUp,true,["Возврат к бывшему сопротивлению","Цена удержалась выше зоны и закрылась вверх"],76);
+ if(retestDown)add("SHORT","Ретест пробитого уровня","Вход подтверждён",retestDown,true,["Возврат к бывшей поддержке","Цена удержалась ниже зоны и закрылась вниз"],76);
+ // 5) Продолжение ступенчатого тренда после локального отката.
+ const last3=quarter.slice(-4);
+ const risingSteps=last3.length===4&&last3[3].c>last3[2].c&&last3[2].c>last3[1].c&&last3[1].c>last3[0].c&&last3[3].l>=last3[2].l*.998&&last3[2].l>=last3[1].l*.998;
+ const fallingSteps=last3.length===4&&last3[3].c<last3[2].c&&last3[2].c<last3[1].c&&last3[1].c<last3[0].c&&last3[3].h<=last3[2].h*1.002&&last3[2].h<=last3[1].h*1.002;
+ if(risingSteps&&hourlyDirection==="Восходящий")add("LONG","Ступенчатое продолжение тренда","Формирование продолжения",nearSupport,true,["Последовательность повышающихся закрытий 15m","Часовая структура направлена вверх"],60);
+ if(fallingSteps&&hourlyDirection==="Нисходящий")add("SHORT","Ступенчатое продолжение тренда","Формирование продолжения",nearResistance,true,["Последовательность понижающихся закрытий 15m","Часовая структура направлена вниз"],60);
+ // 6) «Забор»: цена находится между сильными поддержкой и сопротивлением — наблюдаем, не выдаём направление без подтверждения.
+ if(nearSupport&&nearResistance&&nearSupport.price<last.c&&nearResistance.price>last.c){
+  const width=(nearResistance.price-nearSupport.price)/last.c;
+  if(width<=.12){
+   const upperPressure=last.h>=nearResistance.zoneLower,lowerPressure=last.l<=nearSupport.zoneUpper;
+   const side=upperPressure&&bearish?"SHORT":lowerPressure&&bullish?"LONG":null;
+   if(side)add(side,"Формация «Забор»","Реакция внутри диапазона",side==="LONG"?nearSupport:nearResistance,true,["Цена между сильными границами диапазона","Направление выбрано по последней реакции у границы"],54);
+  }
+ }
+ // Трендовая 15m — только дополнительное подтверждение к уже найденной формации, не самостоятельный сигнал.
+ const trendline=detect15mTrendline(quarter).find(x=>x.near);
+ for(const c of candidates){
+  if(trendline&&((c.side==="LONG"&&trendline.type==="Восходящая")||(c.side==="SHORT"&&trendline.type==="Нисходящая"))){
+   c.score=Math.min(100,c.score+5);c.reason+=" · Совпадение с трендовой 15m";
+  }
+  if(dailyDirection==="Восходящий"&&c.side==="LONG"||dailyDirection==="Нисходящий"&&c.side==="SHORT"){
+   c.score=Math.min(100,c.score+5);c.reason+=" · Совпадение с направлением D";
+  }
+ }
+ if(!candidates.length)return null;
  candidates.sort((a,b)=>b.score-a.score);
- return candidates[0]||null;
+ const best=candidates[0];
+ // Не подменяем более сильный противоположный сигнал: при близких оценках отмечаем конфликт.
+ const opposite=candidates.find(x=>x.side!==best.side&&best.score-x.score<8);
+ if(opposite){best.reason+=" · Есть конкурирующий сигнал "+opposite.side+" ("+opposite.formation+")";}
+ return best;
 }
 function renderEntrySetups(){
  const body=$("entriesBody");if(!body)return;
  const rows=[...entrySetups.values()].filter(x=>Date.now()-x.time<6*3600000).sort((a,b)=>b.score-a.score||b.time-a.time);
- $("entriesCount").textContent="Контекстов: "+rows.length+" · LONG: "+rows.filter(x=>x.side==="LONG").length+" · SHORT: "+rows.filter(x=>x.side==="SHORT").length;
+ $("entriesCount").textContent="Точек: "+rows.length+" · LONG: "+rows.filter(x=>x.side==="LONG").length+" · SHORT: "+rows.filter(x=>x.side==="SHORT").length;
  $("entriesStatus").textContent="Пересчёт по закрытым свечам · "+new Date().toLocaleTimeString("ru-RU");
  body.innerHTML="";
- if(!rows.length){body.innerHTML='<tr><td colspan="8" class="volume-empty">Подходящих контекстов пока нет. Сканер продолжает наблюдение.</td></tr>';return;}
+ if(!rows.length){body.innerHTML='<tr><td colspan="9" class="volume-empty">Подтверждённых точек входа пока нет. Сканер продолжает наблюдение.</td></tr>';return;}
  for(const s of rows){
   const tr=document.createElement("tr");
-  const vals=[s.symbol,s.side,s.stage,s.dailyDirection,s.hourlyDirection,s.level?price(s.level):"—",s.score+"/100",s.reason];
-  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=s.stage==="Конфликт контекста"?"entry-stage-prep":"entry-stage-watch";if(i===6&&s.score>=65)td.className="entry-score-high";tr.appendChild(td);});
+  const vals=[s.symbol,s.side,s.stage,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.score+"/100",s.reason];
+  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=s.stage==="Ранний сигнал"?"entry-stage-prep":"entry-stage-watch";if(i===7&&s.score>=75)td.className="entry-score-high";tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;
-  tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side});});
+  tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",type:s.formation,dir:s.side==="LONG"?"Вверх":"Вниз",entryPrice:s.entryPrice,level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side,startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),markerTime:Math.floor(s.time/1000)});});
   body.appendChild(tr);
  }
 }
