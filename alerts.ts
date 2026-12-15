@@ -14,7 +14,7 @@ const ALERTS_CRON_SECRET = process.env.ALERTS_CRON_SECRET ?? "";
 type RunMode = "DRY_RUN" | "BASELINE_ONLY" | "LIVE";
 
 // Пока оставляем безопасный тестовый режим.
-const RUN_MODE: RunMode = "LIVE";
+const RUN_MODE: RunMode = "DRY_RUN";
 
 // Все режимы, кроме LIVE, блокируют отправку сообщений.
 const DRY_RUN = ["DRY_RUN", "BASELINE_ONLY"].includes(RUN_MODE);
