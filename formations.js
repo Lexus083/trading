@@ -547,8 +547,12 @@ function evaluateEntrySetup(symbol,base){
  const closeNearHigh=(last.h-last.c)/candleRange<=.25;
  const closeNearLow=(last.c-last.l)/candleRange<=.25;
  const candidates=[];
- const add=(side,formation,stage,level,confirm,parts,score)=>{
+ const add=(side,formation,stage,level,confirm,parts,score,areaPercent=null)=>{
   if(!confirm)return;
+  const entryArea=level&&Number.isFinite(level.price)&&Number.isFinite(areaPercent)
+   ?{lower:level.price*(1-areaPercent/100),upper:level.price*(1+areaPercent/100),percent:areaPercent}
+   :null;
+  if(entryArea&&(last.c<entryArea.lower||last.c>entryArea.upper))return;
   const isLong=side==="LONG";
   const oppositeDaily=dailyDirection===(isLong?"Нисходящий":"Восходящий");
   const oppositeHourly=hourlyDirection===(isLong?"Нисходящий":"Восходящий");
@@ -558,6 +562,8 @@ function evaluateEntrySetup(symbol,base){
    symbol,side,formation,stage,score:Math.max(0,Math.min(100,score-(oppositeDaily?12:0)-(oppositeHourly?8:0))),
    dailyDirection,hourlyDirection,level:level?.price??null,
    entryPrice:last.c,entryTime:last.t+900000,
+   entryAreaLower:entryArea?.lower??null,entryAreaUpper:entryArea?.upper??null,
+   entryAreaPercent:entryArea?.percent??null,
    levelLower:level?.zoneLower??null,levelUpper:level?.zoneUpper??null,
    levelApproaches:level?.approaches||0,levelRejections:level?.rejections||0,
    validityLevel:level?.validityLevel??null,validityDirection:level?.validityDirection??null,
@@ -567,17 +573,18 @@ function evaluateEntrySetup(symbol,base){
   });
  };
  // 1) Отбой от сильной зоны 1H: цена коснулась области и закрылась обратно на рабочей стороне.
- if(nearSupport&&last.l<=nearSupport.zoneUpper&&last.c>nearSupport.zoneUpper&&bullish&&closeNearHigh){
-  const parts=["Отбой от поддержки 1H","Подходы: "+nearSupport.approaches,"Реакции: "+nearSupport.rejections];
-  if(nearSupport.consolidation)parts.push("Ранее была проторговка у границы");
+ const six15m=quarter.slice(-6);
+ const sixBarSupport=six15m.some(x=>x.l<=nearSupport?.zoneUpper)&&six15m.filter(x=>x.c>nearSupport?.zoneUpper).length>=2;
+ const sixBarResistance=six15m.some(x=>x.h>=nearResistance?.zoneLower)&&six15m.filter(x=>x.c<nearResistance?.zoneLower).length>=2;
+ if(nearSupport&&nearSupport.consolidation&&sixBarSupport&&last.l<=nearSupport.zoneUpper&&last.c>nearSupport.zoneUpper&&bullish&&closeNearHigh){
+  const parts=["Отбой от сильной поддержки 1H","Проторговка у уровня подтверждена","Реакция проверена на шести закрытых свечах 15m","Подходы: "+nearSupport.approaches,"Реакции: "+nearSupport.rejections,"Область входа симметрична уровню: ±0,3%"];
   if(volumeRatio>=1.2)parts.push("Объём "+volumeRatio.toFixed(1)+"× среднего 15m");
-  add("LONG","Отбой от сильного уровня","Вход подтверждён",nearSupport,true,parts,58+Math.min(15,nearSupport.approaches*3)+(volumeRatio>=1.2?8:0)+(nearSupport.consolidation?8:0));
+  add("LONG","Отбой от сильного уровня","Вход подтверждён",nearSupport,true,parts,62+Math.min(15,nearSupport.approaches*3)+(volumeRatio>=1.2?8:0),.3);
  }
- if(nearResistance&&last.h>=nearResistance.zoneLower&&last.c<nearResistance.zoneLower&&bearish&&closeNearLow){
-  const parts=["Отбой от сопротивления 1H","Подходы: "+nearResistance.approaches,"Реакции: "+nearResistance.rejections];
-  if(nearResistance.consolidation)parts.push("Ранее была проторговка у границы");
+ if(nearResistance&&nearResistance.consolidation&&sixBarResistance&&last.h>=nearResistance.zoneLower&&last.c<nearResistance.zoneLower&&bearish&&closeNearLow){
+  const parts=["Отбой от сильного сопротивления 1H","Проторговка у уровня подтверждена","Реакция проверена на шести закрытых свечах 15m","Подходы: "+nearResistance.approaches,"Реакции: "+nearResistance.rejections,"Область входа симметрична уровню: ±0,3%"];
   if(volumeRatio>=1.2)parts.push("Объём "+volumeRatio.toFixed(1)+"× среднего 15m");
-  add("SHORT","Отбой от сильного уровня","Вход подтверждён",nearResistance,true,parts,58+Math.min(15,nearResistance.approaches*3)+(volumeRatio>=1.2?8:0)+(nearResistance.consolidation?8:0));
+  add("SHORT","Отбой от сильного уровня","Вход подтверждён",nearResistance,true,parts,62+Math.min(15,nearResistance.approaches*3)+(volumeRatio>=1.2?8:0),.3);
  }
  // 2) Пробой с проторговкой: две закрытые свечи за зоной и подтверждающая свеча.
  const breakoutUp=resistances.find(x=>prev2.c<=x.zoneUpper&&prev.c>x.zoneUpper&&last.c>x.zoneUpper&&last.c>prev.c);
@@ -591,6 +598,22 @@ function evaluateEntrySetup(symbol,base){
   const parts=["Пробой поддержки/границы с удержанием","Две предыдущие закрытые 15m-свечи закрепились ниже зоны"];
   if(volumeRatio>=1.2)parts.push("Объём подтверждает движение: "+volumeRatio.toFixed(1)+"×");
   add("SHORT","Пробой с проторговкой","Вход подтверждён",breakoutDown,true,parts,72+(volumeRatio>=1.2?10:0)+(breakoutDown.approaches>=3?8:0));
+ }
+ // Слом поджатия: диапазон последних закрытых 15m-свечей сжался,
+ // затем две свечи закрепились за сильным уровнем. Область входа ±0,6% симметрична уровню.
+ const priorCompression=quarter.slice(-18,-10),compression=quarter.slice(-10,-2);
+ const rangeOfBars=a=>a.length?Math.max(...a.map(x=>x.h))-Math.min(...a.map(x=>x.l)):Infinity;
+ const compressionRatio=rangeOfBars(compression)/Math.max(rangeOfBars(priorCompression),1e-12);
+ const compressionReady=priorCompression.length===8&&compression.length===8&&compressionRatio<=.75;
+ const compressedBreakUp=compressionReady&&resistances.find(x=>prev.c>x.zoneUpper&&last.c>x.zoneUpper&&last.c>prev.c&&bullish);
+ const compressedBreakDown=compressionReady&&supports.find(x=>prev.c<x.zoneLower&&last.c<x.zoneLower&&last.c<prev.c&&bearish);
+ if(compressedBreakUp&&volumeRatio>=1.2){
+  const parts=["Сжатие диапазона 15m: "+(compressionRatio*100).toFixed(0)+"% от предыдущего участка","Две закрытые 15m-свечи удержались выше сопротивления","Объём подтверждает движение: "+volumeRatio.toFixed(1)+"×","Область входа симметрична уровню: ±0,6%"];
+  add("LONG","Слом поджатия","Вход подтверждён",compressedBreakUp,true,parts,70+Math.min(12,(1-compressionRatio)*30),.6);
+ }
+ if(compressedBreakDown&&volumeRatio>=1.2){
+  const parts=["Сжатие диапазона 15m: "+(compressionRatio*100).toFixed(0)+"% от предыдущего участка","Две закрытые 15m-свечи удержались ниже поддержки","Объём подтверждает движение: "+volumeRatio.toFixed(1)+"×","Область входа симметрична уровню: ±0,6%"];
+  add("SHORT","Слом поджатия","Вход подтверждён",compressedBreakDown,true,parts,70+Math.min(12,(1-compressionRatio)*30),.6);
  }
  // 3) Импульсный пробой без проторговки — показываем отдельно как ранний, более рискованный тип входного сигнала.
  const impulseBreakUp=resistances.find(x=>prev.c<=x.zoneUpper&&last.c>x.zoneUpper&&bullish&&body/candleRange>=.65&&volumeRatio>=1.4);
