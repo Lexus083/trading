@@ -1451,6 +1451,14 @@ function analyzeDailyMarketContext(source) {
         const body=side==="upper"?Math.max(bar.open,bar.close):Math.min(bar.open,bar.close);
         candidates.push({price:body,index,kind:"body"},{price:value,index,kind:"wick"});
       }
+      if(!candidates.length){
+        const extremes=base.map((bar,index)=>({bar,index,value:side==="upper"?bar.high:bar.low}))
+          .sort((a,b)=>side==="upper"?b.value-a.value:a.value-b.value).slice(0,12);
+        extremes.forEach(({bar,index,value})=>{
+          candidates.push({price:side==="upper"?Math.max(bar.open,bar.close):Math.min(bar.open,bar.close),index,kind:"body"});
+          candidates.push({price:value,index,kind:"wick"});
+        });
+      }
       candidates.sort((a,b)=>a.price-b.price);
       const compactCandidates=candidates.filter((x,i)=>i===0||Math.abs(x.price-candidates[i-1].price)/x.price>.002);
       const seeds=compactCandidates.length>40?compactCandidates.filter((x,i)=>i%Math.ceil(compactCandidates.length/40)===0):compactCandidates;
