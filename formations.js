@@ -560,6 +560,7 @@ function evaluateEntrySetup(symbol,base){
    entryPrice:last.c,entryTime:last.t+900000,
    levelLower:level?.zoneLower??null,levelUpper:level?.zoneUpper??null,
    levelApproaches:level?.approaches||0,levelRejections:level?.rejections||0,
+   validityLevel:level?.validityLevel??null,validityDirection:level?.validityDirection??null,
    trendline: isLong?"Восходящая":"Нисходящая",
    volumeRatio,reason:parts.join(" · "),
    time:last.t+900000
@@ -621,6 +622,7 @@ function evaluateEntrySetup(symbol,base){
   if(lowerHigh&&pullbackSize>=.0025&&freshPullback&&breakdown){
    add("SHORT","Ступенчатое продолжение тренда","Вход подтверждён",{
     price:pullbackLow.v,zoneLower:pullbackLow.v,zoneUpper:pullbackLow.v,
+    validityLevel:pullbackLow.v,validityDirection:"below",
     approaches:2,rejections:2
    },true,[
     "Импульс вниз сформировал локальный минимум",
@@ -641,6 +643,7 @@ function evaluateEntrySetup(symbol,base){
   if(higherLow&&pullbackSize>=.0025&&freshPullback&&breakout){
    add("LONG","Ступенчатое продолжение тренда","Вход подтверждён",{
     price:pullbackHigh.v,zoneLower:pullbackHigh.v,zoneUpper:pullbackHigh.v,
+    validityLevel:pullbackHigh.v,validityDirection:"above",
     approaches:2,rejections:2
    },true,[
     "Импульс вверх сформировал локальный максимум",
@@ -854,7 +857,21 @@ function analyze(symbol,force=false){
  const hourlyContext=detectLocalHourlyRange(aggregate(base,3600000));
  for(const signal of signals){if(signal.symbol===symbol){signal.dailyMarketState=dailyMarketState;signal.localRangeLow=hourlyContext.low;signal.localRangeHigh=hourlyContext.high;}}
  const setup=evaluateEntrySetup(symbol,base);
- if(setup)entrySetups.set(symbol,setup);else entrySetups.delete(symbol);
+ const previousSetup=entrySetups.get(symbol);
+ const closed15m=aggregate(base,900000).filter(x=>x.closed);
+ const latest15m=closed15m[closed15m.length-1];
+ const previousIsStair=previousSetup?.formation==="Ступенчатое продолжение тренда"&&
+  previousSetup.validityLevel!=null&&previousSetup.validityDirection&&
+  now-previousSetup.time<6*3600000;
+ let previousStairValid=false;
+ if(previousIsStair&&latest15m){
+  previousStairValid=previousSetup.validityDirection==="below"
+   ?latest15m.c<=previousSetup.validityLevel
+   :latest15m.c>=previousSetup.validityLevel;
+ }
+ if(setup)entrySetups.set(symbol,setup);
+ else if(previousIsStair&&previousStairValid)entrySetups.set(symbol,previousSetup);
+ else entrySetups.delete(symbol);
  scheduleEntrySetupsRender();
  for(const [tf,ms] of TFS){
   const bars=aggregate(base,ms);
