@@ -1441,13 +1441,21 @@ function analyzeDailyMarketContext(source) {
     if (drop<.15) continue;
     // Ищем зоны реакции: тела свечей имеют больший вес, хвосты импульсов — дополнительный.
     const buildBoundary = (side) => {
-      const candidates = base.flatMap((bar,index) => {
-        const body = side==="upper" ? Math.max(bar.open,bar.close) : Math.min(bar.open,bar.close);
-        const wick = side==="upper" ? bar.high : bar.low;
-        return [{price:body,index,kind:"body"},{price:wick,index,kind:"wick"}];
-      }).filter(x=>Number.isFinite(x.price)&&x.price>0);
+      const candidates = [];
+      for(let index=2;index<base.length-2;index++){
+        const bar=base[index],value=side==="upper"?bar.high:bar.low;
+        const isPivot=side==="upper"
+          ?value>=base[index-1].high&&value>=base[index-2].high&&value>=base[index+1].high&&value>=base[index+2].high
+          :value<=base[index-1].low&&value<=base[index-2].low&&value<=base[index+1].low&&value<=base[index+2].low;
+        if(!isPivot)continue;
+        const body=side==="upper"?Math.max(bar.open,bar.close):Math.min(bar.open,bar.close);
+        candidates.push({price:body,index,kind:"body"},{price:value,index,kind:"wick"});
+      }
+      candidates.sort((a,b)=>a.price-b.price);
+      const compactCandidates=candidates.filter((x,i)=>i===0||Math.abs(x.price-candidates[i-1].price)/x.price>.002);
+      const seeds=compactCandidates.length>40?compactCandidates.filter((x,i)=>i%Math.ceil(compactCandidates.length/40)===0):compactCandidates;
       let best=null;
-      for(const seed of candidates){
+      for(const seed of seeds){
         const level=seed.price;
         const observations=[];
         for(let i=0;i<base.length;i++){
