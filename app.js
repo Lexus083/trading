@@ -1453,7 +1453,46 @@ function analyzeDailyMarketContext(source) {
     } else if (!forming||score>forming.score) forming=item;
   }
   const chosen=best||forming;
-  if (!chosen) return null;
+  if (!chosen) {
+    // Совпадающая со сканером проверка дневной структуры по двум последним pivot high/low.
+    const pivotPoints = (key, isHigh) => {
+      const points = [];
+      for (let i=Math.max(2,n-90);i<=n-3;i++) {
+        let valid=true;
+        for (let j=i-2;j<=i+2;j++) {
+          if (i===j) continue;
+          if (isHigh ? structural[j][key]>structural[i][key] : structural[j][key]<structural[i][key]) {
+            valid=false; break;
+          }
+        }
+        if (valid) points.push({index:i,value:structural[i][key]});
+      }
+      return points;
+    };
+    const highs=pivotPoints("high",true), lows=pivotPoints("low",false);
+    if (highs.length>=2&&lows.length>=2) {
+      const h1=highs[highs.length-2].value,h2=highs[highs.length-1].value;
+      const l1=lows[lows.length-2].value,l2=lows[lows.length-1].value;
+      if (h2>h1&&l2>l1) return {
+        state:"uptrend",label:"Дневной восходящий тренд",
+        detail:"Последовательность повышающихся дневных максимумов и минимумов.",
+        high:null,low:null,upperState:"—",lowerState:"—",
+        upperApproaches:0,upperReactions:0,lowerApproaches:0,lowerReactions:0,markers:[]
+      };
+      if (h2<h1&&l2<l1) return {
+        state:"downtrend",label:"Дневной нисходящий тренд",
+        detail:"Последовательность понижающихся дневных максимумов и минимумов.",
+        high:null,low:null,upperState:"—",lowerState:"—",
+        upperApproaches:0,upperReactions:0,lowerApproaches:0,lowerReactions:0,markers:[]
+      };
+    }
+    return {
+      state:"range",label:"Дневной боковой / переходный рынок",
+      detail:"Не найдено достаточно подтверждений для постимпульсной базы или устойчивого тренда.",
+      high:null,low:null,upperState:"—",lowerState:"—",
+      upperApproaches:0,upperReactions:0,lowerApproaches:0,lowerReactions:0,markers:[]
+    };
+  }
   const markers = [];
   const addBoundaryMarkers = (side, level, episodes, label, color, position, shape) => {
     episodes.forEach((episode, index) => {
@@ -1558,6 +1597,16 @@ function renderDailyMarketOverlay() {
     return;
   }
   const context=dailyMarketContext;
+  if (context.state==="uptrend"||context.state==="downtrend"||context.state==="range") {
+    status.className="daily-market-status neutral";
+    status.innerHTML="";
+    const title=document.createElement("strong");
+    title.textContent=context.label;
+    const meta=document.createElement("span");
+    meta.textContent=context.detail;
+    status.append(title,meta);
+    return;
+  }
   const upperBroken=context.upperState.includes("Пробой");
   const lowerBroken=context.lowerState.includes("Пробой");
   const upperColor=upperBroken?"#9298a1":
@@ -1567,12 +1616,12 @@ function renderDailyMarketOverlay() {
   const upperLine=candleSeries.createPriceLine({
     price:context.high,color:upperColor,lineWidth:upperBroken?1:2,
     lineStyle:upperBroken?LightweightCharts.LineStyle.Dotted:LightweightCharts.LineStyle.Dashed,
-    axisLabelVisible:true,title:"D верх · "+context.upperState
+    axisLabelVisible:false,title:"D верх · "+context.upperState
   });
   const lowerLine=candleSeries.createPriceLine({
     price:context.low,color:lowerColor,lineWidth:lowerBroken?1:2,
     lineStyle:lowerBroken?LightweightCharts.LineStyle.Dotted:LightweightCharts.LineStyle.Dashed,
-    axisLabelVisible:true,title:"D низ · "+context.lowerState
+    axisLabelVisible:false,title:"D низ · "+context.lowerState
   });
   dailyMarketLines.push(upperLine,lowerLine);
   if (typeof LightweightCharts.createSeriesMarkers === "function") {
