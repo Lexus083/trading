@@ -720,8 +720,12 @@ function renderEntrySetups(){
  if(!rows.length){body.innerHTML='<tr><td colspan="9" class="volume-empty">Подтверждённых точек входа пока нет. Сканер продолжает наблюдение.</td></tr>';return;}
  for(const s of rows){
   const tr=document.createElement("tr");
-  const vals=[s.symbol,s.side,s.stage,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.score+"/100",s.reason];
-  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=s.stage==="Ранний сигнал"?"entry-stage-prep":"entry-stage-watch";if(i===7&&s.score>=75)td.className="entry-score-high";tr.appendChild(td);});
+  const statusLabel=s.entryStatus==="moved"?"Цена ушла от входа":"Актуален";
+  const stageLabel=s.stage+" · "+statusLabel;
+  const ageMinutes=Math.max(0,Math.floor((Date.now()-s.time)/60000));
+  const reason=s.reason+" · Текущая цена: "+price(s.currentPrice)+" · Отклонение: "+s.entryDeviationPercent.toFixed(2)+"% · Сигналу: "+ageMinutes+" мин.";
+  const vals=[s.symbol,s.side,stageLabel,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.score+"/100",reason];
+  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=s.entryStatus==="moved"?"entry-stage-prep":"entry-stage-watch";if(i===7&&s.score>=75)td.className="entry-score-high";tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;
   tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",type:s.formation,dir:s.side==="LONG"?"Вверх":"Вниз",entryPrice:s.entryPrice,level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side,startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),markerTime:Math.floor(s.time/1000)});});
   body.appendChild(tr);
@@ -900,9 +904,28 @@ function analyze(symbol,force=false){
    ?latest15m.c<=previousSetup.validityLevel
    :latest15m.c>=previousSetup.validityLevel;
  }
- if(setup)entrySetups.set(symbol,setup);
- else if(previousIsStair&&previousStairValid)entrySetups.set(symbol,previousSetup);
- else entrySetups.delete(symbol);
+ const latestClosed5m=closed[closed.length-1];
+ const candidate=setup||(previousIsStair&&previousStairValid?previousSetup:null);
+ let tracked=candidate||previousSetup;
+ if(candidate){
+  const sameSignal=previousSetup&&previousSetup.side===candidate.side&&previousSetup.formation===candidate.formation&&
+   Math.abs(previousSetup.entryPrice-candidate.entryPrice)/Math.max(previousSetup.entryPrice,1e-12)<=.006;
+  if(sameSignal){
+   candidate.time=previousSetup.time;
+   candidate.entryPrice=previousSetup.entryPrice;
+  }
+  entrySetups.set(symbol,candidate);
+  tracked=candidate;
+ }
+ if(tracked&&latestClosed5m){
+  const deviation=Math.abs(latestClosed5m.c-tracked.entryPrice)/tracked.entryPrice*100;
+  tracked.currentPrice=latestClosed5m.c;
+  tracked.entryDeviationPercent=deviation;
+  tracked.entryStatus=deviation>0.6?"moved":"active";
+  tracked.entryStatusLabel=tracked.entryStatus==="moved"?"Цена ушла от входа":"Актуален";
+  entrySetups.set(symbol,tracked);
+ }
+ if(previousSetup&&now-previousSetup.time>=6*3600000)entrySetups.delete(symbol);
  scheduleEntrySetupsRender();
  for(const [tf,ms] of TFS){
   const bars=aggregate(base,ms);
