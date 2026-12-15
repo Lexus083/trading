@@ -442,8 +442,8 @@ function detectDailyMarketState(source){
  }
  const recent=structural.slice(-90);
  const rangeQuantile=(values,q)=>{const a=values.filter(Number.isFinite).sort((x,y)=>x-y);return a.length?a[Math.round((a.length-1)*q)]:null;};
- const rangeLow=rangeQuantile(recent.map(x=>x.l),.15),rangeHigh=rangeQuantile(recent.map(x=>x.h),.85);
- if(recent.length>=60&&rangeLow>0&&rangeHigh>rangeLow&&(rangeHigh-rangeLow)/rangeLow<=.85){
+ const rangeLow=rangeQuantile(recent.map(x=>x.l),.10),rangeHigh=rangeQuantile(recent.map(x=>x.h),.90);
+ if(recent.length>=60&&rangeLow>0&&rangeHigh>rangeLow&&(rangeHigh-rangeLow)/rangeLow<=1.50){
   const inside=recent.filter(x=>x.c>=rangeLow*.97&&x.c<=rangeHigh*1.03).length/recent.length;
   const countEpisodes=(side,level)=>{
    const episodes=[];
