@@ -550,7 +550,7 @@ function evaluateEntrySetup(symbol,base){
  const add=(side,formation,stage,level,confirm,parts,score,areaPercent=null)=>{
   if(!confirm)return;
   const entryArea=level&&Number.isFinite(level.price)&&Number.isFinite(areaPercent)
-   ?{lower:level.price*(1-areaPercent/100),upper:level.price*(1+areaPercent/100),percent:areaPercent}
+   ?{lower:level.price*(1-areaPercent/200),upper:level.price*(1+areaPercent/200),percent:areaPercent,halfWidthPercent:areaPercent/2}
    :null;
   if(entryArea&&(last.c<entryArea.lower||last.c>entryArea.upper))return;
   const isLong=side==="LONG";
@@ -577,12 +577,12 @@ function evaluateEntrySetup(symbol,base){
  const sixBarSupport=six15m.some(x=>x.l<=nearSupport?.zoneUpper)&&six15m.filter(x=>x.c>nearSupport?.zoneUpper).length>=2;
  const sixBarResistance=six15m.some(x=>x.h>=nearResistance?.zoneLower)&&six15m.filter(x=>x.c<nearResistance?.zoneLower).length>=2;
  if(nearSupport&&nearSupport.consolidation&&sixBarSupport&&last.l<=nearSupport.zoneUpper&&last.c>nearSupport.zoneUpper&&bullish&&closeNearHigh){
-  const parts=["Отбой от сильной поддержки 1H","Проторговка у уровня подтверждена","Реакция проверена на шести закрытых свечах 15m","Подходы: "+nearSupport.approaches,"Реакции: "+nearSupport.rejections,"Область входа симметрична уровню: ±0,3%"];
+  const parts=["Отбой от сильной поддержки 1H","Проторговка у уровня подтверждена","Реакция проверена на шести закрытых свечах 15m","Подходы: "+nearSupport.approaches,"Реакции: "+nearSupport.rejections,"Область входа общей шириной 0,3%: ±0,15% от уровня"];
   if(volumeRatio>=1.2)parts.push("Объём "+volumeRatio.toFixed(1)+"× среднего 15m");
   add("LONG","Отбой от сильного уровня","Вход подтверждён",nearSupport,true,parts,62+Math.min(15,nearSupport.approaches*3)+(volumeRatio>=1.2?8:0),.3);
  }
  if(nearResistance&&nearResistance.consolidation&&sixBarResistance&&last.h>=nearResistance.zoneLower&&last.c<nearResistance.zoneLower&&bearish&&closeNearLow){
-  const parts=["Отбой от сильного сопротивления 1H","Проторговка у уровня подтверждена","Реакция проверена на шести закрытых свечах 15m","Подходы: "+nearResistance.approaches,"Реакции: "+nearResistance.rejections,"Область входа симметрична уровню: ±0,3%"];
+  const parts=["Отбой от сильного сопротивления 1H","Проторговка у уровня подтверждена","Реакция проверена на шести закрытых свечах 15m","Подходы: "+nearResistance.approaches,"Реакции: "+nearResistance.rejections,"Область входа общей шириной 0,3%: ±0,15% от уровня"];
   if(volumeRatio>=1.2)parts.push("Объём "+volumeRatio.toFixed(1)+"× среднего 15m");
   add("SHORT","Отбой от сильного уровня","Вход подтверждён",nearResistance,true,parts,62+Math.min(15,nearResistance.approaches*3)+(volumeRatio>=1.2?8:0),.3);
  }
@@ -608,11 +608,11 @@ function evaluateEntrySetup(symbol,base){
  const compressedBreakUp=compressionReady&&resistances.find(x=>prev.c>x.zoneUpper&&last.c>x.zoneUpper&&last.c>prev.c&&bullish);
  const compressedBreakDown=compressionReady&&supports.find(x=>prev.c<x.zoneLower&&last.c<x.zoneLower&&last.c<prev.c&&bearish);
  if(compressedBreakUp&&volumeRatio>=1.2){
-  const parts=["Сжатие диапазона 15m: "+(compressionRatio*100).toFixed(0)+"% от предыдущего участка","Две закрытые 15m-свечи удержались выше сопротивления","Объём подтверждает движение: "+volumeRatio.toFixed(1)+"×","Область входа симметрична уровню: ±0,6%"];
+  const parts=["Сжатие диапазона 15m: "+(compressionRatio*100).toFixed(0)+"% от предыдущего участка","Две закрытые 15m-свечи удержались выше сопротивления","Объём подтверждает движение: "+volumeRatio.toFixed(1)+"×","Область входа общей шириной 0,6%: ±0,3% от уровня"];
   add("LONG","Слом поджатия","Вход подтверждён",compressedBreakUp,true,parts,70+Math.min(12,(1-compressionRatio)*30),.6);
  }
  if(compressedBreakDown&&volumeRatio>=1.2){
-  const parts=["Сжатие диапазона 15m: "+(compressionRatio*100).toFixed(0)+"% от предыдущего участка","Две закрытые 15m-свечи удержались ниже поддержки","Объём подтверждает движение: "+volumeRatio.toFixed(1)+"×","Область входа симметрична уровню: ±0,6%"];
+  const parts=["Сжатие диапазона 15m: "+(compressionRatio*100).toFixed(0)+"% от предыдущего участка","Две закрытые 15m-свечи удержались ниже поддержки","Объём подтверждает движение: "+volumeRatio.toFixed(1)+"×","Область входа общей шириной 0,6%: ±0,3% от уровня"];
   add("SHORT","Слом поджатия","Вход подтверждён",compressedBreakDown,true,parts,70+Math.min(12,(1-compressionRatio)*30),.6);
  }
  // 3) Импульсный пробой без проторговки — показываем отдельно как ранний, более рискованный тип входного сигнала.
