@@ -1,0 +1,4 @@
+project_id = "dgpsvbhheykvgycrprsg"
+
+[functions.entry-point-telegram]
+verify_jwt = false
