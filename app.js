@@ -1455,7 +1455,7 @@ function analyzeDailyMarketContext(source) {
           const wick=side==="upper"?bar.high:bar.low;
           const bodyNear=Math.abs(body-level)/level<=.004;
           const wickNear=Math.abs(wick-level)/level<=.004;
-          if(bodyNear||wickNear) observations.push({index:i,weight:bodyNear?2:0.8,bodyNear,wickNear});
+          if(bodyNear||wickNear) observations.push({index:i,weight:bodyNear?2:0.8,bodyNear,wickNear,bodyPrice:body,wickPrice:wick});
         }
         const indexes=[...new Set(observations.map(x=>x.index))];
         const episodes=[];
@@ -1486,7 +1486,7 @@ function analyzeDailyMarketContext(source) {
         if(episodes.length<2)continue;
         const matched=observations.filter(x=>indexes.includes(x.index));
         const weightTotal=matched.reduce((s,x)=>s+x.weight,0);
-        const weightedLevel=matched.reduce((s,x)=>s+base[x.index][x.kind==="body"?(side==="upper"?(base[x.index].open>=base[x.index].close?"open":"close"):(base[x.index].open<=base[x.index].close?"open":"close")):(side==="upper"?"high":"low")]*x.weight,0)/Math.max(weightTotal,1e-9);
+        const weightedLevel=matched.reduce((s,x)=>s+(x.bodyNear?x.bodyPrice:x.wickPrice)*x.weight,0)/Math.max(weightTotal,1e-9);
         const score=episodes.length*2.5+reactions*4+impulseTouches*2+weightTotal*.25;
         if(!best||score>best.score)best={level:weightedLevel,episodes,reactions,score,impulseTouches,bodyTouches:observations.filter(x=>x.bodyNear).length};
       }
@@ -1626,7 +1626,7 @@ async function loadDailyMarketOverlay() {
     const daily=data.map(item=>({
       time:Math.floor(Number(item[0])/1000),
       open:Number(item[1]),high:Number(item[2]),low:Number(item[3]),close:Number(item[4]),
-      closed:Number(item[6])<now
+      volume:Number(item[7]),closed:Number(item[6])<now
     })).filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.open)&&Number.isFinite(x.high)&&Number.isFinite(x.low)&&Number.isFinite(x.close));
     dailyMarketContext=analyzeDailyMarketContext(daily);
     renderDailyMarketOverlay();
