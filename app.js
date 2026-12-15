@@ -1500,8 +1500,8 @@ function analyzeDailyMarketContext(source) {
     if(width>.75||width>drop*3.2)continue;
     const inside=base.filter(x=>x.close>=low*.97&&x.close<=high*1.03).length/length;
     if(inside<.80)continue;
-    const upper={episodes:upperZone.episodes,reactions:upperZone.reactions};
-    const lower={episodes:lowerZone.episodes,reactions:lowerZone.reactions};
+    const upper={episodes:upperZone.episodes,reactions:upperZone.reactions,bodyTouches:upperZone.bodyTouches,impulseTouches:upperZone.impulseTouches};
+    const lower={episodes:lowerZone.episodes,reactions:lowerZone.reactions,bodyTouches:lowerZone.bodyTouches,impulseTouches:lowerZone.impulseTouches};
     const score=Math.min(length,120)*.2+Math.min(drop,.60)*35+(upper.reactions+lower.reactions)*5-width*10+(upperZone.impulseTouches+lowerZone.impulseTouches)*1.5;
     const item={base,low,high,upper,lower,score};
     if (length>=30&&upper.episodes.length>=3&&lower.episodes.length>=3&&upper.reactions>=3&&lower.reactions>=3) {
