@@ -579,8 +579,8 @@ function evaluateEntrySetup(symbol,base){
   add("SHORT","Отбой от сильного уровня","Вход подтверждён",nearResistance,true,parts,58+Math.min(15,nearResistance.approaches*3)+(volumeRatio>=1.2?8:0)+(nearResistance.consolidation?8:0));
  }
  // 2) Пробой с проторговкой: две закрытые свечи за зоной и подтверждающая свеча.
- const breakoutUp=supports.find(x=>prev2.c>x.zoneUpper&&prev.c>x.zoneUpper&&last.c>x.zoneUpper&&last.c>prev.c);
- const breakoutDown=resistances.find(x=>prev2.c<x.zoneLower&&prev.c<x.zoneLower&&last.c<x.zoneLower&&last.c<prev.c);
+ const breakoutUp=resistances.find(x=>prev2.c<=x.zoneUpper&&prev.c>x.zoneUpper&&last.c>x.zoneUpper&&last.c>prev.c);
+ const breakoutDown=supports.find(x=>prev2.c>=x.zoneLower&&prev.c<x.zoneLower&&last.c<x.zoneLower&&last.c<prev.c);
  if(breakoutUp&&bullish){
   const parts=["Пробой сопротивления/границы с удержанием","Две предыдущие закрытые 15m-свечи закрепились выше зоны"];
   if(volumeRatio>=1.2)parts.push("Объём подтверждает движение: "+volumeRatio.toFixed(1)+"×");
@@ -597,8 +597,8 @@ function evaluateEntrySetup(symbol,base){
  if(impulseBreakUp)add("LONG","Импульсный пробой без проторговки","Ранний сигнал",impulseBreakUp,true,["Импульсное закрытие выше зоны без ожидания закрепления","Объём "+volumeRatio.toFixed(1)+"× среднего 15m","Требует отдельного подтверждения"],55);
  if(impulseBreakDown)add("SHORT","Импульсный пробой без проторговки","Ранний сигнал",impulseBreakDown,true,["Импульсное закрытие ниже зоны без ожидания закрепления","Объём "+volumeRatio.toFixed(1)+"× среднего 15m","Требует отдельного подтверждения"],55);
  // 4) Ретест пробитой зоны: предыдущая свеча уже закрылась за зоной, текущая вернулась к ней и удержала.
- const retestUp=supports.find(x=>prev.c>x.zoneUpper&&last.l<=x.zoneUpper&&last.c>x.zoneUpper&&bullish);
- const retestDown=resistances.find(x=>prev.c<x.zoneLower&&last.h>=x.zoneLower&&last.c<x.zoneLower&&bearish);
+ const retestUp=resistances.find(x=>prev.c>x.zoneUpper&&last.l<=x.zoneUpper&&last.c>x.zoneUpper&&bullish);
+ const retestDown=supports.find(x=>prev.c<x.zoneLower&&last.h>=x.zoneLower&&last.c<x.zoneLower&&bearish);
  if(retestUp)add("LONG","Ретест пробитого уровня","Вход подтверждён",retestUp,true,["Возврат к бывшему сопротивлению","Цена удержалась выше зоны и закрылась вверх"],76);
  if(retestDown)add("SHORT","Ретест пробитого уровня","Вход подтверждён",retestDown,true,["Возврат к бывшей поддержке","Цена удержалась ниже зоны и закрылась вниз"],76);
  // 5) Продолжение ступенчатого тренда после локального отката.
