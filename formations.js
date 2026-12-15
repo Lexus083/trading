@@ -350,12 +350,19 @@ function detectDailyMarketState(source){
   if(drop<.15)continue;
   // Границы строятся по кластерам тел свечей; фитили учитываются как вторичные реакции.
   const buildBoundary=(side)=>{
-   const candidates=base.flatMap((bar,index)=>{
-    const body=side==="upper"?Math.max(bar.o,bar.c):Math.min(bar.o,bar.c),wick=side==="upper"?bar.h:bar.l;
-    return [{price:body,index,kind:"body"},{price:wick,index,kind:"wick"}];
-   }).filter(x=>Number.isFinite(x.price)&&x.price>0);
+   const candidates=[];
+   for(let index=2;index<base.length-2;index++){
+    const bar=base[index],value=side==="upper"?bar.h:bar.l;
+    const isPivot=side==="upper"?value>=base[index-1].h&&value>=base[index-2].h&&value>=base[index+1].h&&value>=base[index+2].h:value<=base[index-1].l&&value<=base[index-2].l&&value<=base[index+1].l&&value<=base[index+2].l;
+    if(!isPivot)continue;
+    const body=side==="upper"?Math.max(bar.o,bar.c):Math.min(bar.o,bar.c);
+    candidates.push({price:body,index,kind:"body"},{price:value,index,kind:"wick"});
+   }
+   candidates.sort((a,b)=>a.price-b.price);
+   const compactCandidates=candidates.filter((x,i)=>i===0||Math.abs(x.price-candidates[i-1].price)/x.price>.002);
+   const seeds=compactCandidates.length>40?compactCandidates.filter((x,i)=>i%Math.ceil(compactCandidates.length/40)===0):compactCandidates;
    let best=null;
-   for(const seed of candidates){
+   for(const seed of seeds){
     const level=seed.price,observations=[];
     for(let i=0;i<base.length;i++){
      const bar=base[i],body=side==="upper"?Math.max(bar.o,bar.c):Math.min(bar.o,bar.c),wick=side==="upper"?bar.h:bar.l;
