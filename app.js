@@ -1669,7 +1669,7 @@ function renderDailyMarketOverlay() {
     return;
   }
   const context=dailyMarketContext;
-  if (context.state==="uptrend"||context.state==="downtrend"||context.state==="range") {
+  if (["uptrend","downtrend","uptrend_weakening","downtrend_weakening","transition","range"].includes(context.state)) {
     status.className="daily-market-status neutral";
     status.innerHTML="";
     const title=document.createElement("strong");
