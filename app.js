@@ -1468,10 +1468,10 @@ function analyzeDailyMarketContext(source) {
         for(const episode of episodes){
           const later=base.slice(episode.end+1,Math.min(base.length,episode.end+7));
           if(later.length){
-            const reacted=side==="upper"
-              ?later.some(x=>x.close<level*.99)&&Math.min(...later.map(x=>x.close))<=level*.975
-              :later.some(x=>x.close>level*1.01)&&Math.max(...later.map(x=>x.close))>=level*1.025;
-            if(reacted){episode.reaction=true;reactions++;}
+            const reactionOffset=later.findIndex(x=>side==="upper"
+              ?x.close<level*.99&&Math.min(...later.slice(0,later.indexOf(x)+1).map(y=>y.close))<=level*.975
+              :x.close>level*1.01&&Math.max(...later.slice(0,later.indexOf(x)+1).map(y=>y.close))>=level*1.025);
+            if(reactionOffset>=0){episode.reaction=true;episode.reactionIndex=episode.end+1+reactionOffset;reactions++;}
           }
           const touch=base[episode.start];
           const prev=base.slice(Math.max(0,episode.start-20),episode.start);
@@ -1693,7 +1693,7 @@ function renderDailyMarketOverlay() {
   const title=document.createElement("strong");
   title.textContent=context.label;
   const meta=document.createElement("span");
-  meta.textContent="D верх: "+context.upperState+" ("+(context.upperApproaches||0)+" подхода / "+(context.upperReactions||0)+" реакции) · D низ: "+context.lowerState+" ("+(context.lowerApproaches||0)+" / "+(context.lowerReactions||0)+")";
+  meta.textContent="D верх: "+context.upperState+" ("+(context.upperApproaches||0)+" подхода / "+(context.upperReactions||0)+" реакции, тела "+(context.upperBodyTouches||0)+", импульсные хвосты "+(context.upperImpulseTouches||0)+") · D низ: "+context.lowerState+" ("+(context.lowerApproaches||0)+" / "+(context.lowerReactions||0)+", тела "+(context.lowerBodyTouches||0)+", хвосты "+(context.lowerImpulseTouches||0)+")";
   status.append(title,meta);
   console.log("DAILY MARKET OVERLAY",{
     state:context.label,upper:context.high,upperState:context.upperState,
