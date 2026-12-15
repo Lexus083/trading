@@ -826,6 +826,8 @@ function saveDetectedHistoricalTrend(trend, type) {
           }
         }
       );
+      // Shared Supabase client for optional modules (e.g. entry-point notifications).
+      window.cryptoChartSupabase = supabaseClient;
     } catch (error) {
       console.error("Supabase initialization error:", error);
       showToast("Ошибка подключения Supabase.");
