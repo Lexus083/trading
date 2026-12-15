@@ -287,6 +287,22 @@ function detectLectureLevels(hourly,currentPrice){
  };
  return {supports:build(supports,"Поддержка"),resistances:build(resistances,"Сопротивление")};
 }
+function classifyDailyStructure(bars,highs,lows){
+ const hp=highs.slice(-3),lp=lows.slice(-3);
+ if(hp.length<2||lp.length<2)return {state:"range",label:"Дневной боковой / переходный рынок",direction:"Боковой / переходный",detail:"Недостаточно swing-точек для подтверждения направления."};
+ const h1=hp[hp.length-2].v,h2=hp[hp.length-1].v,l1=lp[lp.length-2].v,l2=lp[lp.length-1].v;
+ const up=h2>h1&&l2>l1,down=h2<h1&&l2<l1,mixed=(h2>h1&&l2<l1)||(h2<h1&&l2>l1);
+ if(up||down){
+  const hm=Math.abs((h2-h1)/h1),lm=Math.abs((l2-l1)/l1),ph=hp.length>=3?Math.abs((hp[1].v-hp[0].v)/hp[0].v):null,pl=lp.length>=3?Math.abs((lp[1].v-lp[0].v)/lp[0].v):null;
+  const slowing=ph!==null&&pl!==null&&hm<ph*.5&&lm<pl*.5,last=bars[bars.length-1],brokeAgainst=up?last.c<l2*.995:last.c>h2*1.005,weak=slowing||brokeAgainst;
+  const state=up?(weak?"uptrend_weakening":"uptrend"):(weak?"downtrend_weakening":"downtrend");
+  const label=up?(weak?"Ослабевающий дневной восходящий тренд":"Дневной восходящий тренд"):(weak?"Ослабевающий дневной нисходящий тренд":"Дневной нисходящий тренд");
+  const detail=(up?"Максимумы и минимумы пока повышаются. ":"Максимумы и минимумы пока понижаются. ")+(slowing?"Последние swing-движения меньше предыдущих. ":brokeAgainst?"Закрытие вышло за последний опорный swing против направления. ":"Структура сохраняет последовательность swing-точек.");
+  return {state,label,direction:up?"Восходящий":"Нисходящий",detail};
+ }
+ if(mixed)return {state:"transition",label:"Переходная дневная структура",direction:"Боковой / переходный",detail:"Максимумы и минимумы движутся в разных направлениях; разворот ещё не подтверждён."};
+ return {state:"range",label:"Дневной боковой / переходный рынок",direction:"Боковой / переходный",detail:"Последние swing-точки не подтверждают единое направление."};
+}
 function detectDailyMarketState(source){
  const bars=(source||[]).filter(x=>x.closed).slice(-240);
  if(bars.length<60)return {label:"Недостаточно данных D",detail:"Для оценки дневной структуры нужно не менее 60 закрытых дневных свечей.",rangeLow:null,rangeHigh:null,state:"unknown",upperState:"Недостаточно данных",lowerState:"Недостаточно данных"};
@@ -423,13 +439,8 @@ function detectDailyMarketState(source){
   return {label,detail,rangeLow:low,rangeHigh:high,state:confirmed?"consolidation":"forming_base",baseStartTime:base[0].t,dropPercent:drop*100,upperTouches:upper.episodes.length,upperReactions:upper.reactions,upperBodyTouches:chosen.upperZone.bodyTouches,upperImpulseTouches:chosen.upperZone.impulseTouches,lowerTouches:lower.episodes.length,lowerReactions:lower.reactions,lowerBodyTouches:chosen.lowerZone.bodyTouches,lowerImpulseTouches:chosen.lowerZone.impulseTouches,upperState,lowerState,localRangeLow:quantile(base.map(x=>x.l),.20),localRangeHigh:quantile(base.map(x=>x.h),.80)};
  }
  const highs=pivots(structural,"h",true,Math.max(2,n-90)),lows=pivots(structural,"l",false,Math.max(2,n-90));
- if(highs.length>=2&&lows.length>=2){
-  const h1=highs[highs.length-2].v,h2=highs[highs.length-1].v,l1=lows[lows.length-2].v,l2=lows[lows.length-1].v;
-  if(h2>h1&&l2>l1)return {label:"Дневной восходящий тренд",detail:"Последовательность повышающихся дневных максимумов и минимумов.",rangeLow:null,rangeHigh:null,state:"uptrend",upperState:"—",lowerState:"—"};
-  if(h2<h1&&l2<l1)return {label:"Дневной нисходящий тренд",detail:"Последовательность понижающихся дневных максимумов и минимумов.",rangeLow:null,rangeHigh:null,state:"downtrend",upperState:"—",lowerState:"—"};
- }
- const broad=rangeOf(structural);
- return {label:"Дневной боковой / переходный рынок",detail:"Не найдено достаточно подтверждений для постимпульсной базы или устойчивого тренда.",rangeLow:broad.low,rangeHigh:broad.high,state:"range",upperState:"—",lowerState:"—"};
+ const structure=classifyDailyStructure(structural,highs,lows);
+ return {...structure,rangeLow:null,rangeHigh:null,upperState:"—",lowerState:"—"};
 }
 function detectLocalHourlyRange(source){
  const bars=(source||[]).filter(x=>x.closed).slice(-48);
@@ -445,11 +456,7 @@ function detectDailyDirection(source){
  const hi=pivots(bars,"h",true,Math.max(2,bars.length-80));
  const lo=pivots(bars,"l",false,Math.max(2,bars.length-80));
  if(hi.length<2||lo.length<2)return "Не определён";
- const h1=hi[hi.length-2].v,h2=hi[hi.length-1].v;
- const l1=lo[lo.length-2].v,l2=lo[lo.length-1].v;
- if(h2>h1&&l2>l1)return "Восходящий";
- if(h2<h1&&l2<l1)return "Нисходящий";
- return "Боковой / переходный";
+ return classifyDailyStructure(bars,hi,lo).direction;
 }
 function detectHourlyImpulseContext(hourly){
  const bars=hourly.filter(x=>x.closed),out=[];
