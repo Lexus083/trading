@@ -348,16 +348,58 @@ function detectDailyMarketState(source){
   const preHigh=Math.max(...pre.map(x=>x.h)),baseStart=base[0].o;
   const drop=(preHigh-baseStart)/preHigh;
   if(drop<.15)continue;
-  const lows=base.map(x=>x.l),highs=base.map(x=>x.h);
-  const robustLow=quantile(lows,.10),robustHigh=quantile(highs,.90);
+  // Границы строятся по кластерам тел свечей; фитили учитываются как вторичные реакции.
+  const buildBoundary=(side)=>{
+   const candidates=base.flatMap((bar,index)=>{
+    const body=side==="upper"?Math.max(bar.o,bar.c):Math.min(bar.o,bar.c),wick=side==="upper"?bar.h:bar.l;
+    return [{price:body,index,kind:"body"},{price:wick,index,kind:"wick"}];
+   }).filter(x=>Number.isFinite(x.price)&&x.price>0);
+   let best=null;
+   for(const seed of candidates){
+    const level=seed.price,observations=[];
+    for(let i=0;i<base.length;i++){
+     const bar=base[i],body=side==="upper"?Math.max(bar.o,bar.c):Math.min(bar.o,bar.c),wick=side==="upper"?bar.h:bar.l;
+     const bodyNear=Math.abs(body-level)/level<=.004,wickNear=Math.abs(wick-level)/level<=.004;
+     if(bodyNear||wickNear)observations.push({index:i,weight:bodyNear?2:.8,bodyNear,wickNear});
+    }
+    const indexes=[...new Set(observations.map(x=>x.index))],episodes=[];
+    for(const index of indexes){const prev=episodes[episodes.length-1];if(prev&&index-prev.end<=2){prev.end=index;prev.bars++;}else episodes.push({start:index,end:index,bars:1});}
+    let reactions=0,impulseTouches=0;
+    for(const episode of episodes){
+     const later=base.slice(episode.end+1,Math.min(base.length,episode.end+7));
+     if(later.length){
+      const reacted=side==="upper"?later.some(x=>x.c<level*.99)&&Math.min(...later.map(x=>x.c))<=level*.975:later.some(x=>x.c>level*1.01)&&Math.max(...later.map(x=>x.c))>=level*1.025;
+      if(reacted)episode.reaction=true,reactions++;
+     }
+     const touch=base[episode.start],prev=base.slice(Math.max(0,episode.start-20),episode.start);
+     if(touch&&prev.length>=10){
+      const avgRange=prev.reduce((s,x)=>s+x.h-x.l,0)/prev.length,avgVolume=prev.reduce((s,x)=>s+(x.v||0),0)/prev.length;
+      const range=touch.h-touch.l,relevantTail=side==="upper"?touch.h-Math.max(touch.o,touch.c):Math.min(touch.o,touch.c)-touch.l;
+      if(avgRange>0&&avgVolume>0&&range>=avgRange*3&&(touch.v||0)>=avgVolume*1.2&&relevantTail>=range*.35)impulseTouches++;
+     }
+    }
+    if(episodes.length<2)continue;
+    const weightTotal=observations.reduce((s,x)=>s+x.weight,0);
+    const weightedLevel=observations.reduce((s,x)=>{
+     const bar=base[x.index],value=x.kind==="wick"?(side==="upper"?bar.h:bar.l):(side==="upper"?Math.max(bar.o,bar.c):Math.min(bar.o,bar.c));
+     return s+value*x.weight;
+    },0)/Math.max(weightTotal,1e-9);
+    const score=episodes.length*2.5+reactions*4+impulseTouches*2+weightTotal*.25;
+    if(!best||score>best.score)best={level:weightedLevel,episodes,reactions,score,impulseTouches,bodyTouches:observations.filter(x=>x.bodyNear).length};
+   }
+   return best;
+  };
+  const upperZone=buildBoundary("upper"),lowerZone=buildBoundary("lower");
+  if(!upperZone||!lowerZone)continue;
+  const robustLow=lowerZone.level,robustHigh=upperZone.level;
   if(!(robustLow>0&&robustHigh>robustLow))continue;
   const width=(robustHigh-robustLow)/robustLow;
   if(width>.75||width>drop*3.2)continue;
   const closesInside=base.filter(x=>x.c>=robustLow*.97&&x.c<=robustHigh*1.03).length/length;
   if(closesInside<.80)continue;
-  const upper=boundaryEpisodes(base,robustHigh,"upper"),lower=boundaryEpisodes(base,robustLow,"lower");
-  const candidate={start,base,preHigh,drop,low:robustLow,high:robustHigh,width,upper,lower,closesInside};
-  const score=Math.min(length,120)*.2+Math.min(drop,.60)*35+(upper.reactions+lower.reactions)*5-width*10;
+  const upper={episodes:upperZone.episodes,reactions:upperZone.reactions},lower={episodes:lowerZone.episodes,reactions:lowerZone.reactions};
+  const candidate={start,base,preHigh,drop,low:robustLow,high:robustHigh,width,upper,lower,closesInside,upperZone,lowerZone};
+  const score=Math.min(length,120)*.2+Math.min(drop,.60)*35+(upper.reactions+lower.reactions)*5-width*10+(upperZone.impulseTouches+lowerZone.impulseTouches)*1.5;
   candidate.score=score;
   if(length>=30&&upper.episodes.length>=3&&lower.episodes.length>=3&&upper.reactions>=3&&lower.reactions>=3){
    if(!bestBase||score>bestBase.score)bestBase=candidate;
@@ -369,8 +411,8 @@ function detectDailyMarketState(source){
   const upperState=boundaryStatus(base,high,"upper"),lowerState=boundaryStatus(base,low,"lower");
   const confirmed=chosen===bestBase;
   const label=confirmed?"Дневная проторговка после снижения":"Формируется дневная база";
-  const detail="После снижения примерно на "+(drop*100).toFixed(1)+"% от области "+price(preHigh)+" сформирована область "+price(low)+" — "+price(high)+". База: "+base.length+" дневных свечей. Верх: "+upper.episodes.length+" подхода / "+upper.reactions+" реакции; низ: "+lower.episodes.length+" подхода / "+lower.reactions+" реакции. Для готовой проторговки требуется минимум 30 свечей и по 3 подтверждённых реакции с каждой стороны.";
-  return {label,detail,rangeLow:low,rangeHigh:high,state:confirmed?"consolidation":"forming_base",baseStartTime:base[0].t,dropPercent:drop*100,upperTouches:upper.episodes.length,upperReactions:upper.reactions,lowerTouches:lower.episodes.length,lowerReactions:lower.reactions,upperState,lowerState,localRangeLow:quantile(base.map(x=>x.l),.20),localRangeHigh:quantile(base.map(x=>x.h),.80)};
+  const detail="После снижения примерно на "+(drop*100).toFixed(1)+"% от области "+price(preHigh)+" сформирована область "+price(low)+" — "+price(high)+". Границы выбраны по кластерам тел свечей с учётом хвостов импульсов. База: "+base.length+" дневных свечей. Верх: "+upper.episodes.length+" подхода / "+upper.reactions+" реакции; низ: "+lower.episodes.length+" подхода / "+lower.reactions+" реакции. Для готовой проторговки требуется минимум 30 свечей и по 3 подтверждённых реакции с каждой стороны.";
+  return {label,detail,rangeLow:low,rangeHigh:high,state:confirmed?"consolidation":"forming_base",baseStartTime:base[0].t,dropPercent:drop*100,upperTouches:upper.episodes.length,upperReactions:upper.reactions,upperBodyTouches:chosen.upperZone.bodyTouches,upperImpulseTouches:chosen.upperZone.impulseTouches,lowerTouches:lower.episodes.length,lowerReactions:lower.reactions,lowerBodyTouches:chosen.lowerZone.bodyTouches,lowerImpulseTouches:chosen.lowerZone.impulseTouches,upperState,lowerState,localRangeLow:quantile(base.map(x=>x.l),.20),localRangeHigh:quantile(base.map(x=>x.h),.80)};
  }
  const highs=pivots(structural,"h",true,Math.max(2,n-90)),lows=pivots(structural,"l",false,Math.max(2,n-90));
  if(highs.length>=2&&lows.length>=2){
