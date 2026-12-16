@@ -4785,6 +4785,10 @@ async function handleChartClick(param) {
       );
     });
 
+    if (activeMainTab === "entries") {
+      window.dispatchEvent(new CustomEvent("cryptochart:entries-opened"));
+    }
+
     if (activeMainTab === "alerts") {
       loadAlertChartsPage();
     } else if (isVolumeTab()) {
