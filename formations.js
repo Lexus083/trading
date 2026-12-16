@@ -252,7 +252,7 @@ async function publishEntrySignal(setup){
    room_min_percent:setup.roomMinPercent??null,
    protection_risk_percent:setup.protectionRiskPercent??null,
    tracking_status:"active"
-  },{onConflict:"user_id,symbol,side,formation,signal_time",ignoreDuplicates:true});
+  },{onConflict:"user_id,symbol,side,formation,signal_time"});
   if(error)throw error;
  }catch(error){
   publishedEntrySignals.delete(dedupeKey);
