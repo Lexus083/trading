@@ -853,7 +853,8 @@ function renderEntrySetups(){
   const stageLabel=s.stage+" · "+statusLabel;
   const ageMinutes=Math.max(0,Math.floor((Date.now()-s.time)/60000));
   const reason=s.reason+(hasFreshness?" · Текущая цена: "+price(s.currentPrice)+" · Отклонение: "+s.entryDeviationPercent.toFixed(2)+"%":"")+" · Сигналу: "+ageMinutes+" мин.";
-  const room=s.roomMinPercent==null?"Нет данных":("мин. "+s.roomMinPercent.toFixed(2)+"% · ср. "+s.roomAvgPercent.toFixed(2)+"% · макс. "+s.roomMaxPercent.toFixed(2)+"% · "+s.obstacleCount+" ур.");
+  const obstacleText=(s.obstaclePrices||[]).map(x=>price(x.price)+" ("+x.distancePercent.toFixed(2)+"%, "+x.source+")").join(" / ");
+  const room=s.roomMinPercent==null?"Нет данных":("мин. "+s.roomMinPercent.toFixed(2)+"% · ср. "+s.roomAvgPercent.toFixed(2)+"% · макс. "+s.roomMaxPercent.toFixed(2)+"% · "+s.obstacleCount+" ур."+(obstacleText?" · "+obstacleText:""));
   const risk=s.protectionRiskPercent==null?"Защитный уровень не найден":s.protectionRiskPercent.toFixed(2)+"% · "+price(s.protection.price)+" ("+s.protection.source+")";
   const vals=[s.symbol,s.side,stageLabel,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.levelStrength+" ("+s.levelStrengthSource+")",room,risk,s.score+"/100",reason];
   const labels=["Актив","Направление","Стадия","Формация","Контекст D","Контекст 1H","Цена входа","Сила уровня","Запас хода","Риск до защиты","Оценка","Подтверждение"];
