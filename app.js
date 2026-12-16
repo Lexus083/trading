@@ -5070,10 +5070,15 @@ async function handleChartClick(param) {
     details.append(title, meta);
 
     const directionValue = String(event.direction || "").toLowerCase();
-    const isUp = ["above", "bullish", "up"].includes(directionValue);
+    const isUp = ["above", "bullish", "up", "long"].includes(directionValue);
     const direction = document.createElement("span");
     direction.className = `alert-chart-direction ${isUp ? "up" : "down"}`;
-    direction.textContent = isUp ? "ПРОБОЙ ВВЕРХ" : "ПРОБОЙ ВНИЗ";
+    direction.textContent = event.notification_kind === "entry"
+      ? (isUp ? "ТОЧКА ВХОДА LONG" : "ТОЧКА ВХОДА SHORT")
+      : (isUp ? "ПРОБОЙ ВВЕРХ" : "ПРОБОЙ ВНИЗ");
+    if (event.notification_kind === "entry") {
+      title.textContent = `${event.symbol} · 15m · Точка входа`;
+    }
 
     header.append(details, direction);
     card.appendChild(header);
@@ -5130,7 +5135,7 @@ async function handleChartClick(param) {
 
   async function renderAlertMiniChart(event, container, drawing = null) {
     const intervalMs = ALERT_CHART_INTERVAL_MS[event.interval];
-    const signalOpenTime = Number(event.candle_open_time);
+    const signalOpenTime = Number(event.candle_open_time ?? event.signal_time);
 
     if (
       !window.LightweightCharts ||
@@ -5250,7 +5255,7 @@ async function handleChartClick(param) {
       typeof LightweightCharts.createSeriesMarkers === "function"
     ) {
       const directionValue = String(event.direction || "").toLowerCase();
-      const isUp = ["above", "bullish", "up"].includes(directionValue);
+      const isUp = ["above", "bullish", "up", "long"].includes(directionValue);
       LightweightCharts.createSeriesMarkers(candleMiniSeries, [{
         time: signalTimeSeconds,
         position: isUp ? "belowBar" : "aboveBar",
@@ -5286,25 +5291,55 @@ async function handleChartClick(param) {
       const from = alertChartsPage * ALERT_CHARTS_PAGE_SIZE;
       const to = from + ALERT_CHARTS_PAGE_SIZE - 1;
 
-      const { data, error, count } = await supabaseClient
-        .from("telegram_alert_events")
-        .select(
-          "id,symbol,interval,drawing_id,candle_open_time,direction,status,sent_at,line_data",
-          { count: "exact" }
-        )
-        .eq("user_id", currentUser.id)
-        .eq("status", "sent")
-        .order("sent_at", { ascending: false })
-        .range(from, to);
+      const [legacyResult, entryResult] = await Promise.all([
+        supabaseClient
+          .from("telegram_alert_events")
+          .select("id,symbol,interval,drawing_id,candle_open_time,direction,status,sent_at,line_data", { count: "exact" })
+          .eq("user_id", currentUser.id)
+          .eq("status", "sent")
+          .order("sent_at", { ascending: false })
+          .limit(500),
+        supabaseClient
+          .from("entry_signal_events")
+          .select("id,symbol,side,signal_type,formation,entry_price,score,reason,signal_time,status,sent_at", { count: "exact" })
+          .eq("user_id", currentUser.id)
+          .eq("status", "sent")
+          .order("sent_at", { ascending: false })
+          .limit(500)
+      ]);
 
-      if (error) throw error;
+      if (legacyResult.error) throw legacyResult.error;
+      if (entryResult.error) throw entryResult.error;
 
-      alertChartsTotal = Number(count || 0);
+      const legacyEvents = legacyResult.data || [];
+      const entryEvents = (entryResult.data || []).map(event => {
+        const signalMs = new Date(event.signal_time).getTime();
+        return {
+          ...event,
+          notification_kind: "entry",
+          interval: "15m",
+          candle_open_time: Number.isFinite(signalMs)
+            ? Math.floor(signalMs / ALERT_CHART_INTERVAL_MS["15m"]) * ALERT_CHART_INTERVAL_MS["15m"]
+            : NaN,
+          direction: event.side === "LONG" ? "above" : "below",
+          sent_at: event.sent_at || event.signal_time,
+          line_data: null
+        };
+      }).filter(event => Number.isFinite(event.candle_open_time));
+
+      const combined = [
+        ...legacyEvents.map(event => ({ ...event, notification_kind: "line" })),
+        ...entryEvents
+      ].sort((a, b) => new Date(b.sent_at || b.signal_time || 0) - new Date(a.sent_at || a.signal_time || 0));
+
+      alertChartsTotal = Number(legacyResult.count || 0) + Number(entryResult.count || 0);
+      const data = combined.slice(from, to + 1);
+
       clearAlertMiniCharts();
       grid.innerHTML = "";
 
-      if (!data || !data.length) {
-        renderAlertChartsMessage("Пока нет отправленных Telegram-уведомлений.");
+      if (!data.length) {
+        renderAlertChartsMessage("Пока нет отправленных Telegram-уведомлений и точек входа.");
         return;
       }
 
