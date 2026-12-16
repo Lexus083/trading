@@ -778,15 +778,20 @@ function evaluateEntrySetup(symbol,base){
   ?window.calculateCryptoChartSupportResistance(toChartBars(daily),last.c)
   :{supports:[],resistances:[]};
 
- const dailyZones=makeZones(daily,last.c);
- const allZones=[...hourlyZones.supports,...hourlyZones.resistances,...dailyZones.supports,...dailyZones.resistances];
+ const normalizeZones=zones=>[
+  ...zones.supports.map(x=>({...x,price:x.center,zoneLower:x.lower,zoneUpper:x.upper,kind:"Поддержка"})),
+  ...zones.resistances.map(x=>({...x,price:x.center,zoneLower:x.lower,zoneUpper:x.upper,kind:"Сопротивление"}))
+ ];
+ const hourlyNormalized=normalizeZones(hourlyZones);
+ const dailyNormalized=normalizeZones(dailyZones);
+ const allZones=[...hourlyNormalized,...dailyNormalized];
  const uniqueZones=[];
  for(const zone of allZones){
   const match=uniqueZones.find(x=>x.kind===zone.kind&&Math.abs(x.price-zone.price)/zone.price<=.0035);
   if(match){
    if(zone.source==="D"){match.source="D";match.price=zone.price;match.zoneLower=zone.zoneLower;match.zoneUpper=zone.zoneUpper;}
    match.touches=Math.max(match.touches,zone.touches);
-  }else uniqueZones.push({...zone,source:dailyZones.supports.concat(dailyZones.resistances).some(x=>x.kind===zone.kind&&Math.abs(x.price-zone.price)/zone.price<=.0035)?"D":"1H"});
+  }else uniqueZones.push({...zone,source:dailyNormalized.some(x=>x.kind===zone.kind&&Math.abs(x.price-zone.price)/zone.price<=.0035)?"D":"1H"});
  }
  const strengthLevels=uniqueZones;
  const nearestZones=(side,entry)=>{
