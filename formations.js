@@ -1087,8 +1087,10 @@ function analyze(symbol,force=false){
    tracked.priceUpdatedAt=live?.time??latestClosed5m?.t??now;
    tracked.entryDeviationPercent=deviation;
    tracked.adverseMovePercent=adverse;
-   if(tracked.invalidated||isInvalidated(tracked,latest15m))tracked.entryStatus="invalidated";
-   else if(adverse>0.6)tracked.entryStatus="against";
+   if(tracked.invalidated||isInvalidated(tracked,latest15m)){
+    tracked.invalidated=true;
+    tracked.entryStatus="invalidated";
+   }else if(adverse>0.6)tracked.entryStatus="against";
    else if(deviation>0.6)tracked.entryStatus="moved";
    else tracked.entryStatus="active";
    tracked.entryStatusLabel=tracked.entryStatus==="invalidated"?"Сигнал отменён: уровень нарушен"
