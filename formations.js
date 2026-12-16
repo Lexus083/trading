@@ -45,8 +45,16 @@ async function refreshLivePrices(){
    setup.currentPrice=quote.price;
    setup.priceUpdatedAt=quote.time;
    setup.entryDeviationPercent=Math.abs(quote.price-setup.entryPrice)/setup.entryPrice*100;
-   setup.entryStatus=setup.entryDeviationPercent>0.6?"moved":"active";
-   setup.entryStatusLabel=setup.entryStatus==="moved"?"Цена ушла от входа":"Актуален";
+   setup.adverseMovePercent=setup.side==="LONG"
+    ?Math.max(0,(setup.entryPrice-quote.price)/setup.entryPrice*100)
+    :Math.max(0,(quote.price-setup.entryPrice)/setup.entryPrice*100);
+   if(setup.invalidated)setup.entryStatus="invalidated";
+   else if(setup.adverseMovePercent>0.6)setup.entryStatus="against";
+   else if(setup.entryDeviationPercent>0.6)setup.entryStatus="moved";
+   else setup.entryStatus="active";
+   setup.entryStatusLabel=setup.entryStatus==="invalidated"?"Сигнал отменён: уровень нарушен"
+    :setup.entryStatus==="against"?"Цена пошла против сигнала"
+    :setup.entryStatus==="moved"?"Цена ушла от входа":"Актуален";
    changed=true;
   }
   if(changed)scheduleEntrySetupsRender();
