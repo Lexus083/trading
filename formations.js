@@ -766,28 +766,39 @@ function evaluateEntrySetup(symbol,base){
  // Оценки по методике урока 9.
  // Строим зоны из подтверждённых swing-точек по тому же принципу,
  // что и уровни графика: pivot 2/2, кластер 0,25%, минимум 2 касания.
- const makeZones=(bars)=>{
+ const makeZones=(bars,currentPrice)=>{
   const source=bars.filter(x=>x.closed);
-  if(source.length<12)return {supports:[],resistances:[]};
-  const highs=pivots(source,"h",true,Math.max(2,source.length-180));
-  const lows=pivots(source,"l",false,Math.max(2,source.length-180));
+  if(source.length<20||!Number.isFinite(currentPrice))return {supports:[],resistances:[]};
+  // Повторяем алгоритм графика app.js: строгие pivot 2/2 и те же настройки кластеризации.
+  const highs=[],lows=[],left=2,right=2;
+  for(let i=left;i<source.length-right;i++){
+   const current=source[i];let isHigh=true,isLow=true;
+   for(let j=i-left;j<=i+right;j++){
+    if(j===i)continue;
+    if(source[j].h>=current.h)isHigh=false;
+    if(source[j].l<=current.l)isLow=false;
+    if(!isHigh&&!isLow)break;
+   }
+   if(isHigh)highs.push({price:current.h});
+   if(isLow)lows.push({price:current.l});
+  }
   const cluster=(points,kind)=>{
-   const sorted=points.filter(x=>Number.isFinite(x.v)&&x.v>0).sort((a,b)=>a.v-b.v);
-   const groups=[];
+   const sorted=[...points].sort((a,b)=>a.price-b.price),groups=[];
    for(const point of sorted){
-    let group=groups.find(g=>Math.abs(point.v-g.total/g.count)/(g.total/g.count)<=.0025);
+    let group=groups.find(g=>Math.abs(point.price-g.total/g.count)/(g.total/g.count)*100<=.25);
     if(!group){group={total:0,count:0};groups.push(group);}
-    group.total+=point.v;group.count++;
+    group.total+=point.price;group.count++;
    }
    return groups.filter(g=>g.count>=2).map(g=>{
     const center=g.total/g.count,half=center*.0012;
     return {price:center,zoneLower:center-half,zoneUpper:center+half,kind,touches:g.count};
-   });
+   }).filter(x=>kind==="Поддержка"?x.price<currentPrice:x.price>currentPrice)
+    .sort((a,b)=>kind==="Поддержка"?b.price-a.price:a.price-b.price).slice(0,3);
   };
   return {supports:cluster(lows,"Поддержка"),resistances:cluster(highs,"Сопротивление")};
  };
- const hourlyZones=makeZones(hourly);
- const dailyZones=makeZones(daily);
+ const hourlyZones=makeZones(hourly,last.c);
+ const dailyZones=makeZones(daily,last.c);
  const allZones=[...hourlyZones.supports,...hourlyZones.resistances,...dailyZones.supports,...dailyZones.resistances];
  const uniqueZones=[];
  for(const zone of allZones){
