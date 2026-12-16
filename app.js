@@ -2534,6 +2534,19 @@ function buildPriceZones(points, side, currentPrice) {
   );
 }
 
+// Shared S/R calculator used by the chart and entry scanner.
+// Input bars: {time, high, low, close}; output matches chart zone objects.
+window.calculateCryptoChartSupportResistance = function(sourceCandles,currentPrice) {
+  if(!Array.isArray(sourceCandles)||sourceCandles.length<20||!Number.isFinite(currentPrice)){
+    return {supports:[],resistances:[]};
+  }
+  const {highs,lows}=findSwingPoints(sourceCandles);
+  return {
+    supports:buildPriceZones(lows,"support",currentPrice),
+    resistances:buildPriceZones(highs,"resistance",currentPrice)
+  };
+};
+
 function calculateSupportResistance() {
   if (hourlyCandles.length < 20 || !candles.length) {
     return {
