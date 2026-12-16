@@ -5990,8 +5990,25 @@ const expiresAt = new Date(
         line([{time:firstTime,value:levelPrice},{time:lastTime,value:levelPrice}], levelColor, LightweightCharts.LineStyle.Dotted, 1);
       }
     }
+    // Временные отметки формации хранятся в абсолютном времени.
+    // На другом интервале привязываем их к ближайшей свече графика,
+    // не выдавая исходные расчёты за пересчитанные на новом таймфрейме.
+    const candleAtOrNearest = (timeValue) => {
+      const target = Number(timeValue);
+      if (!Number.isFinite(target) || !candles.length) return null;
+      let nearest = candles[0];
+      let distance = Math.abs(nearest.time - target);
+      for (let i = 1; i < candles.length; i++) {
+        const nextDistance = Math.abs(candles[i].time - target);
+        if (nextDistance < distance) {
+          nearest = candles[i];
+          distance = nextDistance;
+        }
+      }
+      return nearest;
+    };
     const markerTime = Number(item.markerTime || lastTime);
-    const markerCandle = candles.find(c => c.time === markerTime) || candles[candles.length-1];
+    const markerCandle = candleAtOrNearest(markerTime) || candles[candles.length-1];
     if (typeof LightweightCharts.createSeriesMarkers === "function") {
       const markers = [];
       if (markerCandle) {
@@ -6006,9 +6023,9 @@ const expiresAt = new Date(
       // и метка реакции, если цена действительно отошла от зоны.
       if (item.type === "Излом тренда" && Array.isArray(item.levelEpisodes)) {
         item.levelEpisodes.forEach((episode, index) => {
-          const approach = candles.find(c => c.time === Number(episode.startTime));
+          const approach = candleAtOrNearest(episode.startTime);
           const reaction = episode.reaction && Number.isFinite(Number(episode.reactionTime))
-            ? candles.find(c => c.time === Number(episode.reactionTime))
+            ? candleAtOrNearest(episode.reactionTime)
             : null;
           if (approach) markers.push({
             time: approach.time,
@@ -6035,7 +6052,9 @@ const expiresAt = new Date(
       const badge = document.createElement("div");
       badge.id = "formationChartLabel";
       badge.className = "formation-chart-label";
-      badge.textContent = "ФОРМАЦИЯ: " + item.type + " · " + item.dir + " · " + item.tf;
+      const sourceTf = item.tf || currentInterval;
+      badge.textContent = "ФОРМАЦИЯ: " + item.type + " · " + item.dir +
+        " · график " + currentInterval + " · обнаружена на " + sourceTf;
       heading.appendChild(badge);
     }
     try {
