@@ -2,3 +2,6 @@ project_id = "dgpsvbhheykvgycrprsg"
 
 [functions.entry-point-telegram]
 verify_jwt = false
+
+[functions.track-entry-signals]
+verify_jwt = false
