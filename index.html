@@ -9,6 +9,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/dist/lightweight-charts.standalone.production.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
 <body class="dark-theme">
   <header class="topbar">
@@ -67,6 +68,7 @@
       <button class="main-tab" data-main-tab="volume100" type="button">Рост объёма &gt;100%</button>
       <button class="main-tab" data-main-tab="formations" type="button">Формации</button>
       <button class="main-tab" data-main-tab="entries" type="button">Точки входа</button>
+      <button class="main-tab" data-main-tab="statistics" type="button">Статистика</button>
     </nav>
 
     <div id="chartWorkspace">
@@ -257,6 +259,48 @@
         </table>
       </div>
       <p class="volume-footnote">Сканер показывает тип входной формации и подтверждения по закрытым свечам. Ранний импульсный пробой помечается отдельно. Это аналитические сигналы, не торговые операции.</p>
+    </section>
+
+
+    <section id="statisticsWorkspace" class="statistics-workspace hidden">
+      <div class="statistics-heading">
+        <div>
+          <h2>Статистика точек входа</h2>
+          <span id="statisticsStatus">Загрузка истории сигналов...</span>
+        </div>
+        <div class="statistics-actions">
+          <button id="refreshStatistics" class="secondary-button" type="button">Обновить</button>
+          <button id="exportStatisticsCsv" class="secondary-button" type="button">Экспорт CSV</button>
+          <button id="exportStatisticsExcel" class="primary-button" type="button">Экспорт Excel</button>
+        </div>
+      </div>
+      <div class="statistics-filters">
+        <label>Период
+          <select id="statisticsPeriod">
+            <option value="7">7 дней</option><option value="30" selected>30 дней</option>
+            <option value="90">90 дней</option><option value="all">Всё время</option>
+          </select>
+        </label>
+        <label>Направление
+          <select id="statisticsSide"><option value="all">Все</option><option value="LONG">LONG</option><option value="SHORT">SHORT</option></select>
+        </label>
+        <label>Поиск актива
+          <input id="statisticsSymbol" type="search" placeholder="Например BTCUSDT" autocomplete="off">
+        </label>
+      </div>
+      <div class="statistics-cards">
+        <div><span>Сигналов</span><strong id="statisticsTotal">—</strong></div>
+        <div><span>LONG</span><strong id="statisticsLong">—</strong></div>
+        <div><span>SHORT</span><strong id="statisticsShort">—</strong></div>
+        <div><span>Средняя оценка</span><strong id="statisticsScore">—</strong></div>
+      </div>
+      <div class="statistics-table-wrap">
+        <table class="statistics-table">
+          <thead><tr><th>Время</th><th>Актив</th><th>Направление</th><th>Формация</th><th>Цена входа</th><th>Оценка</th><th>Контекст D</th><th>Контекст 1H</th><th>Статус Telegram</th><th>Подтверждение</th></tr></thead>
+          <tbody id="statisticsBody"><tr><td colspan="10" class="volume-empty">Загрузка...</td></tr></tbody>
+        </table>
+      </div>
+      <p class="volume-footnote">Здесь отображаются сохранённые сигналы из Supabase, включая отправленные в Telegram. Экспорт Excel содержит листы «Сигналы» и «Сводка». MAE/MFE и история движения цены будут добавлены после подключения фонового сборщика наблюдений; они не подменяются расчётами по текущей цене.</p>
     </section>
 
     <section id="volumeWorkspace" class="volume-workspace hidden">
