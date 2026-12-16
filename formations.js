@@ -1199,22 +1199,39 @@ async function seed(){
 function refreshAllEntrySetups(){
  if(entryRefreshBusy||seeding||!symbols.length)return;
  entryRefreshBusy=true;
- let index=0;
+ let index=0,failed=0;
  status("Автообновление точек входа: 0 / "+symbols.length);
+ const finish=()=>{
+  entryRefreshBusy=false;
+  renderEntrySetups();
+  status("Точки входа обновлены · "+(symbols.length-failed)+" пар"+(failed?" · ошибок анализа: "+failed:"")+".");
+ };
  const runChunk=()=>{
-  const end=Math.min(index+12,symbols.length);
-  for(;index<end;index++)analyze(symbols[index],true);
-  if(index<symbols.length){
-   status("Автообновление точек входа: "+index+" / "+symbols.length);
-   setTimeout(runChunk,50);
-  }else{
-   entryRefreshBusy=false;
-   renderEntrySetups();
-   status("Сканирование активно · точки входа обновлены.");
+  try{
+   const end=Math.min(index+12,symbols.length);
+   for(;index<end;index++){
+    try{analyze(symbols[index],true);}
+    catch(error){
+     failed++;
+     console.warn("Entry setup refresh failed:",symbols[index],error);
+    }
+   }
+   if(index<symbols.length){
+    status("Автообновление точек входа: "+index+" / "+symbols.length+(failed?" · ошибок: "+failed:""));
+    setTimeout(runChunk,50);
+   }else finish();
+  }catch(error){
+   console.error("Entry setup refresh batch failed:",error);
+   finish();
   }
  };
  runChunk();
 }
+window.addEventListener("cryptochart:entries-opened",()=>{
+ renderEntrySetups();
+ refreshAllEntrySetups();
+});
+
 function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();refresh24hVolumes();setInterval(refresh24hVolumes,5*60*1000);refreshLivePrices();livePriceTimer=setInterval(refreshLivePrices,15000);setInterval(refreshAllEntrySetups,60*1000);seed();}
 window.addEventListener("cryptochart:symbols-ready",e=>start(e.detail?.symbols||[]));
 for(const id of ["formationMinScore","formationTypeFilter","formationTfFilter","formationStageFilter","formationVolumeFilter"])$(id)?.addEventListener("change",render);
