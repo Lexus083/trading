@@ -1380,6 +1380,17 @@ function analyzeDailyMarketContext(source) {
   const bars = (source || []).filter(x => x.closed).slice(-240);
   if (bars.length < 60) return null;
   const structural = bars.slice(-180), n = structural.length;
+  const getDirection=(items)=>{
+    const hs=[],ls=[];
+    for(let i=2;i<items.length-2;i++){
+      const b=items[i];
+      if(b.high>=items[i-1].high&&b.high>=items[i-2].high&&b.high>=items[i+1].high&&b.high>=items[i+2].high)hs.push({value:b.high});
+      if(b.low<=items[i-1].low&&b.low<=items[i-2].low&&b.low<=items[i+1].low&&b.low<=items[i+2].low)ls.push({value:b.low});
+    }
+    if(hs.length<2||ls.length<2)return "Не определён";
+    const h1=hs[hs.length-2].value,h2=hs[hs.length-1].value,l1=ls[ls.length-2].value,l2=ls[ls.length-1].value;
+    return h2>h1&&l2>l1?"Восходящий":h2<h1&&l2<l1?"Нисходящий":"Боковой / переходный";
+  };
   const quantile = (values, q) => {
     const sorted = values.filter(Number.isFinite).sort((a,b) => a-b);
     return sorted.length ? sorted[Math.max(0, Math.min(sorted.length-1, Math.round((sorted.length-1)*q)))] : null;
@@ -1631,17 +1642,7 @@ function analyzeDailyMarketContext(source) {
       return points;
     };
     const highs=pivotPoints("high",true), lows=pivotPoints("low",false);
-    const getDirection=(bars)=>{
-      const hs=[],ls=[];
-      for(let i=2;i<bars.length-2;i++){
-        const b=bars[i];
-        if(b.high>=bars[i-1].high&&b.high>=bars[i-2].high&&b.high>=bars[i+1].high&&b.high>=bars[i+2].high)hs.push({value:b.high});
-        if(b.low<=bars[i-1].low&&b.low<=bars[i-2].low&&b.low<=bars[i+1].low&&b.low<=bars[i+2].low)ls.push({value:b.low});
-      }
-      if(hs.length<2||ls.length<2)return "Не определён";
-      const h1=hs[hs.length-2].value,h2=hs[hs.length-1].value,l1=ls[ls.length-2].value,l2=ls[ls.length-1].value;
-      return h2>h1&&l2>l1?"Восходящий":h2<h1&&l2<l1?"Нисходящий":"Боковой / переходный";
-    };
+  
     const primaryBars=structural.slice(0,Math.max(0,structural.length-45)),localBars=structural.slice(-60);
     const primaryDirection=getDirection(primaryBars),localDirection=getDirection(localBars);
     let state="range",label="Дневная структура не определена",detail="Недостаточно подтверждённых swing-точек.";
