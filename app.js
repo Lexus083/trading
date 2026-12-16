@@ -4752,8 +4752,127 @@ async function handleChartClick(param) {
     }, 5 * 60 * 1000);
   }
 
+
+  // ============================================================
+  // Entry signal statistics and exports
+  // ============================================================
+  let statisticsRows = [];
+  let statisticsLoading = false;
+
+  function getFilteredStatistics() {
+    const days = $("statisticsPeriod")?.value || "30";
+    const side = $("statisticsSide")?.value || "all";
+    const symbol = ($("statisticsSymbol")?.value || "").trim().toUpperCase();
+    const cutoff = days === "all" ? 0 : Date.now() - Number(days) * 86400000;
+    return statisticsRows.filter(row =>
+      (!cutoff || new Date(row.signal_time).getTime() >= cutoff) &&
+      (side === "all" || row.side === side) &&
+      (!symbol || String(row.symbol || "").includes(symbol))
+    );
+  }
+
+  function renderStatistics() {
+    const rows = getFilteredStatistics();
+    const longs = rows.filter(x => x.side === "LONG").length;
+    const shorts = rows.filter(x => x.side === "SHORT").length;
+    const scores = rows.map(x => Number(x.score)).filter(Number.isFinite);
+    $("statisticsTotal").textContent = String(rows.length);
+    $("statisticsLong").textContent = String(longs);
+    $("statisticsShort").textContent = String(shorts);
+    $("statisticsScore").textContent = scores.length ? (scores.reduce((a,b)=>a+b,0)/scores.length).toFixed(1)+"/100" : "—";
+    const body = $("statisticsBody");
+    if (!body) return;
+    body.innerHTML = "";
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="10" class="volume-empty">За выбранный период сохранённых сигналов нет.</td></tr>';
+      return;
+    }
+    for (const item of rows) {
+      const tr = document.createElement("tr");
+      const values = [
+        item.signal_time ? new Date(item.signal_time).toLocaleString("ru-RU") : "—",
+        item.symbol || "—", item.side || "—", item.formation || "—",
+        item.entry_price == null ? "—" : String(item.entry_price),
+        item.score == null ? "—" : String(item.score)+"/100",
+        item.daily_direction || "—", item.hourly_direction || "—",
+        item.status || "—", item.reason || "—"
+      ];
+      values.forEach((value,index) => {
+        const td=document.createElement("td"); td.textContent=value;
+        if(index===2)td.style.color=item.side==="LONG"?"var(--green)":"var(--red)";
+        if(index===9)td.title=value;
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    }
+  }
+
+  async function loadStatistics() {
+    if (statisticsLoading) return;
+    if (!supabaseClient || !currentUser) {
+      $("statisticsStatus").textContent = "Войдите в CryptoChart, чтобы загрузить сохранённые сигналы.";
+      $("statisticsBody").innerHTML = '<tr><td colspan="10" class="volume-empty">Требуется авторизация.</td></tr>';
+      return;
+    }
+    statisticsLoading = true;
+    $("statisticsStatus").textContent = "Загрузка сохранённых сигналов из Supabase...";
+    try {
+      const all = [];
+      const pageSize = 1000;
+      for (let from=0; ; from+=pageSize) {
+        const {data,error}=await supabaseClient.from("entry_signal_events")
+          .select("id,symbol,side,signal_type,formation,entry_price,score,daily_direction,hourly_direction,reason,signal_time,status,created_at,sent_at")
+          .eq("user_id",currentUser.id).order("signal_time",{ascending:false})
+          .range(from,from+pageSize-1);
+        if(error)throw error;
+        all.push(...(data||[]));
+        if(!data||data.length<pageSize)break;
+      }
+      statisticsRows=all;
+      $("statisticsStatus").textContent="Загружено сигналов: "+all.length+" · "+new Date().toLocaleTimeString("ru-RU");
+      renderStatistics();
+    } catch(error) {
+      console.error("Statistics load failed:",error);
+      $("statisticsStatus").textContent="Не удалось загрузить статистику: "+(error.message||error);
+      $("statisticsBody").innerHTML='<tr><td colspan="10" class="volume-empty">Ошибка загрузки. Проверьте подключение и права доступа.</td></tr>';
+    } finally { statisticsLoading=false; }
+  }
+
+  function statisticsExportRows() {
+    return getFilteredStatistics().map(x=>({
+      "Время сигнала":x.signal_time||"", "Актив":x.symbol||"", "Направление":x.side||"",
+      "Тип сигнала":x.signal_type||"", "Формация":x.formation||"", "Цена входа":x.entry_price??"",
+      "Оценка":x.score??"", "Контекст D":x.daily_direction||"", "Контекст 1H":x.hourly_direction||"",
+      "Подтверждение":x.reason||"", "Статус Telegram":x.status||"", "Создан":x.created_at||"", "Отправлен":x.sent_at||""
+    }));
+  }
+
+  function exportStatisticsCsv() {
+    const rows=statisticsExportRows();
+    if(!rows.length){showToast("Нет данных для экспорта.");return;}
+    const headers=Object.keys(rows[0]);
+    const escape=value=>'"'+String(value??"").replace(/"/g,'""')+'"';
+    const csv="\uFEFF"+[headers.map(escape).join(";"),...rows.map(row=>headers.map(key=>escape(row[key])).join(";"))].join("\r\n");
+    const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+    const link=document.createElement("a");link.href=url;link.download="cryptochart-entry-statistics.csv";link.click();URL.revokeObjectURL(url);
+  }
+
+  function exportStatisticsExcel() {
+    const rows=statisticsExportRows();
+    if(!rows.length){showToast("Нет данных для экспорта.");return;}
+    if(!window.XLSX){showToast("Модуль Excel не загрузился. Используйте CSV.");return;}
+    const summary=[{Показатель:"Всего сигналов",Значение:rows.length},
+      {Показатель:"LONG",Значение:rows.filter(x=>x["Направление"]==="LONG").length},
+      {Показатель:"SHORT",Значение:rows.filter(x=>x["Направление"]==="SHORT").length},
+      {Показатель:"Средняя оценка",Значение:(rows.reduce((s,x)=>s+Number(x["Оценка"]||0),0)/Math.max(1,rows.filter(x=>x["Оценка"]!=null).length)).toFixed(2)}];
+    const book=window.XLSX.utils.book_new();
+    window.XLSX.utils.book_append_sheet(book,window.XLSX.utils.json_to_sheet(rows),"Сигналы");
+    window.XLSX.utils.book_append_sheet(book,window.XLSX.utils.json_to_sheet(summary),"Сводка");
+    window.XLSX.writeFile(book,"cryptochart-entry-statistics.xlsx");
+  }
+
   function setMainTab(tab) {
-    activeMainTab = ["alerts", "volume1000", "volume500", "volume100", "formations", "entries"].includes(tab)
+    activeMainTab = ["alerts", "volume1000", "volume500", "volume100", "formations", "entries", "statistics"].includes(tab)
       ? tab
       : "chart";
 
@@ -4777,6 +4896,7 @@ async function handleChartClick(param) {
       "hidden",
       activeMainTab !== "entries"
     );
+    $("statisticsWorkspace")?.classList.toggle("hidden", activeMainTab !== "statistics");
 
     document.querySelectorAll("[data-main-tab]").forEach((button) => {
       button.classList.toggle(
@@ -4787,6 +4907,10 @@ async function handleChartClick(param) {
 
     if (activeMainTab === "entries") {
       window.dispatchEvent(new CustomEvent("cryptochart:entries-opened"));
+    }
+
+    if (activeMainTab === "statistics") {
+      loadStatistics();
     }
 
     if (activeMainTab === "alerts") {
@@ -5856,6 +5980,12 @@ const expiresAt = new Date(
   }
 
 
+  $("refreshStatistics")?.addEventListener("click",loadStatistics);
+  $("exportStatisticsCsv")?.addEventListener("click",exportStatisticsCsv);
+  $("exportStatisticsExcel")?.addEventListener("click",exportStatisticsExcel);
+  ["statisticsPeriod","statisticsSide"].forEach(id=>$(id)?.addEventListener("change",renderStatistics));
+  $("statisticsSymbol")?.addEventListener("input",renderStatistics);
+
   // ============================================================
   // Auth initialization
   // ============================================================
@@ -5895,6 +6025,7 @@ const expiresAt = new Date(
               loadDrawings();
               loadTelegramStatus();
               if (activeMainTab === "alerts") loadAlertChartsPage();
+              if (activeMainTab === "statistics") loadStatistics();
             }, 0);
           }
 
