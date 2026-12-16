@@ -234,17 +234,8 @@ async function main() {
   const groups = new Map();
   for (const event of events) {
     const signalTime = new Date(event.signal_time).getTime();
-    if (now - signalTime >= OBSERVATION_MS) {
-      await patchEvent(Number(event.id), {
-        tracking_status: "complete",
-        tracking_completed_at: new Date(now).toISOString(),
-        tracking_updated_at: new Date(now).toISOString(),
-        tracking_error: null,
-      });
-      console.log(`Completed expired signal: ${event.symbol} #${event.id}`);
-      continue;
-    }
-
+    // Даже если прошло 24 часа, сначала загружаем и обрабатываем доступные
+    // закрытые свечи. calculateEvent завершит наблюдение только после расчёта.
     const start = Number(event.tracking_last_candle_time) > 0
       ? Number(event.tracking_last_candle_time) + 1
       : signalTime;
