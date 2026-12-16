@@ -1131,3 +1131,23 @@ select:focus {
  .entries-heading, .entries-summary { align-items: flex-start; flex-wrap: wrap; }
 }
 @media (max-width: 760px) { .entries-heading { align-items: flex-start; } }
+
+
+/* Signal statistics and export */
+.statistics-workspace { margin-top:16px; padding:16px; background:var(--panel); border:1px solid var(--border); border-radius:8px; }
+.statistics-workspace.hidden { display:none; }
+.statistics-heading,.statistics-filters,.statistics-actions { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.statistics-heading h2 { margin:0 0 5px; font-size:17px; }
+.statistics-heading span,.statistics-filters label { color:var(--muted); font-size:12px; }
+.statistics-filters { justify-content:flex-start; margin:16px 0; }
+.statistics-filters label { display:flex; flex-direction:column; gap:6px; min-width:150px; }
+.statistics-cards { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin:12px 0 16px; }
+.statistics-cards div { display:flex; flex-direction:column; gap:7px; padding:12px; border:1px solid var(--border); border-radius:6px; background:var(--panel2); }
+.statistics-cards span { color:var(--muted); font-size:11px; }
+.statistics-cards strong { font-size:22px; font-variant-numeric:tabular-nums; }
+.statistics-table-wrap { overflow:auto; }
+.statistics-table { width:100%; border-collapse:collapse; font-size:12px; }
+.statistics-table th,.statistics-table td { padding:10px 9px; border-bottom:1px solid var(--border); text-align:left; white-space:nowrap; }
+.statistics-table th { color:var(--muted); font-weight:600; }
+.statistics-table tr:hover td { background:var(--panel2); }
+@media(max-width:700px) { .statistics-cards { grid-template-columns:repeat(2,minmax(0,1fr)); } .statistics-heading { align-items:flex-start; } }
