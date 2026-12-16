@@ -763,6 +763,56 @@ function evaluateEntrySetup(symbol,base){
    c.score=Math.min(100,c.score+5);c.reason+=" · Совпадение с направлением D";
   }
  }
+ // Оценки по методике урока 9: сила уровня, запас хода и расстояние до защиты.
+ const dailyLevels=detectLectureLevels(daily,last.c);
+ const hourlyAll=[...supports,...resistances];
+ const dailyAll=[...dailyLevels.supports,...dailyLevels.resistances];
+ const mergeLevels=(items)=>{
+  const out=[];
+  for(const item of items){
+   if(!Number.isFinite(item.price)||item.price<=0)continue;
+   if(!out.some(x=>Math.abs(x.price-item.price)/item.price<=.0035))out.push(item);
+  }
+  return out;
+ };
+ const globalLevels=mergeLevels(dailyAll);
+ const localLevels=mergeLevels(hourlyAll);
+ const obstaclesFor=(side,entry)=>{
+  const raw=side==="LONG"
+   ?[...globalLevels.filter(x=>x.kind==="Сопротивление"),...localLevels.filter(x=>x.kind==="Сопротивление")]
+   :[...globalLevels.filter(x=>x.kind==="Поддержка"),...localLevels.filter(x=>x.kind==="Поддержка")];
+  const ahead=raw.filter(x=>side==="LONG"?x.price>entry:x.price<entry);
+  return mergeLevels(ahead).map(x=>({
+   price:x.price,
+   distancePercent:Math.abs(x.price-entry)/entry*100,
+   source:globalLevels.some(g=>Math.abs(g.price-x.price)/x.price<=.0035)?"D":"1H"
+  })).sort((a,b)=>a.distancePercent-b.distancePercent);
+ };
+ const protectionFor=(side,entry)=>{
+  const raw=side==="LONG"
+   ?[...globalLevels.filter(x=>x.kind==="Поддержка"),...localLevels.filter(x=>x.kind==="Поддержка")]
+   :[...globalLevels.filter(x=>x.kind==="Сопротивление"),...localLevels.filter(x=>x.kind==="Сопротивление")];
+  const behind=mergeLevels(raw).filter(x=>side==="LONG"?x.price<entry:x.price>entry);
+  if(!behind.length)return null;
+  behind.sort((a,b)=>Math.abs(a.price-entry)-Math.abs(b.price-entry));
+  const level=behind[0];
+  const boundary=side==="LONG"?(level.zoneLower??level.price):(level.zoneUpper??level.price);
+  return {price:boundary,distancePercent:Math.abs(entry-boundary)/entry*100,source:globalLevels.some(g=>Math.abs(g.price-level.price)/level.price<=.0035)?"D":"1H"};
+ };
+ for(const c of candidates){
+  const referenceLevel=Number.isFinite(c.level)?c.level:null;
+  const globalMatch=referenceLevel==null?null:globalLevels.find(x=>Math.abs(x.price-referenceLevel)/referenceLevel<=.0035);
+  const localMatch=referenceLevel==null?null:localLevels.find(x=>Math.abs(x.price-referenceLevel)/referenceLevel<=.0035);
+  c.levelStrength=globalMatch?"Глобальный":localMatch?"Локальный":"Не определён";
+  c.levelStrengthSource=globalMatch?"D":localMatch?"1H":"—";
+  const obstacles=obstaclesFor(c.side,c.entryPrice);
+  c.roomMinPercent=obstacles.length?obstacles[0].distancePercent:null;
+  c.roomAvgPercent=obstacles.length?obstacles.reduce((sum,x)=>sum+x.distancePercent,0)/obstacles.length:null;
+  c.roomMaxPercent=obstacles.length?obstacles[obstacles.length-1].distancePercent:null;
+  c.obstacleCount=obstacles.length;
+  c.protection=protectionFor(c.side,c.entryPrice);
+  c.protectionRiskPercent=c.protection?.distancePercent??null;
+ }
  if(!candidates.length)return null;
  candidates.sort((a,b)=>b.score-a.score);
  const best=candidates[0];
@@ -777,7 +827,7 @@ function renderEntrySetups(){
  $("entriesCount").textContent="Точек: "+rows.length+" · LONG: "+rows.filter(x=>x.side==="LONG").length+" · SHORT: "+rows.filter(x=>x.side==="SHORT").length;
  $("entriesStatus").textContent="Пересчёт по закрытым свечам · "+new Date().toLocaleTimeString("ru-RU");
  body.innerHTML="";
- if(!rows.length){body.innerHTML='<tr><td colspan="9" class="volume-empty">Подтверждённых точек входа пока нет. Сканер продолжает наблюдение.</td></tr>';return;}
+ if(!rows.length){body.innerHTML='<tr><td colspan="12" class="volume-empty">Подтверждённых точек входа пока нет. Сканер продолжает наблюдение.</td></tr>';return;}
  for(const s of rows){
   const tr=document.createElement("tr");
   const hasFreshness=Number.isFinite(s.currentPrice)&&Number.isFinite(s.entryDeviationPercent);
@@ -785,8 +835,10 @@ function renderEntrySetups(){
   const stageLabel=s.stage+" · "+statusLabel;
   const ageMinutes=Math.max(0,Math.floor((Date.now()-s.time)/60000));
   const reason=s.reason+(hasFreshness?" · Текущая цена: "+price(s.currentPrice)+" · Отклонение: "+s.entryDeviationPercent.toFixed(2)+"%":"")+" · Сигналу: "+ageMinutes+" мин.";
-  const vals=[s.symbol,s.side,stageLabel,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.score+"/100",reason];
-  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=s.entryStatus==="moved"?"entry-stage-prep":"entry-stage-watch";if(i===7&&s.score>=75)td.className="entry-score-high";tr.appendChild(td);});
+  const room=s.roomMinPercent==null?"Нет данных":("мин. "+s.roomMinPercent.toFixed(2)+"% · ср. "+s.roomAvgPercent.toFixed(2)+"% · макс. "+s.roomMaxPercent.toFixed(2)+"% · "+s.obstacleCount+" ур.");
+  const risk=s.protectionRiskPercent==null?"Защитный уровень не найден":s.protectionRiskPercent.toFixed(2)+"% · "+price(s.protection.price)+" ("+s.protection.source+")";
+  const vals=[s.symbol,s.side,stageLabel,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.levelStrength+" ("+s.levelStrengthSource+")",room,risk,s.score+"/100",reason];
+  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=s.entryStatus==="moved"?"entry-stage-prep":"entry-stage-watch";if(i===10&&s.score>=75)td.className="entry-score-high";tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;
   tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",type:s.formation,dir:s.side==="LONG"?"Вверх":"Вниз",entryPrice:s.entryPrice,level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side,startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),markerTime:Math.floor(s.time/1000)});});
   body.appendChild(tr);
