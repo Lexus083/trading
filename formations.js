@@ -627,6 +627,8 @@ function evaluateEntrySetup(symbol,base){
    levelLower:level?.zoneLower??null,levelUpper:level?.zoneUpper??null,
    levelApproaches:level?.approaches||0,levelRejections:level?.rejections||0,
    validityLevel:level?.validityLevel??null,validityDirection:level?.validityDirection??null,
+   invalidationLevel:isLong?(level?.validityLevel??level?.zoneLower??level?.price??null)
+    :(level?.validityLevel??level?.zoneUpper??level?.price??null),
    trendline: isLong?"Восходящая":"Нисходящая",
    volumeRatio,reason:parts.join(" · "),
    time:last.t+900000
@@ -845,8 +847,12 @@ function renderEntrySetups(){
  for(const s of rows){
   const tr=document.createElement("tr");
   const hasFreshness=Number.isFinite(s.currentPrice)&&Number.isFinite(s.entryDeviationPercent);
-  const statusLabel=hasFreshness?(s.entryStatus==="moved"?"Цена ушла от входа":"Актуален"):"Ожидание обновления";
-  const stageLabel=s.stage+" · "+statusLabel;
+  const statusLabel=hasFreshness
+   ?(s.entryStatus==="invalidated"?"СИГНАЛ ОТМЕНЁН"
+     :s.entryStatus==="against"?"ЦЕНА ИДЁТ ПРОТИВ СИГНАЛА"
+     :s.entryStatus==="moved"?"Цена ушла от входа":"Актуален")
+   :"Ожидание обновления";
+  const stageLabel=(s.invalidated?"Сигнал отменён":s.stage)+" · "+statusLabel;
   const ageMinutes=Math.max(0,Math.floor((Date.now()-s.time)/60000));
   const reason=s.reason+(hasFreshness?" · Текущая цена: "+price(s.currentPrice)+" · Отклонение: "+s.entryDeviationPercent.toFixed(2)+"%":"")+" · Сигналу: "+ageMinutes+" мин.";
   const obstacleText=(s.obstaclePrices||[]).map(x=>price(x.price)+" ("+x.distancePercent.toFixed(2)+"%, "+x.source+")").join(" / ");
@@ -854,7 +860,7 @@ function renderEntrySetups(){
   const risk=s.protectionRiskPercent==null?"Защитный уровень не найден":s.protectionRiskPercent.toFixed(2)+"% · "+price(s.protection.price)+" ("+s.protection.source+")";
   const vals=[s.symbol,s.side,stageLabel,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.levelStrength+" ("+s.levelStrengthSource+")",room,risk,s.score+"/100",reason];
   const labels=["Актив","Направление","Стадия","Формация","Контекст D","Контекст 1H","Цена входа","Сила уровня","Запас хода","Риск до защиты","Оценка","Подтверждение"];
-  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;td.dataset.label=labels[i];if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=s.entryStatus==="moved"?"entry-stage-prep":"entry-stage-watch";if(i===10&&s.score>=75)td.classList.add("entry-score-high");if(i===11)td.classList.add("entry-details");tr.appendChild(td);});
+  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;td.dataset.label=labels[i];if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=(s.entryStatus==="invalidated"||s.entryStatus==="against"||s.entryStatus==="moved")?"entry-stage-prep":"entry-stage-watch";if(i===10&&s.score>=75)td.classList.add("entry-score-high");if(i===11)td.classList.add("entry-details");tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;
   tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",type:s.formation,dir:s.side==="LONG"?"Вверх":"Вниз",entryPrice:s.entryPrice,level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side,startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),markerTime:Math.floor(s.time/1000)});});
   body.appendChild(tr);
@@ -1035,8 +1041,20 @@ function analyze(symbol,force=false){
  }
  const latestClosed5m=base.filter(x=>x.closed).at(-1);
  const candidate=setup||(previousIsStair&&previousStairValid?previousSetup:null);
+ const isInvalidated=(item,candle)=>{
+  if(!item||!candle)return false;
+  const level=Number(item.invalidationLevel??item.validityLevel);
+  if(!Number.isFinite(level))return false;
+  return item.side==="LONG"?candle.c<level:candle.c>level;
+ };
+ if(previousSetup&&isInvalidated(previousSetup,latest15m)){
+  previousSetup.invalidated=true;
+  previousSetup.invalidatedAt=latest15m.t+900000;
+  previousSetup.entryStatus="invalidated";
+ }
  let tracked=candidate||previousSetup;
- if(candidate){
+ if(candidate&&!isInvalidated(candidate,latest15m)){
+  candidate.invalidated=false;
   const sameSignal=previousSetup&&previousSetup.side===candidate.side&&previousSetup.formation===candidate.formation&&
    (Number.isFinite(previousSetup.level)&&Number.isFinite(candidate.level)
     ?Math.abs(previousSetup.level-candidate.level)/Math.max(previousSetup.level,1e-12)<=.006
@@ -1054,11 +1072,20 @@ function analyze(symbol,force=false){
   const referencePrice=live?.price??latestClosed5m?.c;
   if(Number.isFinite(referencePrice)){
    const deviation=Math.abs(referencePrice-tracked.entryPrice)/tracked.entryPrice*100;
+   const adverse=tracked.side==="LONG"
+    ?Math.max(0,(tracked.entryPrice-referencePrice)/tracked.entryPrice*100)
+    :Math.max(0,(referencePrice-tracked.entryPrice)/tracked.entryPrice*100);
    tracked.currentPrice=referencePrice;
    tracked.priceUpdatedAt=live?.time??latestClosed5m?.t??now;
    tracked.entryDeviationPercent=deviation;
-   tracked.entryStatus=deviation>0.6?"moved":"active";
-   tracked.entryStatusLabel=tracked.entryStatus==="moved"?"Цена ушла от входа":"Актуален";
+   tracked.adverseMovePercent=adverse;
+   if(tracked.invalidated||isInvalidated(tracked,latest15m))tracked.entryStatus="invalidated";
+   else if(adverse>0.6)tracked.entryStatus="against";
+   else if(deviation>0.6)tracked.entryStatus="moved";
+   else tracked.entryStatus="active";
+   tracked.entryStatusLabel=tracked.entryStatus==="invalidated"?"Сигнал отменён: уровень нарушен"
+    :tracked.entryStatus==="against"?"Цена пошла против сигнала"
+    :tracked.entryStatus==="moved"?"Цена ушла от входа":"Актуален";
    entrySetups.set(symbol,tracked);
   }
  }
