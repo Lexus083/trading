@@ -1,4 +1,7 @@
 import "dotenv/config";
+import { open, readFile, unlink } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_ROLE_KEY = process.env.SERVICE_ROLE_KEY;
@@ -14,6 +17,53 @@ const REST_HEADERS = {
   "Content-Type": "application/json",
 };
 const OBSERVATION_MS = 24 * 60 * 60 * 1000;
+const LOCK_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), ".track-entry-signals-local.lock");
+
+async function acquireLock() {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const handle = await open(LOCK_PATH, "wx");
+      await handle.writeFile(JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
+      await handle.close();
+      return true;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+
+      let owner = null;
+      try {
+        owner = JSON.parse(await readFile(LOCK_PATH, "utf8"));
+      } catch {}
+
+      if (owner?.pid && Number.isInteger(Number(owner.pid))) {
+        try {
+          process.kill(Number(owner.pid), 0);
+          return false;
+        } catch (checkError) {
+          if (checkError.code === "EPERM") return false;
+          if (checkError.code !== "ESRCH") throw checkError;
+        }
+      }
+
+      try {
+        await unlink(LOCK_PATH);
+      } catch (removeError) {
+        if (removeError.code !== "ENOENT") throw removeError;
+      }
+    }
+  }
+
+  return false;
+}
+
+async function releaseLock() {
+  try {
+    const owner = JSON.parse(await readFile(LOCK_PATH, "utf8"));
+    if (Number(owner.pid) === process.pid) await unlink(LOCK_PATH);
+  } catch (error) {
+    if (error.code !== "ENOENT") console.error("Could not release tracker lock:", error);
+  }
+}
+
 const INTERVAL = "15m";
 const MAX_CONCURRENCY = 6;
 
@@ -256,7 +306,21 @@ async function main() {
   }, null, 2));
 }
 
-main().catch((error) => {
+async function runWithLock() {
+  const acquired = await acquireLock();
+  if (!acquired) {
+    console.log("Another tracker process is already running. Skipping this run.");
+    return;
+  }
+
+  try {
+    await main();
+  } finally {
+    await releaseLock();
+  }
+}
+
+runWithLock().catch((error) => {
   console.error("Local tracker failed:", error);
   process.exitCode = 1;
 });
