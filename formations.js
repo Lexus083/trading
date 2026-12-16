@@ -766,38 +766,18 @@ function evaluateEntrySetup(symbol,base){
  // Оценки по методике урока 9.
  // Строим зоны из подтверждённых swing-точек по тому же принципу,
  // что и уровни графика: pivot 2/2, кластер 0,25%, минимум 2 касания.
- const makeZones=(bars,currentPrice)=>{
-  const source=bars.filter(x=>x.closed);
-  if(source.length<20||!Number.isFinite(currentPrice))return {supports:[],resistances:[]};
-  // Повторяем алгоритм графика app.js: строгие pivot 2/2 и те же настройки кластеризации.
-  const highs=[],lows=[],left=2,right=2;
-  for(let i=left;i<source.length-right;i++){
-   const current=source[i];let isHigh=true,isLow=true;
-   for(let j=i-left;j<=i+right;j++){
-    if(j===i)continue;
-    if(source[j].h>=current.h)isHigh=false;
-    if(source[j].l<=current.l)isLow=false;
-    if(!isHigh&&!isLow)break;
-   }
-   if(isHigh)highs.push({price:current.h});
-   if(isLow)lows.push({price:current.l});
-  }
-  const cluster=(points,kind)=>{
-   const sorted=[...points].sort((a,b)=>a.price-b.price),groups=[];
-   for(const point of sorted){
-    let group=groups.find(g=>Math.abs(point.price-g.total/g.count)/(g.total/g.count)*100<=.25);
-    if(!group){group={total:0,count:0};groups.push(group);}
-    group.total+=point.price;group.count++;
-   }
-   return groups.filter(g=>g.count>=2).map(g=>{
-    const center=g.total/g.count,half=center*.0012;
-    return {price:center,zoneLower:center-half,zoneUpper:center+half,kind,touches:g.count};
-   }).filter(x=>kind==="Поддержка"?x.price<currentPrice:x.price>currentPrice)
-    .sort((a,b)=>kind==="Поддержка"?b.price-a.price:a.price-b.price).slice(0,3);
-  };
-  return {supports:cluster(lows,"Поддержка"),resistances:cluster(highs,"Сопротивление")};
- };
- const hourlyZones=makeZones(hourly,last.c);
+ // Используем общий калькулятор уровней основного графика app.js.
+ // Данные сканера приводим к формату свечей графика.
+ const toChartBars=bars=>bars.filter(x=>x.closed).map(x=>({
+  time:Math.floor(x.t/1000),high:x.h,low:x.l,close:x.c
+ }));
+ const hourlyZones=window.calculateCryptoChartSupportResistance
+  ?window.calculateCryptoChartSupportResistance(toChartBars(hourly),last.c)
+  :{supports:[],resistances:[]};
+ const dailyZones=window.calculateCryptoChartSupportResistance
+  ?window.calculateCryptoChartSupportResistance(toChartBars(daily),last.c)
+  :{supports:[],resistances:[]};
+
  const dailyZones=makeZones(daily,last.c);
  const allZones=[...hourlyZones.supports,...hourlyZones.resistances,...dailyZones.supports,...dailyZones.resistances];
  const uniqueZones=[];
