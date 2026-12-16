@@ -838,7 +838,8 @@ function renderEntrySetups(){
   const room=s.roomMinPercent==null?"Нет данных":("мин. "+s.roomMinPercent.toFixed(2)+"% · ср. "+s.roomAvgPercent.toFixed(2)+"% · макс. "+s.roomMaxPercent.toFixed(2)+"% · "+s.obstacleCount+" ур.");
   const risk=s.protectionRiskPercent==null?"Защитный уровень не найден":s.protectionRiskPercent.toFixed(2)+"% · "+price(s.protection.price)+" ("+s.protection.source+")";
   const vals=[s.symbol,s.side,stageLabel,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.levelStrength+" ("+s.levelStrengthSource+")",room,risk,s.score+"/100",reason];
-  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=s.entryStatus==="moved"?"entry-stage-prep":"entry-stage-watch";if(i===10&&s.score>=75)td.className="entry-score-high";tr.appendChild(td);});
+  const labels=["Актив","Направление","Стадия","Формация","Контекст D","Контекст 1H","Цена входа","Сила уровня","Запас хода","Риск до защиты","Оценка","Подтверждение"];
+  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;td.dataset.label=labels[i];if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=s.entryStatus==="moved"?"entry-stage-prep":"entry-stage-watch";if(i===10&&s.score>=75)td.classList.add("entry-score-high");if(i===11)td.classList.add("entry-details");tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;
   tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",type:s.formation,dir:s.side==="LONG"?"Вверх":"Вниз",entryPrice:s.entryPrice,level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side,startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),markerTime:Math.floor(s.time/1000)});});
   body.appendChild(tr);
