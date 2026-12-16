@@ -4771,6 +4771,63 @@ async function handleChartClick(param) {
     );
   }
 
+  function renderStatisticsAnalytics(rows) {
+    const target = $("statisticsAnalyticsBody");
+    if (!target) return;
+    const completed = rows.filter(row =>
+      row.tracking_status === "complete" &&
+      row.mae_percent != null && row.mfe_percent != null &&
+      Number.isFinite(Number(row.mae_percent)) &&
+      Number.isFinite(Number(row.mfe_percent))
+    );
+    const groups = [
+      { label: "Все", rows: completed },
+      { label: "LONG", rows: completed.filter(row => row.side === "LONG") },
+      { label: "SHORT", rows: completed.filter(row => row.side === "SHORT") }
+    ];
+    const percent = value => value.toFixed(1) + "%";
+    const average = (items, key) => items.length
+      ? items.reduce((sum, row) => sum + Number(row[key]), 0) / items.length
+      : null;
+    const hitRate = (items, key, threshold) => items.length
+      ? items.filter(row => Number(row[key]) >= threshold).length / items.length * 100
+      : null;
+    const fmt = value => value == null ? "—" : percent(value);
+    target.innerHTML = "";
+    if (!completed.length) {
+      target.innerHTML = '<tr><td colspan="12" class="volume-empty">За выбранные фильтры пока нет завершённых наблюдений с рассчитанными MAE и MFE.</td></tr>';
+      $("statisticsAnalyticsStatus").textContent = "Завершённых наблюдений: 0 · незавершённые сигналы не включаются.";
+      return;
+    }
+    $("statisticsAnalyticsStatus").textContent =
+      "Завершённых наблюдений: " + completed.length +
+      " из " + rows.length + " сигналов после применения фильтров.";
+    for (const group of groups) {
+      const mae = average(group.rows, "mae_percent");
+      const mfe = average(group.rows, "mfe_percent");
+      const ratio = mae != null && mae > 0 && mfe != null ? (mfe / mae).toFixed(2) + "x" : "—";
+      const values = [
+        group.label, String(group.rows.length), fmt(mae), fmt(mfe),
+        fmt(hitRate(group.rows, "mfe_percent", 0.5)),
+        fmt(hitRate(group.rows, "mfe_percent", 1)),
+        fmt(hitRate(group.rows, "mfe_percent", 2)),
+        fmt(hitRate(group.rows, "mfe_percent", 3)),
+        fmt(hitRate(group.rows, "mae_percent", 0.5)),
+        fmt(hitRate(group.rows, "mae_percent", 1)),
+        fmt(hitRate(group.rows, "mae_percent", 2)),
+        ratio
+      ];
+      const tr = document.createElement("tr");
+      values.forEach((value, index) => {
+        const td = document.createElement("td");
+        td.textContent = value;
+        if (index === 0) td.style.fontWeight = "700";
+        tr.appendChild(td);
+      });
+      target.appendChild(tr);
+    }
+  }
+
   function renderStatistics() {
     const rows = getFilteredStatistics();
     const longs = rows.filter(x => x.side === "LONG").length;
@@ -4780,6 +4837,7 @@ async function handleChartClick(param) {
     $("statisticsLong").textContent = String(longs);
     $("statisticsShort").textContent = String(shorts);
     $("statisticsScore").textContent = scores.length ? (scores.reduce((a,b)=>a+b,0)/scores.length).toFixed(1)+"/100" : "—";
+    renderStatisticsAnalytics(rows);
     const body = $("statisticsBody");
     if (!body) return;
     body.innerHTML = "";
