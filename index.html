@@ -294,6 +294,23 @@
         <div><span>SHORT</span><strong id="statisticsShort">—</strong></div>
         <div><span>Средняя оценка</span><strong id="statisticsScore">—</strong></div>
       </div>
+      <section class="statistics-analytics">
+        <div class="statistics-analytics-heading">
+          <h3>Качество завершённых сигналов · 24 часа</h3>
+          <span id="statisticsAnalyticsStatus">Учитываются только сигналы со статусом «Завершено» и рассчитанными MAE/MFE.</span>
+        </div>
+        <div class="statistics-table-wrap">
+          <table class="statistics-table statistics-analytics-table">
+            <thead><tr>
+              <th>Направление</th><th>Завершено</th><th>Средний MAE</th><th>Средний MFE</th>
+              <th>MFE ≥ 0,5%</th><th>MFE ≥ 1%</th><th>MFE ≥ 2%</th><th>MFE ≥ 3%</th>
+              <th>MAE ≥ 0,5%</th><th>MAE ≥ 1%</th><th>MAE ≥ 2%</th><th>MFE / MAE</th>
+            </tr></thead>
+            <tbody id="statisticsAnalyticsBody"><tr><td colspan="12" class="volume-empty">Ожидание данных...</td></tr></tbody>
+          </table>
+        </div>
+        <p class="volume-footnote">Проценты в пороговых столбцах показывают долю завершённых сигналов, достигших соответствующего движения в течение 24 часов. MFE/MAE — отношение средних благоприятного и неблагоприятного движений, не доходность сделки.</p>
+      </section>
       <div class="statistics-table-wrap">
         <table class="statistics-table">
           <thead><tr><th>Время</th><th>Актив</th><th>Направление</th><th>Формация</th><th>Цена входа</th><th>Оценка</th><th>Контекст D</th><th>Контекст 1H</th><th>MAE</th><th>MFE</th><th>Первый ретест</th><th>Ретест</th><th>Наблюдение</th><th>Статус Telegram</th><th>Подтверждение</th></tr></thead>
