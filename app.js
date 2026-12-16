@@ -4784,18 +4784,23 @@ async function handleChartClick(param) {
     if (!body) return;
     body.innerHTML = "";
     if (!rows.length) {
-      body.innerHTML = '<tr><td colspan="10" class="volume-empty">За выбранный период сохранённых сигналов нет.</td></tr>';
+      body.innerHTML = '<tr><td colspan="15" class="volume-empty">За выбранный период сохранённых сигналов нет.</td></tr>';
       return;
     }
     for (const item of rows) {
       const tr = document.createElement("tr");
+      const trackingLabel = item.tracking_status === "active" ? "Наблюдение" : item.tracking_status === "complete" ? "Завершено" : item.tracking_status === "error" ? "Ошибка" : (item.tracking_status || "—");
       const values = [
         item.signal_time ? new Date(item.signal_time).toLocaleString("ru-RU") : "—",
         item.symbol || "—", item.side || "—", item.formation || "—",
         item.entry_price == null ? "—" : String(item.entry_price),
         item.score == null ? "—" : String(item.score)+"/100",
         item.daily_direction || "—", item.hourly_direction || "—",
-        item.status || "—", item.reason || "—"
+        item.mae_percent == null ? "—" : Number(item.mae_percent).toFixed(2)+"%",
+        item.mfe_percent == null ? "—" : Number(item.mfe_percent).toFixed(2)+"%",
+        item.first_retest_at ? new Date(item.first_retest_at).toLocaleString("ru-RU") : "—",
+        item.retest_held == null ? "—" : item.retest_held ? "Удержан" : "Не подтверждён",
+        trackingLabel, item.status || "—", item.reason || "—"
       ];
       values.forEach((value,index) => {
         const td=document.createElement("td"); td.textContent=value;
@@ -4821,7 +4826,7 @@ async function handleChartClick(param) {
       const pageSize = 1000;
       for (let from=0; ; from+=pageSize) {
         const {data,error}=await supabaseClient.from("entry_signal_events")
-          .select("id,symbol,side,signal_type,formation,entry_price,score,daily_direction,hourly_direction,reason,signal_time,status,created_at,sent_at")
+          .select("id,symbol,side,signal_type,formation,entry_price,score,daily_direction,hourly_direction,reason,signal_time,status,created_at,sent_at,level,level_lower,level_upper,room_min_percent,protection_risk_percent,tracking_status,tracking_updated_at,tracking_candles_count,mae_percent,mfe_percent,first_retest_at,retest_held,tracking_error")
           .eq("user_id",currentUser.id).order("signal_time",{ascending:false})
           .range(from,from+pageSize-1);
         if(error)throw error;
@@ -4843,7 +4848,7 @@ async function handleChartClick(param) {
       "Время сигнала":x.signal_time||"", "Актив":x.symbol||"", "Направление":x.side||"",
       "Тип сигнала":x.signal_type||"", "Формация":x.formation||"", "Цена входа":x.entry_price??"",
       "Оценка":x.score??"", "Контекст D":x.daily_direction||"", "Контекст 1H":x.hourly_direction||"",
-      "Подтверждение":x.reason||"", "Статус Telegram":x.status||"", "Создан":x.created_at||"", "Отправлен":x.sent_at||""
+      "Подтверждение":x.reason||"", "Уровень":x.level??"", "Нижняя граница зоны":x.level_lower??"", "Верхняя граница зоны":x.level_upper??"", "Запас хода %":x.room_min_percent??"", "Риск до защиты %":x.protection_risk_percent??"", "MAE %":x.mae_percent??"", "MFE %":x.mfe_percent??"", "Первый ретест":x.first_retest_at||"", "Ретест удержан":x.retest_held??"", "Статус наблюдения":x.tracking_status||"", "Свечей 15m":x.tracking_candles_count??0, "Ошибка наблюдения":x.tracking_error||"", "Статус Telegram":x.status||"", "Создан":x.created_at||"", "Отправлен":x.sent_at||""
     }));
   }
 
