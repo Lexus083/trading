@@ -1151,3 +1151,12 @@ select:focus {
 .statistics-table th { color:var(--muted); font-weight:600; }
 .statistics-table tr:hover td { background:var(--panel2); }
 @media(max-width:700px) { .statistics-cards { grid-template-columns:repeat(2,minmax(0,1fr)); } .statistics-heading { align-items:flex-start; } }
+
+/* Completed 24h signal analytics */
+.statistics-analytics { margin: 18px 0 20px; padding: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel2); }
+.statistics-analytics-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 10px; }
+.statistics-analytics-heading h3 { margin: 0; font-size: 14px; }
+.statistics-analytics-heading span { color: var(--muted); font-size: 11px; }
+.statistics-analytics-table { min-width: 1050px; }
+.statistics-analytics-table th, .statistics-analytics-table td { font-variant-numeric: tabular-nums; }
+.statistics-analytics-table tbody tr:first-child td { font-weight: 700; }
