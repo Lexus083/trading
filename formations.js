@@ -763,53 +763,71 @@ function evaluateEntrySetup(symbol,base){
    c.score=Math.min(100,c.score+5);c.reason+=" · Совпадение с направлением D";
   }
  }
- // Оценки по методике урока 9: сила уровня, запас хода и расстояние до защиты.
- const dailyLevels=detectLectureLevels(daily,last.c);
- const hourlyAll=[...supports,...resistances];
- const dailyAll=[...dailyLevels.supports,...dailyLevels.resistances];
- const mergeLevels=(items)=>{
-  const out=[];
-  for(const item of items){
-   if(!Number.isFinite(item.price)||item.price<=0)continue;
-   if(!out.some(x=>Math.abs(x.price-item.price)/item.price<=.0035))out.push(item);
-  }
-  return out;
+ // Оценки по методике урока 9.
+ // Строим зоны из подтверждённых swing-точек по тому же принципу,
+ // что и уровни графика: pivot 2/2, кластер 0,25%, минимум 2 касания.
+ const makeZones=(bars)=>{
+  const source=bars.filter(x=>x.closed);
+  if(source.length<12)return {supports:[],resistances:[]};
+  const highs=pivots(source,"h",true,Math.max(2,source.length-180));
+  const lows=pivots(source,"l",false,Math.max(2,source.length-180));
+  const cluster=(points,kind)=>{
+   const sorted=points.filter(x=>Number.isFinite(x.v)&&x.v>0).sort((a,b)=>a.v-b.v);
+   const groups=[];
+   for(const point of sorted){
+    let group=groups.find(g=>Math.abs(point.v-g.total/g.count)/(g.total/g.count)<=.0025);
+    if(!group){group={total:0,count:0};groups.push(group);}
+    group.total+=point.v;group.count++;
+   }
+   return groups.filter(g=>g.count>=2).map(g=>{
+    const center=g.total/g.count,half=center*.0012;
+    return {price:center,zoneLower:center-half,zoneUpper:center+half,kind,touches:g.count};
+   });
+  };
+  return {supports:cluster(lows,"Поддержка"),resistances:cluster(highs,"Сопротивление")};
  };
- const globalLevels=mergeLevels(dailyAll);
- const localLevels=mergeLevels(hourlyAll);
- const obstaclesFor=(side,entry)=>{
-  const raw=side==="LONG"
-   ?[...globalLevels.filter(x=>x.kind==="Сопротивление"),...localLevels.filter(x=>x.kind==="Сопротивление")]
-   :[...globalLevels.filter(x=>x.kind==="Поддержка"),...localLevels.filter(x=>x.kind==="Поддержка")];
-  const ahead=raw.filter(x=>side==="LONG"?x.price>entry:x.price<entry);
-  return mergeLevels(ahead).map(x=>({
-   price:x.price,
-   distancePercent:Math.abs(x.price-entry)/entry*100,
-   source:globalLevels.some(g=>Math.abs(g.price-x.price)/x.price<=.0035)?"D":"1H"
-  })).sort((a,b)=>a.distancePercent-b.distancePercent);
+ const hourlyZones=makeZones(hourly);
+ const dailyZones=makeZones(daily);
+ const allZones=[...hourlyZones.supports,...hourlyZones.resistances,...dailyZones.supports,...dailyZones.resistances];
+ const uniqueZones=[];
+ for(const zone of allZones){
+  const match=uniqueZones.find(x=>x.kind===zone.kind&&Math.abs(x.price-zone.price)/zone.price<=.0035);
+  if(match){
+   if(zone.source==="D"){match.source="D";match.price=zone.price;match.zoneLower=zone.zoneLower;match.zoneUpper=zone.zoneUpper;}
+   match.touches=Math.max(match.touches,zone.touches);
+  }else uniqueZones.push({...zone,source:dailyZones.supports.concat(dailyZones.resistances).some(x=>x.kind===zone.kind&&Math.abs(x.price-zone.price)/zone.price<=.0035)?"D":"1H"});
+ }
+ const strengthLevels=uniqueZones;
+ const nearestZones=(side,entry)=>{
+  const kind=side==="LONG"?"Сопротивление":"Поддержка";
+  return strengthLevels.filter(x=>x.kind===kind&&(side==="LONG"?x.zoneLower>entry:x.zoneUpper<entry))
+   .map(x=>({...x,distancePercent:(side==="LONG"?x.zoneLower-entry:entry-x.zoneUpper)/entry*100}))
+   .filter(x=>x.distancePercent>=0)
+   .sort((a,b)=>a.distancePercent-b.distancePercent);
  };
  const protectionFor=(side,entry)=>{
-  const raw=side==="LONG"
-   ?[...globalLevels.filter(x=>x.kind==="Поддержка"),...localLevels.filter(x=>x.kind==="Поддержка")]
-   :[...globalLevels.filter(x=>x.kind==="Сопротивление"),...localLevels.filter(x=>x.kind==="Сопротивление")];
-  const behind=mergeLevels(raw).filter(x=>side==="LONG"?x.price<entry:x.price>entry);
+  const kind=side==="LONG"?"Поддержка":"Сопротивление";
+  const behind=strengthLevels.filter(x=>x.kind===kind&&(side==="LONG"?x.zoneUpper<entry:x.zoneLower>entry))
+   .map(x=>({...x,boundary:side==="LONG"?x.zoneUpper:x.zoneLower}))
+   .sort((a,b)=>Math.abs(entry-a.boundary)-Math.abs(entry-b.boundary));
   if(!behind.length)return null;
-  behind.sort((a,b)=>Math.abs(a.price-entry)-Math.abs(b.price-entry));
   const level=behind[0];
-  const boundary=side==="LONG"?(level.zoneLower??level.price):(level.zoneUpper??level.price);
-  return {price:boundary,distancePercent:Math.abs(entry-boundary)/entry*100,source:globalLevels.some(g=>Math.abs(g.price-level.price)/level.price<=.0035)?"D":"1H"};
+  return {price:level.boundary,distancePercent:Math.abs(entry-level.boundary)/entry*100,source:level.source,touches:level.touches};
  };
  for(const c of candidates){
   const referenceLevel=Number.isFinite(c.level)?c.level:null;
-  const globalMatch=referenceLevel==null?null:globalLevels.find(x=>Math.abs(x.price-referenceLevel)/referenceLevel<=.0035);
-  const localMatch=referenceLevel==null?null:localLevels.find(x=>Math.abs(x.price-referenceLevel)/referenceLevel<=.0035);
-  c.levelStrength=globalMatch?"Глобальный":localMatch?"Локальный":"Не определён";
-  c.levelStrengthSource=globalMatch?"D":localMatch?"1H":"—";
-  const obstacles=obstaclesFor(c.side,c.entryPrice);
-  c.roomMinPercent=obstacles.length?obstacles[0].distancePercent:null;
-  c.roomAvgPercent=obstacles.length?obstacles.reduce((sum,x)=>sum+x.distancePercent,0)/obstacles.length:null;
-  c.roomMaxPercent=obstacles.length?obstacles[obstacles.length-1].distancePercent:null;
-  c.obstacleCount=obstacles.length;
+  const matching=referenceLevel==null?null:strengthLevels
+   .filter(x=>Math.abs(x.price-referenceLevel)/referenceLevel<=.0035)
+   .sort((a,b)=>(a.source==="D"?0:1)-(b.source==="D"?0:1))[0];
+  c.levelStrength=matching?(matching.source==="D"?"Глобальный":"Локальный"):"Не определён";
+  c.levelStrengthSource=matching?.source??"—";
+  const obstacles=nearestZones(c.side,c.entryPrice);
+  const nearestThree=obstacles.slice(0,3);
+  c.roomMinPercent=nearestThree.length?nearestThree[0].distancePercent:null;
+  c.roomAvgPercent=nearestThree.length?nearestThree.reduce((sum,x)=>sum+x.distancePercent,0)/nearestThree.length:null;
+  c.roomMaxPercent=nearestThree.length?nearestThree[nearestThree.length-1].distancePercent:null;
+  c.obstacleCount=nearestThree.length;
+  c.obstaclePrices=nearestThree.map(x=>({price:x.zoneLower===x.zoneUpper?x.price:c.side==="LONG"?x.zoneLower:x.zoneUpper,source:x.source,touches:x.touches,distancePercent:x.distancePercent}));
   c.protection=protectionFor(c.side,c.entryPrice);
   c.protectionRiskPercent=c.protection?.distancePercent??null;
  }
