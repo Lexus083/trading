@@ -296,11 +296,11 @@
       </div>
       <div class="statistics-table-wrap">
         <table class="statistics-table">
-          <thead><tr><th>Время</th><th>Актив</th><th>Направление</th><th>Формация</th><th>Цена входа</th><th>Оценка</th><th>Контекст D</th><th>Контекст 1H</th><th>Статус Telegram</th><th>Подтверждение</th></tr></thead>
-          <tbody id="statisticsBody"><tr><td colspan="10" class="volume-empty">Загрузка...</td></tr></tbody>
+          <thead><tr><th>Время</th><th>Актив</th><th>Направление</th><th>Формация</th><th>Цена входа</th><th>Оценка</th><th>Контекст D</th><th>Контекст 1H</th><th>MAE</th><th>MFE</th><th>Первый ретест</th><th>Ретест</th><th>Наблюдение</th><th>Статус Telegram</th><th>Подтверждение</th></tr></thead>
+          <tbody id="statisticsBody"><tr><td colspan="15" class="volume-empty">Загрузка...</td></tr></tbody>
         </table>
       </div>
-      <p class="volume-footnote">Здесь отображаются сохранённые сигналы из Supabase, включая отправленные в Telegram. Экспорт Excel содержит листы «Сигналы» и «Сводка». MAE/MFE и история движения цены будут добавлены после подключения фонового сборщика наблюдений; они не подменяются расчётами по текущей цене.</p>
+      <p class="volume-footnote">Здесь отображаются сохранённые сигналы из Supabase, включая отправленные в Telegram. Наблюдение ведётся по закрытым 15m свечам в течение 24 часов после сигнала. MAE — максимальное движение против входа, MFE — максимальное движение в пользу входа. Временный откат сам по себе не отменяет сигнал.</p>
     </section>
 
     <section id="volumeWorkspace" class="volume-workspace hidden">
