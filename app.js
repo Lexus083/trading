@@ -4619,7 +4619,17 @@ async function handleChartClick(param) {
     isLoadingDrawings = false;
     
     lastCandleTime = null;
-    
+
+    // Не переносим отметки формации предыдущего актива на новый график.
+    // При переходе из карточки точки входа symbol совпадает, поэтому
+    // целевая формация сохраняется и отображается после загрузки свечей.
+    if (window.pendingCryptoFormation &&
+        window.pendingCryptoFormation.symbol &&
+        window.pendingCryptoFormation.symbol !== symbol) {
+      window.pendingCryptoFormation = null;
+      clearFormationOverlay();
+    }
+
     currentSymbol = symbol;
     dailyMarketContext = null;
     clearDailyMarketOverlay();
@@ -5925,6 +5935,7 @@ const expiresAt = new Date(
 
   function renderFormationOverlay(item) {
     if (!chart || !candleSeries || !candles.length || !item) return;
+    if (item.symbol && item.symbol !== currentSymbol) return;
     clearFormationOverlay();
     const formationType = String(item.type || item.kind || "Точка входа");
     const formationDir = item.dir || (item.side === "SHORT" ? "Вниз" : item.side === "LONG" ? "Вверх" : "—");
