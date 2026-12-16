@@ -244,7 +244,14 @@ async function publishEntrySignal(setup){
    daily_direction:setup.dailyDirection||null,
    hourly_direction:setup.hourlyDirection||null,
    reason:setup.reason||"",
-   signal_time:signalTime
+   signal_time:signalTime,
+   level:setup.level??null,
+   level_lower:setup.levelLower??null,
+   level_upper:setup.levelUpper??null,
+   invalidation_level:setup.invalidationLevel??setup.validityLevel??null,
+   room_min_percent:setup.roomMinPercent??null,
+   protection_risk_percent:setup.protectionRiskPercent??null,
+   tracking_status:"active"
   },{onConflict:"user_id,symbol,side,formation,signal_time",ignoreDuplicates:true});
   if(error)throw error;
  }catch(error){
