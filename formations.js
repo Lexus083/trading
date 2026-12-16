@@ -1177,6 +1177,35 @@ function connect(){
   ws.onclose=()=>{if(gen===generation)setTimeout(()=>{if(gen===generation)connect();},5000);};
  }
 }
+let candleSyncBusy=false;
+async function syncLatestCandles(){
+ if(candleSyncBusy||seeding||!symbols.length||restPaused)return;
+ candleSyncBusy=true;
+ let index=0,updated=0,failed=0;
+ const workers=Array.from({length:8},async()=>{
+  while(index<symbols.length){
+   const symbol=symbols[index++];
+   try{
+    const rows=await requestBinance("/fapi/v1/klines?symbol="+encodeURIComponent(symbol)+"&interval=5m&limit=3");
+    const before=(history.get(symbol)||[]).filter(x=>x.closed).at(-1)?.t??-1;
+    for(const row of rows){
+     const candle={t:+row[0],o:+row[1],h:+row[2],l:+row[3],c:+row[4],v:+row[7],closed:+row[6]<Date.now()};
+     merge(symbol,candle);
+    }
+    const after=(history.get(symbol)||[]).filter(x=>x.closed).at(-1)?.t??-1;
+    if(after>before){analyze(symbol,true);updated++;}
+   }catch(error){
+    failed++;
+    if(error.rateLimited||restPaused)break;
+    console.warn("Latest candle sync failed:",symbol,error);
+   }
+  }
+ });
+ await Promise.all(workers);
+ candleSyncBusy=false;
+ renderEntrySetups();
+ status("Синхронизация свечей завершена · обновлено пар: "+updated+" / "+symbols.length+(failed?" · ошибок: "+failed:""));
+}
 async function seed(){
  if(seeding)return;seeding=true;let done=0,failed=0;
  status("Загрузка истории 5m: 0 / "+symbols.length+" · первичный запуск может занять несколько минут.");
@@ -1194,7 +1223,11 @@ async function seed(){
   analyze(symbol,true);await wait(500);
  }
  seeding=false;renderEntrySetups();
- if(!restPaused)status("Сканирование активно · "+(symbols.length-failed)+" пар · 5m / 15m / 30m / 1h / 2h / 4h · WebSocket");
+ if(!restPaused){
+  status("Сканирование активно · "+(symbols.length-failed)+" пар · WebSocket + контрольная синхронизация 5m");
+  syncLatestCandles();
+  setInterval(syncLatestCandles,5*60*1000);
+ }
 }
 function refreshAllEntrySetups(){
  if(entryRefreshBusy||seeding||!symbols.length)return;
