@@ -1115,13 +1115,21 @@ select:focus {
 .entries-table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: separate; border-spacing: 0 10px; font-size: 12px; }
 .entries-table thead { display: none; }
 .entries-table tbody { display: block; width: 100%; }
-.entries-table tbody tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+.entries-table tbody tr { display: grid; grid-template-columns: minmax(0, 3fr) minmax(230px, 1fr); gap: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); align-items: stretch; }
 .entries-table tbody td { display: block; min-width: 0; padding: 9px 10px; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; line-height: 1.4; }
-.entries-table tbody td::before { content: attr(data-label); display: block; margin-bottom: 4px; color: var(--muted); font-size: 10px; font-weight: 700; }
-.entries-table tbody td.entry-details { grid-column: 1 / 4; grid-row: 4; border-top: 1px solid var(--border); margin-top: 4px; padding-top: 12px; }
-.entries-table tbody td.entry-details::before { content: "Подтверждение и детали"; }
-.entries-table tbody td.entry-diagnostics { grid-column: 4; grid-row: 1 / 5; align-self: stretch; border-left: 1px solid var(--border); padding: 10px 12px; background: var(--panel2); border-radius: 6px; }
+.entries-table tbody td.entry-main { grid-column: 1; grid-row: 1; padding: 0 12px 8px 0; }
+.entry-main-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
+.entry-field { min-width: 0; padding: 9px 10px; overflow-wrap: anywhere; }
+.entry-field-label { margin-bottom: 4px; color: var(--muted); font-size: 10px; font-weight: 700; }
+.entry-field-value { font-size: 12px; line-height: 1.4; }
+.entry-main .entry-long,.entry-main .entry-short { font-weight: 800; }
+.entry-main .entry-stage-prep { color: var(--accent); }
+.entry-main .entry-stage-watch { color: var(--muted); }
+.entry-main .entry-score-high { color: var(--green); font-weight: 800; }
+.entries-table tbody td.entry-diagnostics { grid-column: 2; grid-row: 1; align-self: stretch; border-left: 1px solid var(--border); padding: 12px 14px; background: var(--panel2); border-radius: 6px; }
 .entries-table tbody td.entry-diagnostics::before { content: none; }
+.entry-details { grid-column: 1 / -1; margin-top: 8px; padding: 12px 10px 4px; border-top: 1px solid var(--border); }
+.entry-details-text { font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 .false-break-panel { width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .false-break-heading { margin-bottom: 9px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .04em; }
 .false-break-state { margin-bottom: 9px; font-size: 13px; font-weight: 700; }
@@ -1144,15 +1152,14 @@ select:focus {
 .entry-stage-watch { color: var(--muted); }
 .entry-score-high { color: var(--green); font-weight: 800; }
 @media (max-width: 1000px) {
- .entries-table tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
- .entries-table tbody td.entry-details { grid-column: 1 / 3; grid-row: 5; }
- .entries-table tbody td.entry-diagnostics { grid-column: 3; grid-row: 1 / 6; }
+ .entries-table tbody tr { grid-template-columns: minmax(0, 2fr) minmax(210px, 1fr); }
+ .entry-main-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 680px) {
- .entries-table tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 6px; }
- .entries-table tbody td { padding: 8px; }
- .entries-table tbody td.entry-details { grid-column: 1 / -1; grid-row: auto; }
- .entries-table tbody td.entry-diagnostics { grid-column: 1 / -1; grid-row: auto; border-left: 0; border-top: 1px solid var(--border); }
+ .entries-table tbody tr { grid-template-columns: minmax(0, 1fr); padding: 6px; }
+ .entries-table tbody td.entry-main,.entries-table tbody td.entry-diagnostics { grid-column: 1; grid-row: auto; }
+ .entry-main-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+ .entries-table tbody td.entry-diagnostics { border-left: 0; border-top: 1px solid var(--border); }
  .entries-heading, .entries-summary { align-items: flex-start; flex-wrap: wrap; }
 }
 @media (max-width: 760px) { .entries-heading { align-items: flex-start; } }
