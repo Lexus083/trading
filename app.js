@@ -2460,10 +2460,14 @@ function findSwingPoints(sourceCandles) {
 // Support / Resistance calculations from 1H candles
 // ============================================================
 
-function buildPriceZones(points, side, currentPrice) {
+function buildPriceZones(points, side, currentPrice, options = {}) {
   if (!points.length || !Number.isFinite(currentPrice)) {
     return [];
   }
+  const filterByCurrent = options.filterByCurrent !== false;
+  const maxZones = Number.isFinite(options.maxZones)
+    ? Math.max(0, options.maxZones)
+    : SUPPORT_RESISTANCE_CONFIG.maxZonesPerSide;
 
   const sorted = [...points].sort(
     (a, b) => a.price - b.price
@@ -2519,7 +2523,9 @@ function buildPriceZones(points, side, currentPrice) {
 
   let filtered;
 
-  if (side === "support") {
+  if (!filterByCurrent) {
+    filtered = zones.sort((a, b) => a.center - b.center);
+  } else if (side === "support") {
     filtered = zones
       .filter((zone) => zone.center < currentPrice)
       .sort((a, b) => b.center - a.center);
@@ -2529,22 +2535,22 @@ function buildPriceZones(points, side, currentPrice) {
       .sort((a, b) => a.center - b.center);
   }
 
-  return filtered.slice(
-    0,
-    SUPPORT_RESISTANCE_CONFIG.maxZonesPerSide
-  );
+  return filtered.slice(0, maxZones);
 }
 
 // Shared S/R calculator used by the chart and entry scanner.
 // Input bars: {time, high, low, close}; output matches chart zone objects.
-window.calculateCryptoChartSupportResistance = function(sourceCandles,currentPrice) {
+window.calculateCryptoChartSupportResistance = function(sourceCandles,currentPrice,options={}) {
   if(!Array.isArray(sourceCandles)||sourceCandles.length<20||!Number.isFinite(currentPrice)){
     return {supports:[],resistances:[]};
   }
   const {highs,lows}=findSwingPoints(sourceCandles);
+  const zoneOptions=options.allZones
+    ?{filterByCurrent:false,maxZones:Infinity}
+    :{};
   return {
-    supports:buildPriceZones(lows,"support",currentPrice),
-    resistances:buildPriceZones(highs,"resistance",currentPrice)
+    supports:buildPriceZones(lows,"support",currentPrice,zoneOptions),
+    resistances:buildPriceZones(highs,"resistance",currentPrice,zoneOptions)
   };
 };
 
