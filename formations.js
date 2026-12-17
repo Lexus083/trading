@@ -1303,8 +1303,19 @@ async function syncLatestCandles(){
 }
 async function seed(){
  if(seeding)return;seeding=true;let done=0,failed=0;
- status("Загрузка истории 5m: 0 / "+symbols.length+" · первичный запуск может занять несколько минут.");
- for(const symbol of symbols){
+ let seedSymbols=[...symbols];
+ try{
+  const tickers=await requestBinance("/fapi/v1/ticker/24hr");
+  const liquid=new Set((Array.isArray(tickers)?tickers:[])
+   .filter(x=>Number(x.quoteVolume||0)>=10000000)
+   .map(x=>x.symbol));
+  seedSymbols=symbols.filter(symbol=>liquid.has(symbol));
+  status("История 5m: отобрано "+seedSymbols.length+" из "+symbols.length+" пар по обороту ≥10 млн USDT.");
+ }catch(error){
+  console.warn("Liquidity filter unavailable; limiting initial history seed:",error);
+  seedSymbols=symbols.slice(0,100);
+ }
+ for(const symbol of seedSymbols){
   try{const rows=await getHistory(symbol),map=new Map(rows.map(r=>[+r[0],{t:+r[0],o:+r[1],h:+r[2],l:+r[3],c:+r[4],v:+r[7],closed:+r[6]<Date.now()}]));try{dailyHistory.set(symbol,await getDailyHistory(symbol));}catch(dailyError){console.warn("Daily context unavailable:",symbol,dailyError);dailyHistory.set(symbol,[]);}
    (history.get(symbol)||[]).forEach(c=>map.set(c.t,c));history.set(symbol,[...map.values()].sort((a,b)=>a.t-b.t).slice(-LIMIT));
   }catch(e){
@@ -1314,12 +1325,12 @@ async function seed(){
     break;
    }
   }
-  done++;if(done%10===0||done===symbols.length)status("История: "+done+" / "+symbols.length+(failed?" · ошибок "+failed:"")+" · WebSocket обновляет новые свечи");
+  done++;if(done%10===0||done===seedSymbols.length)status("История: "+done+" / "+seedSymbols.length+(failed?" · ошибок "+failed:"")+" · WebSocket обновляет новые свечи");
   analyze(symbol,true);await wait(500);
  }
  seeding=false;renderEntrySetups();
  if(!restPaused){
-  status("Сканирование активно · "+(symbols.length-failed)+" пар · WebSocket + контрольная синхронизация 5m");
+  status("Сканирование активно · "+(seedSymbols.length-failed)+" ликвидных пар · WebSocket + контрольная синхронизация 5m");
   syncLatestCandles();
   setInterval(syncLatestCandles,5*60*1000);
  }
@@ -1360,7 +1371,7 @@ window.addEventListener("cryptochart:entries-opened",()=>{
  refreshAllEntrySetups();
 });
 
-function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();refresh24hVolumes();setInterval(refresh24hVolumes,5*60*1000);refreshLivePrices();livePriceTimer=setInterval(refreshLivePrices,15000);setInterval(refreshAllEntrySetups,60*1000);seed();}
+function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();refresh24hVolumes();setInterval(refresh24hVolumes,10*60*1000);refreshLivePrices();livePriceTimer=setInterval(refreshLivePrices,30000);setInterval(refreshAllEntrySetups,2*60*1000);seed();}
 window.addEventListener("cryptochart:symbols-ready",e=>start(e.detail?.symbols||[]));
 for(const id of ["formationMinScore","formationTypeFilter","formationTfFilter","formationStageFilter","formationVolumeFilter"])$(id)?.addEventListener("change",render);
 $("formationSymbolSearch")?.addEventListener("input",render);
