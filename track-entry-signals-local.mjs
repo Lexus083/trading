@@ -74,7 +74,7 @@ function pct(value) {
 async function readActiveEvents() {
   const url = new URL(`${SUPABASE_URL}/rest/v1/entry_signal_events`);
   url.search = new URLSearchParams({
-    select: "id,symbol,side,entry_price,signal_time,created_at,tracking_started_at,level,level_lower,level_upper,tracking_last_candle_time,tracking_candles_count,mae_percent,mfe_percent,max_favorable_price,max_adverse_price,first_retest_at,retest_held",
+    select: "id,symbol,side,entry_price,signal_time,created_at,tracking_started_at,level,level_lower,level_upper,invalidation_level,scenario_status,scenario_invalidated_at,scenario_invalidation_price,scenario_result_percent,tracking_last_candle_time,tracking_candles_count,mae_percent,mfe_percent,max_favorable_price,max_adverse_price,first_retest_at,retest_held",
     tracking_status: "eq.active",
     order: "signal_time.asc",
     limit: "500",
@@ -148,6 +148,15 @@ function calculateEvent(event, candles, now) {
   let count = Number(event.tracking_candles_count || 0);
   let firstRetestAt = event.first_retest_at;
   let retestHeld = event.retest_held;
+  let scenarioStatus = event.scenario_status || "active";
+  let scenarioInvalidatedAt = event.scenario_invalidated_at;
+  let scenarioInvalidationPrice = event.scenario_invalidation_price == null ? null : Number(event.scenario_invalidation_price);
+  let scenarioResultPercent = event.scenario_result_percent == null ? null : Number(event.scenario_result_percent);
+
+  const invalidationLevel = Number(event.invalidation_level);
+  if (scenarioStatus === "active" && (!Number.isFinite(invalidationLevel) || invalidationLevel <= 0)) {
+    scenarioStatus = "unavailable";
+  }
 
   const level = Number(event.level);
   const lowerValue = Number(event.level_lower);
@@ -159,6 +168,20 @@ function calculateEvent(event, candles, now) {
   for (const candle of candles) {
     if (lastCandleTime != null && candle.openTime <= lastCandleTime) continue;
     // Учитываем только свечи, открывшиеся не раньше фактического создания сигнала.\n    // Свеча, уже шедшая в момент создания записи, исключается целиком.\n    if (candle.openTime < Math.ceil(observationStart / (15 * 60 * 1000)) * (15 * 60 * 1000)) continue;
+
+    // Отдельно фиксируем первое закрытие 15m за уровнем отмены сценария.
+    // Это расчётная отмена по цене закрытия свечи, не подтверждение биржевого исполнения стопа.
+    if (scenarioStatus === "active" && Number.isFinite(invalidationLevel) && invalidationLevel > 0) {
+      const invalidated = isLong ? candle.close < invalidationLevel : candle.close > invalidationLevel;
+      if (invalidated) {
+        scenarioStatus = "invalidated";
+        scenarioInvalidatedAt = new Date(candle.openTime + 15 * 60 * 1000).toISOString();
+        scenarioInvalidationPrice = candle.close;
+        scenarioResultPercent = pct(isLong
+          ? (candle.close - entry) / entry * 100
+          : (entry - candle.close) / entry * 100);
+      }
+    }
 
     const favorable = isLong
       ? (candle.high - entry) / entry * 100
@@ -199,6 +222,10 @@ function calculateEvent(event, candles, now) {
     max_adverse_price: maxAdversePrice,
     first_retest_at: firstRetestAt,
     retest_held: retestHeld,
+    scenario_status: scenarioStatus,
+    scenario_invalidated_at: scenarioInvalidatedAt,
+    scenario_invalidation_price: scenarioInvalidationPrice,
+    scenario_result_percent: scenarioResultPercent,
     tracking_error: null,
   };
 
