@@ -798,38 +798,54 @@ function evaluateEntrySetup(symbol,base){
  ];
  const hourlyNormalized=normalizeZones(hourlyZones).map(x=>({
   ...x,source:"1H",touches1h:x.touches,touchesD:0,
-  hourlyLower:x.zoneLower,hourlyUpper:x.zoneUpper,
-  dailyLower:null,dailyUpper:null
+  hourlyZones:[{lower:x.zoneLower,upper:x.zoneUpper,touches:x.touches,price:x.price}],
+  dailyZones:[]
  }));
  const dailyNormalized=normalizeZones(dailyZones).map(x=>({
   ...x,source:"D",touches1h:0,touchesD:x.touches,
-  hourlyLower:null,hourlyUpper:null,
-  dailyLower:x.zoneLower,dailyUpper:x.zoneUpper
+  hourlyZones:[],
+  dailyZones:[{lower:x.zoneLower,upper:x.zoneUpper,touches:x.touches,price:x.price}]
  }));
 
- // Объединяем таймфреймы только при фактическом пересечении ценовых диапазонов.
- // Близость центральных цен сама по себе не является основанием для слияния.
- const strengthLevels=hourlyNormalized.map(x=>({...x}));
- for(const dailyZone of dailyNormalized){
-  const match=strengthLevels.find(x=>
-   x.kind===dailyZone.kind&&
-   Math.max(x.zoneLower,dailyZone.zoneLower)<=Math.min(x.zoneUpper,dailyZone.zoneUpper)
-  );
-  if(!match){
-   strengthLevels.push({...dailyZone});
-   continue;
+ // Строим компоненты пересекающихся зон разных таймфреймов.
+ // Одна дневная зона может объединить несколько часовых; проверяем все пересечения,
+ // включая транзитивные связи. Зоны одного таймфрейма сами по себе не склеиваем.
+ const pending=[...hourlyNormalized,...dailyNormalized].map(x=>({...x}));
+ const strengthLevels=[];
+ while(pending.length){
+  const group=[pending.shift()];
+  let expanded=true;
+  while(expanded){
+   expanded=false;
+   for(let i=pending.length-1;i>=0;i--){
+    const candidate=pending[i];
+    const overlapsOtherTimeframe=group.some(member=>
+     member.kind===candidate.kind&&member.source!==candidate.source&&
+     Math.max(member.zoneLower,candidate.zoneLower)<=Math.min(member.zoneUpper,candidate.zoneUpper)
+    );
+    if(overlapsOtherTimeframe){
+     group.push(candidate);
+     pending.splice(i,1);
+     expanded=true;
+    }
+   }
   }
-  // Сохраняем исходные границы обоих таймфреймов и общий внешний диапазон.
-  match.dailyLower=dailyZone.zoneLower;
-  match.dailyUpper=dailyZone.zoneUpper;
-  match.zoneLower=Math.min(match.zoneLower,dailyZone.zoneLower);
-  match.zoneUpper=Math.max(match.zoneUpper,dailyZone.zoneUpper);
-  match.price=(match.zoneLower+match.zoneUpper)/2;
-  match.source="1H + D";
-  match.touches1h=match.touches;
-  match.touchesD=dailyZone.touches;
-  // Не суммируем касания: одни и те же движения могут присутствовать на обоих ТФ.
-  match.touches=Math.max(match.touches1h,match.touchesD);
+  const hourly=group.filter(x=>x.source==="1H");
+  const daily=group.filter(x=>x.source==="D");
+  const zoneLower=Math.min(...group.map(x=>x.zoneLower));
+  const zoneUpper=Math.max(...group.map(x=>x.zoneUpper));
+  const touches1h=hourly.length?Math.max(...hourly.map(x=>x.touches)):0;
+  const touchesD=daily.length?Math.max(...daily.map(x=>x.touches)):0;
+  const source=hourly.length&&daily.length?"1H + D":hourly.length?"1H":"D";
+  strengthLevels.push({
+   ...group[0],
+   zoneLower,zoneUpper,price:(zoneLower+zoneUpper)/2,
+   source,touches1h,touchesD,
+   // Не складываем касания: одинаковые движения могут присутствовать на обоих ТФ.
+   touches:Math.max(touches1h,touchesD),
+   hourlyZones:hourly.flatMap(x=>x.hourlyZones),
+   dailyZones:daily.flatMap(x=>x.dailyZones)
+  });
  }
  const nearestZones=(side,entry)=>{
   const kind=side==="LONG"?"Сопротивление":"Поддержка";
