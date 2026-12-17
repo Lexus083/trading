@@ -845,14 +845,14 @@ function evaluateEntrySetup(symbol,base){
    .sort((a,b)=>Math.abs(entry-a.boundary)-Math.abs(entry-b.boundary));
   if(!behind.length)return null;
   const level=behind[0];
-  return {price:level.boundary,distancePercent:Math.abs(entry-level.boundary)/entry*100,source:level.source,touches:level.touches};
+  return {price:level.boundary,distancePercent:Math.abs(entry-level.boundary)/entry*100,source:level.source,touches:level.touches,touches1h:level.touches1h,touchesD:level.touchesD};
  };
  for(const c of candidates){
   const referenceLevel=Number.isFinite(c.level)?c.level:null;
   const matching=referenceLevel==null?null:strengthLevels
-   .filter(x=>Math.abs(x.price-referenceLevel)/referenceLevel<=.0035)
-   .sort((a,b)=>(a.source==="D"?0:1)-(b.source==="D"?0:1))[0];
-  c.levelStrength=matching?(matching.source==="D"?"Глобальный":"Локальный"):"Не определён";
+   .filter(x=>referenceLevel>=x.zoneLower&&referenceLevel<=x.zoneUpper)
+   .sort((a,b)=>(b.touchesD>0?1:0)-(a.touchesD>0?1:0))[0];
+  c.levelStrength=matching?(matching.touchesD>0?"Глобальный":"Локальный"):"Не определён";
   c.levelStrengthSource=matching?.source??"—";
   const obstacles=nearestZones(c.side,c.entryPrice);
   const nearestThree=obstacles.slice(0,3);
@@ -860,7 +860,7 @@ function evaluateEntrySetup(symbol,base){
   c.roomAvgPercent=nearestThree.length?nearestThree.reduce((sum,x)=>sum+x.distancePercent,0)/nearestThree.length:null;
   c.roomMaxPercent=nearestThree.length?nearestThree[nearestThree.length-1].distancePercent:null;
   c.obstacleCount=nearestThree.length;
-  c.obstaclePrices=nearestThree.map(x=>({price:x.zoneLower===x.zoneUpper?x.price:c.side==="LONG"?x.zoneLower:x.zoneUpper,source:x.source,touches:x.touches,distancePercent:x.distancePercent}));
+  c.obstaclePrices=nearestThree.map(x=>({price:x.zoneLower===x.zoneUpper?x.price:c.side==="LONG"?x.zoneLower:x.zoneUpper,source:x.source,touches:x.touches,touches1h:x.touches1h,touchesD:x.touchesD,distancePercent:x.distancePercent}));
   c.protection=protectionFor(c.side,c.entryPrice);
   c.protectionRiskPercent=c.protection?.distancePercent??null;
   // Диагностическая классификация расстояния до найденной защитной зоны.
