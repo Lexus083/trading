@@ -947,25 +947,39 @@ function evaluateEntrySetup(symbol,base){
   const zoneLower=Number.isFinite(c.levelLower)?c.levelLower:c.level;
   const zoneUpper=Number.isFinite(c.levelUpper)?c.levelUpper:c.level;
   const recentBreakBars=quarter.slice(-8);
-  let falseBreak=false;
-  if(Number.isFinite(zoneLower)&&Number.isFinite(zoneUpper)){
-   for(let i=0;i<recentBreakBars.length-1;i++){
-    const bar=recentBreakBars[i],later=recentBreakBars.slice(i+1);
-    if(c.side==="LONG"){
-     const pierced=bar.h>zoneUpper*1.0015;
-     if(pierced&&later.some(x=>x.c<=zoneUpper)){falseBreak=true;break;}
+  let falseBreakAssessment="Недостаточно данных: подходящий пробой в последних 8 свечах 15m не найден";
+  if(Number.isFinite(zoneLower)&&Number.isFinite(zoneUpper)&&recentBreakBars.length){
+   const isBreakClose=bar=>c.side==="LONG"
+    ?bar.c>zoneUpper*1.0015
+    :bar.c<zoneLower*.9985;
+   const isBackAcross=bar=>c.side==="LONG"
+    ?bar.c<=zoneUpper
+    :bar.c>=zoneLower;
+   // Берём последний закрытый пробой, чтобы старый возврат не смешивался с новым движением.
+   let breakoutIndex=-1;
+   for(let i=0;i<recentBreakBars.length;i++){
+    if(isBreakClose(recentBreakBars[i]))breakoutIndex=i;
+   }
+   if(breakoutIndex>=0){
+    const afterBreak=recentBreakBars.slice(breakoutIndex+1);
+    const returnIndex=afterBreak.findIndex(isBackAcross);
+    if(returnIndex<0){
+     falseBreakAssessment="Пробой удерживается: закрытия за уровнем сохраняются";
     }else{
-     const pierced=bar.l<zoneLower*.9985;
-     if(pierced&&later.some(x=>x.c>=zoneLower)){falseBreak=true;break;}
+     const afterReturn=afterBreak.slice(returnIndex+1);
+     const recovered=afterReturn.some(isBreakClose);
+     const latest=recentBreakBars.at(-1);
+     if(recovered){
+      falseBreakAssessment="Возврат за уровень с последующим восстановлением пробоя";
+     }else if(isBackAcross(latest)){
+      falseBreakAssessment="Ложный пробой подтверждён: последняя свеча закрылась обратно за уровень";
+     }else{
+      falseBreakAssessment="Возврат за уровень: повторное закрепление пока не подтверждено";
+     }
     }
    }
-   const latest=recentBreakBars.at(-1);
-   if(!falseBreak&&latest&&c.side==="LONG"&&latest.h>zoneUpper*1.0015&&latest.c<=zoneUpper)falseBreak=true;
-   if(!falseBreak&&latest&&c.side==="SHORT"&&latest.l<zoneLower*.9985&&latest.c>=zoneLower)falseBreak=true;
   }
-  c.falseBreakAssessment=falseBreak
-   ?"Есть признак ложного пробоя и возврата за уровень"
-   :"Явного возврата за уровень в последних 8 свечах 15m не выявлено";
+  c.falseBreakAssessment=falseBreakAssessment;
   c.diagnosticText="1H: "+c.hourlyContextAssessment+" · Подход: "+c.approachAssessment+" · "+c.falseBreakAssessment;
  }
  if(!candidates.length)return null;
