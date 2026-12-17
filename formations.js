@@ -919,6 +919,54 @@ function evaluateEntrySetup(symbol,base){
    :c.roomRiskRatio>=2?"Запас хода ≥ 2× риска"
    :c.roomRiskRatio>=1?"Запас хода покрывает риск"
    :"Ближайшее препятствие раньше защитного риска";
+
+  // Диагностика контекста и качества подхода. Не участвует в создании сигнала или score.
+  const alignedHourly=c.side==="LONG"?c.hourlyDirection==="Восходящий":c.hourlyDirection==="Нисходящий";
+  const opposingHourly=c.side==="LONG"?c.hourlyDirection==="Нисходящий":c.hourlyDirection==="Восходящий";
+  c.hourlyContextAssessment=alignedHourly?"1H поддерживает направление"
+   :opposingHourly?"1H направлен против входа":"1H боковой / нейтральный";
+  const matchingTrendline=trendlines.find(x=>x.near&&
+   ((c.side==="LONG"&&x.type==="Восходящая")||(c.side==="SHORT"&&x.type==="Нисходящая")));
+  const recent15m=quarter.slice(-4);
+  const recentMove=recent15m.length>=2
+   ?(recent15m[recent15m.length-1].c-recent15m[0].o)/Math.max(recent15m[0].o,1e-12)*100:0;
+  const directionalMove=c.side==="LONG"?recentMove:-recentMove;
+  const avg15mRange=quarter.slice(-21,-1).reduce((sum,x)=>sum+x.h-x.l,0)/20;
+  const lastRange=last.h-last.l;
+  const lastBodyRatio=lastRange>0?Math.abs(last.c-last.o)/lastRange:0;
+  const impulseNow=avg15mRange>0&&lastRange>=avg15mRange*2.5&&volumeRatio>=1.2&&lastBodyRatio>=.6;
+  const distanceFromLevel=Number.isFinite(c.level)&&c.level>0
+   ?Math.abs(c.entryPrice-c.level)/c.level*100:null;
+  c.approachAssessment=matchingTrendline
+   ?"Подход к "+(matchingTrendline.type==="Восходящая"?"восходящей":"нисходящей")+" трендовой 15m"
+   :impulseNow?"Импульсное движение 15m"
+   :distanceFromLevel!=null&&distanceFromLevel>.6&&directionalMove>.8
+    ?"Возможен поздний вход: цена уже прошла "+distanceFromLevel.toFixed(2)+"% от уровня"
+    :"Подход к уровню / рабочей области";
+
+  const zoneLower=Number.isFinite(c.levelLower)?c.levelLower:c.level;
+  const zoneUpper=Number.isFinite(c.levelUpper)?c.levelUpper:c.level;
+  const recentBreakBars=quarter.slice(-8);
+  let falseBreak=false;
+  if(Number.isFinite(zoneLower)&&Number.isFinite(zoneUpper)){
+   for(let i=0;i<recentBreakBars.length-1;i++){
+    const bar=recentBreakBars[i],later=recentBreakBars.slice(i+1);
+    if(c.side==="LONG"){
+     const pierced=bar.h>zoneUpper*1.0015;
+     if(pierced&&later.some(x=>x.c<=zoneUpper)){falseBreak=true;break;}
+    }else{
+     const pierced=bar.l<zoneLower*.9985;
+     if(pierced&&later.some(x=>x.c>=zoneLower)){falseBreak=true;break;}
+    }
+   }
+   const latest=recentBreakBars.at(-1);
+   if(!falseBreak&&latest&&c.side==="LONG"&&latest.h>zoneUpper*1.0015&&latest.c<=zoneUpper)falseBreak=true;
+   if(!falseBreak&&latest&&c.side==="SHORT"&&latest.l<zoneLower*.9985&&latest.c>=zoneLower)falseBreak=true;
+  }
+  c.falseBreakAssessment=falseBreak
+   ?"Есть признак ложного пробоя и возврата за уровень"
+   :"Явного возврата за уровень в последних 8 свечах 15m не выявлено";
+  c.diagnosticText="1H: "+c.hourlyContextAssessment+" · Подход: "+c.approachAssessment+" · "+c.falseBreakAssessment;
  }
  if(!candidates.length)return null;
  candidates.sort((a,b)=>b.score-a.score);
@@ -979,7 +1027,7 @@ function renderEntrySetups(){
   const progressText=progress
    ?" · Наблюдение: "+progress.bars+" закрытых 15m · MAE "+progress.maePercent.toFixed(2)+"% · MFE "+progress.mfePercent.toFixed(2)+"%"+(progress.minutesToRetest!=null?" · до ретеста "+progress.minutesToRetest+" мин.":"")
    :"";
-  const reason=s.reason+(hasFreshness?" · Текущая цена: "+price(s.currentPrice)+" · Отклонение: "+s.entryDeviationPercent.toFixed(2)+"%":"")+progressText+" · Сигналу: "+ageMinutes+" мин.";
+  const reason=s.reason+(hasFreshness?" · Текущая цена: "+price(s.currentPrice)+" · Отклонение: "+s.entryDeviationPercent.toFixed(2)+"%":"")+(s.diagnosticText?" · "+s.diagnosticText:"")+progressText+" · Сигналу: "+ageMinutes+" мин.";
   const currentReference=Number.isFinite(s.currentPrice)?s.currentPrice:s.entryPrice;
   const classifyObstacle=x=>{
    if(!Number.isFinite(currentReference)||currentReference<=0)return "unknown";
