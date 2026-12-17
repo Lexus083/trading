@@ -916,12 +916,20 @@ function renderEntrySetups(){
   const obstacleText=(s.obstaclePrices||[]).map(x=>price(x.price)+" ("+x.distancePercent.toFixed(2)+"%, "+x.source+")").join(" / ");
   const nearestObstacle=s.obstaclePrices?.[0]||null;
   const currentReference=Number.isFinite(s.currentPrice)?s.currentPrice:s.entryPrice;
-  const obstaclePassed=nearestObstacle&&Number.isFinite(currentReference)
-   ?(s.side==="LONG"?currentReference>=nearestObstacle.price:currentReference<=nearestObstacle.price):false;
+  const currentRoomPercent=nearestObstacle&&Number.isFinite(currentReference)&&currentReference>0
+   ?(s.side==="LONG"?(nearestObstacle.price-currentReference):(currentReference-nearestObstacle.price))/currentReference*100:null;
+  const obstaclePassed=currentRoomPercent!=null&&currentRoomPercent<=0;
   const obstacleStatus=nearestObstacle
    ?(obstaclePassed?" · Препятствие уже пройдено текущей ценой":" · Препятствие ещё впереди")
    :"";
-  const room=s.roomMinPercent==null?"Нет данных":("мин. "+s.roomMinPercent.toFixed(2)+"% · ср. "+s.roomAvgPercent.toFixed(2)+"% · макс. "+s.roomMaxPercent.toFixed(2)+"% · "+s.obstacleCount+" ур."+(obstacleText?" · "+obstacleText:""))+obstacleStatus;
+  const roomChange=currentRoomPercent!=null&&Number.isFinite(nearestObstacle.distancePercent)
+   ?currentRoomPercent-nearestObstacle.distancePercent:null;
+  const signedPercent=value=>(value>0?"+":"")+value.toFixed(2)+"%";
+  const currentRoomText=nearestObstacle&&currentRoomPercent!=null
+   ?" · Уровень: "+price(nearestObstacle.price)+" · до уровня сейчас: "+signedPercent(currentRoomPercent)
+    +(roomChange!=null?" · изменение запаса: "+(roomChange>0?"+":"")+roomChange.toFixed(2)+" п.п.":"")
+   :"";
+  const room=s.roomMinPercent==null?"Нет данных":("мин. "+s.roomMinPercent.toFixed(2)+"% · ср. "+s.roomAvgPercent.toFixed(2)+"% · макс. "+s.roomMaxPercent.toFixed(2)+"% · "+s.obstacleCount+" ур."+(obstacleText?" · "+obstacleText:""))+currentRoomText+obstacleStatus;
   const roomRisk=s.roomRiskRatio==null?"":(" · "+s.roomRiskAssessment+" · ход/риск "+s.roomRiskRatio.toFixed(2)+"×");
   const risk=s.protectionRiskPercent==null?"Защитный уровень не найден"
    :s.protectionRiskPercent.toFixed(2)+"% · "+price(s.protection.price)+" ("+s.protection.source+") · "+s.protectionDistanceStatus+roomRisk;
