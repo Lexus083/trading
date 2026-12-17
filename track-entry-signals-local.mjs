@@ -74,7 +74,7 @@ function pct(value) {
 async function readActiveEvents() {
   const url = new URL(`${SUPABASE_URL}/rest/v1/entry_signal_events`);
   url.search = new URLSearchParams({
-    select: "id,symbol,side,entry_price,signal_time,tracking_started_at,level,level_lower,level_upper,tracking_last_candle_time,tracking_candles_count,mae_percent,mfe_percent,max_favorable_price,max_adverse_price,first_retest_at,retest_held",
+    select: "id,symbol,side,entry_price,signal_time,created_at,tracking_started_at,level,level_lower,level_upper,tracking_last_candle_time,tracking_candles_count,mae_percent,mfe_percent,max_favorable_price,max_adverse_price,first_retest_at,retest_held",
     tracking_status: "eq.active",
     order: "signal_time.asc",
     limit: "500",
@@ -129,8 +129,10 @@ async function patchEvent(id, values) {
 function calculateEvent(event, candles, now) {
   const entry = Number(event.entry_price);
   const signalTime = new Date(event.signal_time).getTime();
+  const createdAt = new Date(event.created_at || event.signal_time).getTime();
+  const observationStart = createdAt;
 
-  if (!Number.isFinite(entry) || entry <= 0 || !Number.isFinite(signalTime)) {
+  if (!Number.isFinite(entry) || entry <= 0 || !Number.isFinite(signalTime) || !Number.isFinite(observationStart)) {
     return {
       tracking_status: "error",
       tracking_error: "Invalid entry price or signal time",
@@ -156,7 +158,7 @@ function calculateEvent(event, candles, now) {
 
   for (const candle of candles) {
     if (lastCandleTime != null && candle.openTime <= lastCandleTime) continue;
-    if (candle.openTime < signalTime) continue;
+    // Учитываем только свечи, которые открылись не раньше фактического создания сигнала.\n    // Свеча, уже шедшая в момент создания записи, исключается целиком.\n    if (candle.openTime < Math.ceil(observationStart / (15 * 60 * 1000)) * (15 * 60 * 1000)) continue;
 
     const favorable = isLong
       ? (candle.high - entry) / entry * 100
@@ -187,7 +189,7 @@ function calculateEvent(event, candles, now) {
   }
 
   const patch = {
-    tracking_started_at: event.tracking_started_at || new Date(signalTime).toISOString(),
+    tracking_started_at: event.tracking_started_at || new Date(observationStart).toISOString(),
     tracking_updated_at: new Date(now).toISOString(),
     tracking_last_candle_time: lastCandleTime,
     tracking_candles_count: count,
@@ -200,7 +202,7 @@ function calculateEvent(event, candles, now) {
     tracking_error: null,
   };
 
-  if (now - signalTime >= OBSERVATION_MS) {
+  if (now - observationStart >= OBSERVATION_MS) {
     patch.tracking_status = "complete";
     patch.tracking_completed_at = new Date(now).toISOString();
   }
@@ -233,12 +235,12 @@ async function main() {
 
   const groups = new Map();
   for (const event of events) {
-    const signalTime = new Date(event.signal_time).getTime();
+    const observationStart = new Date(event.created_at || event.signal_time).getTime();
     // Даже если прошло 24 часа, сначала загружаем и обрабатываем доступные
     // закрытые свечи. calculateEvent завершит наблюдение только после расчёта.
     const start = Number(event.tracking_last_candle_time) > 0
       ? Number(event.tracking_last_candle_time) + 1
-      : signalTime;
+      : Math.ceil(observationStart / (15 * 60 * 1000)) * (15 * 60 * 1000);
     const list = groups.get(event.symbol) || [];
     list.push({ event, start });
     groups.set(event.symbol, list);
@@ -255,7 +257,7 @@ async function main() {
       for (const { event } of items) {
         try {
           const eventCandles = candles.filter((c) =>
-            c.openTime >= new Date(event.signal_time).getTime() &&
+            c.openTime >= Math.ceil(new Date(event.created_at || event.signal_time).getTime() / (15 * 60 * 1000)) * (15 * 60 * 1000) &&
             (Number(event.tracking_last_candle_time) <= 0 ||
               c.openTime > Number(event.tracking_last_candle_time))
           );
