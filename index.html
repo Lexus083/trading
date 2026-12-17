@@ -311,10 +311,36 @@
         </div>
         <p class="volume-footnote">Проценты в пороговых столбцах показывают долю завершённых сигналов, достигших соответствующего движения в течение 24 часов. MFE/MAE — отношение средних благоприятного и неблагоприятного движений, не доходность сделки.</p>
       </section>
+      <section class="statistics-analytics">
+        <div class="statistics-analytics-heading">
+          <h3>Результаты сценариев</h3>
+          <span id="statisticsScenarioStatus">Отмена фиксируется по закрытию 15m за уровнем инвалидации. Активные сценарии не считаются успешными.</span>
+        </div>
+        <div class="statistics-table-wrap">
+          <table class="statistics-table statistics-analytics-table">
+            <thead><tr><th>Группа</th><th>Всего</th><th>Активны</th><th>Отменены</th><th>Недоступны</th><th>Доля отмен среди оцениваемых</th><th>Среднее изменение при отмене</th></tr></thead>
+            <tbody id="statisticsScenarioBody"><tr><td colspan="7" class="volume-empty">Ожидание данных...</td></tr></tbody>
+          </table>
+        </div>
+        <p class="volume-footnote">Доля отмен — отношение отменённых сценариев к сумме активных и отменённых. Это не процент убыточных сделок: фактическое исполнение ордеров и закрытие позиций приложению неизвестны.</p>
+      </section>
+      <section class="statistics-analytics">
+        <div class="statistics-analytics-heading">
+          <h3>Эффективность формаций · завершённые наблюдения</h3>
+          <span id="statisticsFormationStatus">Сравнение только по сигналам с полными 24-часовыми MAE/MFE.</span>
+        </div>
+        <div class="statistics-table-wrap">
+          <table class="statistics-table statistics-analytics-table">
+            <thead><tr><th>Формация</th><th>Направление</th><th>Сигналов</th><th>Средний MAE</th><th>Средний MFE</th><th>MFE ≥ 1%</th><th>MFE ≥ 2%</th><th>MFE / MAE</th></tr></thead>
+            <tbody id="statisticsFormationBody"><tr><td colspan="8" class="volume-empty">Ожидание данных...</td></tr></tbody>
+          </table>
+        </div>
+        <p class="volume-footnote">Малые выборки не дают надёжного рейтинга. Сравнение описывает исторические движения цены и не является доходностью стратегии.</p>
+      </section>
       <div class="statistics-table-wrap">
         <table class="statistics-table">
-          <thead><tr><th>Время</th><th>Актив</th><th>Направление</th><th>Формация</th><th>Цена входа</th><th>Оценка</th><th>Контекст D</th><th>Контекст 1H</th><th>MAE</th><th>MFE</th><th>Первый ретест</th><th>Ретест</th><th>Наблюдение</th><th>Статус Telegram</th><th>Подтверждение</th></tr></thead>
-          <tbody id="statisticsBody"><tr><td colspan="15" class="volume-empty">Загрузка...</td></tr></tbody>
+          <thead><tr><th>Время</th><th>Актив</th><th>Направление</th><th>Формация</th><th>Цена входа</th><th>Оценка</th><th>Контекст D</th><th>Контекст 1H</th><th>MAE</th><th>MFE</th><th>Первый ретест</th><th>Ретест</th><th>Наблюдение</th><th>Сценарий</th><th>Изменение при отмене</th><th>Статус Telegram</th><th>Подтверждение</th></tr></thead>
+          <tbody id="statisticsBody"><tr><td colspan="17" class="volume-empty">Загрузка...</td></tr></tbody>
         </table>
       </div>
       <p class="volume-footnote">Здесь отображаются сохранённые сигналы из Supabase, включая отправленные в Telegram. Наблюдение ведётся по закрытым 15m свечам в течение 24 часов после сигнала. MAE — максимальное движение против входа, MFE — максимальное движение в пользу входа. Временный откат сам по себе не отменяет сигнал.</p>
