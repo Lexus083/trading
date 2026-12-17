@@ -4834,6 +4834,94 @@ async function handleChartClick(param) {
     }
   }
 
+  function renderScenarioAnalytics(rows) {
+    const target = $("statisticsScenarioBody");
+    if (!target) return;
+    const groups = [
+      { label: "Все", rows },
+      { label: "LONG", rows: rows.filter(row => row.side === "LONG") },
+      { label: "SHORT", rows: rows.filter(row => row.side === "SHORT") }
+    ];
+    const fmt = value => value == null || !Number.isFinite(value) ? "—" : value.toFixed(2) + "%";
+    target.innerHTML = "";
+    if (!rows.length) {
+      target.innerHTML = '<tr><td colspan="7" class="volume-empty">Нет сигналов за выбранные фильтры.</td></tr>';
+      $("statisticsScenarioStatus").textContent = "Нет данных.";
+      return;
+    }
+    for (const group of groups) {
+      const active = group.rows.filter(row => row.scenario_status === "active").length;
+      const invalidated = group.rows.filter(row => row.scenario_status === "invalidated").length;
+      const unavailable = group.rows.filter(row => row.scenario_status === "unavailable" || !row.scenario_status).length;
+      const evaluable = active + invalidated;
+      const cancellationRate = evaluable ? invalidated / evaluable * 100 : null;
+      const results = group.rows
+        .filter(row => row.scenario_status === "invalidated" && row.scenario_result_percent != null && Number.isFinite(Number(row.scenario_result_percent)))
+        .map(row => Number(row.scenario_result_percent));
+      const averageResult = results.length ? results.reduce((sum, value) => sum + value, 0) / results.length : null;
+      const values = [group.label, String(group.rows.length), String(active), String(invalidated), String(unavailable),
+        cancellationRate == null ? "—" : cancellationRate.toFixed(1) + "%", fmt(averageResult)];
+      const tr = document.createElement("tr");
+      values.forEach((value, index) => {
+        const td = document.createElement("td");
+        td.textContent = value;
+        if (index === 0) td.style.fontWeight = "700";
+        tr.appendChild(td);
+      });
+      target.appendChild(tr);
+    }
+    const evaluable = rows.filter(row => row.scenario_status === "active" || row.scenario_status === "invalidated").length;
+    $("statisticsScenarioStatus").textContent =
+      "Сценариев с уровнем инвалидации: " + evaluable + " · без пригодных данных: " +
+      rows.filter(row => row.scenario_status === "unavailable" || !row.scenario_status).length +
+      ". Доля отмен не является win rate.";
+  }
+
+  function renderFormationAnalytics(rows) {
+    const target = $("statisticsFormationBody");
+    if (!target) return;
+    const completed = rows.filter(row =>
+      row.tracking_status === "complete" &&
+      row.mae_percent != null && row.mfe_percent != null &&
+      Number.isFinite(Number(row.mae_percent)) &&
+      Number.isFinite(Number(row.mfe_percent))
+    );
+    target.innerHTML = "";
+    if (!completed.length) {
+      target.innerHTML = '<tr><td colspan="8" class="volume-empty">Пока нет завершённых 24-часовых наблюдений.</td></tr>';
+      $("statisticsFormationStatus").textContent = "Для сравнения формаций нужны завершённые 24-часовые наблюдения.";
+      return;
+    }
+    const buckets = new Map();
+    for (const row of completed) {
+      const key = (row.formation || "Формация не указана") + "|" + (row.side || "—");
+      if (!buckets.has(key)) buckets.set(key, { formation: row.formation || "Формация не указана", side: row.side || "—", rows: [] });
+      buckets.get(key).rows.push(row);
+    }
+    const groups = [...buckets.values()].sort((a, b) => b.rows.length - a.rows.length || a.formation.localeCompare(b.formation, "ru"));
+    const avg = (items, key) => items.reduce((sum, row) => sum + Number(row[key]), 0) / items.length;
+    const hit = (items, threshold) => items.filter(row => Number(row.mfe_percent) >= threshold).length / items.length * 100;
+    const fmt = value => Number.isFinite(value) ? value.toFixed(2) + "%" : "—";
+    for (const group of groups) {
+      const mae = avg(group.rows, "mae_percent");
+      const mfe = avg(group.rows, "mfe_percent");
+      const values = [group.formation, group.side, String(group.rows.length), fmt(mae), fmt(mfe),
+        hit(group.rows, 1).toFixed(1) + "%", hit(group.rows, 2).toFixed(1) + "%",
+        mae > 0 ? (mfe / mae).toFixed(2) + "x" : "—"];
+      const tr = document.createElement("tr");
+      values.forEach((value, index) => {
+        const td = document.createElement("td");
+        td.textContent = value;
+        if (index === 0) td.style.fontWeight = "700";
+        tr.appendChild(td);
+      });
+      target.appendChild(tr);
+    }
+    $("statisticsFormationStatus").textContent =
+      "Завершённых наблюдений: " + completed.length + " · групп формация/направление: " + groups.length +
+      ". Сортировка по количеству наблюдений; учитывайте размер каждой выборки.";
+  }
+
   function renderStatistics() {
     const rows = getFilteredStatistics();
     const longs = rows.filter(x => x.side === "LONG").length;
@@ -4844,16 +4932,19 @@ async function handleChartClick(param) {
     $("statisticsShort").textContent = String(shorts);
     $("statisticsScore").textContent = scores.length ? (scores.reduce((a,b)=>a+b,0)/scores.length).toFixed(1)+"/100" : "—";
     renderStatisticsAnalytics(rows);
+    renderScenarioAnalytics(rows);
+    renderFormationAnalytics(rows);
     const body = $("statisticsBody");
     if (!body) return;
     body.innerHTML = "";
     if (!rows.length) {
-      body.innerHTML = '<tr><td colspan="15" class="volume-empty">За выбранный период сохранённых сигналов нет.</td></tr>';
+      body.innerHTML = '<tr><td colspan="17" class="volume-empty">За выбранный период сохранённых сигналов нет.</td></tr>';
       return;
     }
     for (const item of rows) {
       const tr = document.createElement("tr");
       const trackingLabel = item.tracking_status === "active" ? "Наблюдение" : item.tracking_status === "complete" ? "Завершено" : item.tracking_status === "error" ? "Ошибка" : (item.tracking_status || "—");
+      const scenarioLabel = item.scenario_status === "active" ? "Активен" : item.scenario_status === "invalidated" ? "Отменён" : item.scenario_status === "unavailable" ? "Нет уровня" : "—";
       const values = [
         item.signal_time ? new Date(item.signal_time).toLocaleString("ru-RU") : "—",
         item.symbol || "—", item.side || "—", item.formation || "—",
@@ -4864,7 +4955,9 @@ async function handleChartClick(param) {
         item.mfe_percent == null ? "—" : Number(item.mfe_percent).toFixed(2)+"%",
         item.first_retest_at ? new Date(item.first_retest_at).toLocaleString("ru-RU") : "—",
         item.retest_held == null ? "—" : item.retest_held ? "Удержан" : "Не подтверждён",
-        trackingLabel, item.status || "—", item.reason || "—"
+        trackingLabel, scenarioLabel,
+        item.scenario_result_percent == null ? "—" : Number(item.scenario_result_percent).toFixed(2) + "%",
+        item.status || "—", item.reason || "—"
       ];
       values.forEach((value,index) => {
         const td=document.createElement("td"); td.textContent=value;
@@ -4880,7 +4973,7 @@ async function handleChartClick(param) {
     if (statisticsLoading) return;
     if (!supabaseClient || !currentUser) {
       $("statisticsStatus").textContent = "Войдите в CryptoChart, чтобы загрузить сохранённые сигналы.";
-      $("statisticsBody").innerHTML = '<tr><td colspan="10" class="volume-empty">Требуется авторизация.</td></tr>';
+      $("statisticsBody").innerHTML = '<tr><td colspan="17" class="volume-empty">Требуется авторизация.</td></tr>';
       return;
     }
     statisticsLoading = true;
@@ -4890,7 +4983,7 @@ async function handleChartClick(param) {
       const pageSize = 1000;
       for (let from=0; ; from+=pageSize) {
         const {data,error}=await supabaseClient.from("entry_signal_events")
-          .select("id,symbol,side,signal_type,formation,entry_price,score,daily_direction,hourly_direction,reason,signal_time,status,created_at,sent_at,level,level_lower,level_upper,room_min_percent,protection_risk_percent,tracking_status,tracking_updated_at,tracking_candles_count,mae_percent,mfe_percent,first_retest_at,retest_held,tracking_error")
+          .select("id,symbol,side,signal_type,formation,entry_price,score,daily_direction,hourly_direction,reason,signal_time,status,created_at,sent_at,level,level_lower,level_upper,invalidation_level,scenario_status,scenario_invalidated_at,scenario_invalidation_price,scenario_result_percent,room_min_percent,protection_risk_percent,tracking_status,tracking_updated_at,tracking_candles_count,mae_percent,mfe_percent,first_retest_at,retest_held,tracking_error")
           .eq("user_id",currentUser.id).order("signal_time",{ascending:false})
           .range(from,from+pageSize-1);
         if(error)throw error;
@@ -4903,7 +4996,7 @@ async function handleChartClick(param) {
     } catch(error) {
       console.error("Statistics load failed:",error);
       $("statisticsStatus").textContent="Не удалось загрузить статистику: "+(error.message||error);
-      $("statisticsBody").innerHTML='<tr><td colspan="10" class="volume-empty">Ошибка загрузки. Проверьте подключение и права доступа.</td></tr>';
+      $("statisticsBody").innerHTML='<tr><td colspan="17" class="volume-empty">Ошибка загрузки. Проверьте подключение и права доступа.</td></tr>';
     } finally { statisticsLoading=false; }
   }
 
@@ -4912,7 +5005,7 @@ async function handleChartClick(param) {
       "Время сигнала":x.signal_time||"", "Актив":x.symbol||"", "Направление":x.side||"",
       "Тип сигнала":x.signal_type||"", "Формация":x.formation||"", "Цена входа":x.entry_price??"",
       "Оценка":x.score??"", "Контекст D":x.daily_direction||"", "Контекст 1H":x.hourly_direction||"",
-      "Подтверждение":x.reason||"", "Уровень":x.level??"", "Нижняя граница зоны":x.level_lower??"", "Верхняя граница зоны":x.level_upper??"", "Запас хода %":x.room_min_percent??"", "Риск до защиты %":x.protection_risk_percent??"", "MAE %":x.mae_percent??"", "MFE %":x.mfe_percent??"", "Первый ретест":x.first_retest_at||"", "Ретест удержан":x.retest_held??"", "Статус наблюдения":x.tracking_status||"", "Свечей 15m":x.tracking_candles_count??0, "Ошибка наблюдения":x.tracking_error||"", "Статус Telegram":x.status||"", "Создан":x.created_at||"", "Отправлен":x.sent_at||""
+      "Подтверждение":x.reason||"", "Уровень":x.level??"", "Нижняя граница зоны":x.level_lower??"", "Верхняя граница зоны":x.level_upper??"", "Запас хода %":x.room_min_percent??"", "Риск до защиты %":x.protection_risk_percent??"", "MAE %":x.mae_percent??"", "MFE %":x.mfe_percent??"", "Уровень инвалидации":x.invalidation_level??"", "Статус сценария":x.scenario_status||"", "Время отмены":x.scenario_invalidated_at||"", "Цена отмены":x.scenario_invalidation_price??"", "Изменение при отмене %":x.scenario_result_percent??"", "Первый ретест":x.first_retest_at||"", "Ретест удержан":x.retest_held??"", "Статус наблюдения":x.tracking_status||"", "Свечей 15m":x.tracking_candles_count??0, "Ошибка наблюдения":x.tracking_error||"", "Статус Telegram":x.status||"", "Создан":x.created_at||"", "Отправлен":x.sent_at||""
     }));
   }
 
