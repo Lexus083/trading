@@ -4709,11 +4709,11 @@ async function handleChartClick(param) {
   }
 
   function isVolumeTab(tab = activeMainTab) {
-    return ["volume1000", "volume500", "volume100"].includes(tab);
+    return tab === "volume500";
   }
 
   function getVolumeThreshold(tab = activeMainTab) {
-    return tab === "volume1000" ? 1000 : tab === "volume500" ? 500 : 100;
+    return 500;
   }
 
   function stopVolumeSignalTitleAlert() {
@@ -5034,7 +5034,7 @@ async function handleChartClick(param) {
   }
 
   function setMainTab(tab) {
-    activeMainTab = ["alerts", "volume1000", "volume500", "volume100", "formations", "entries", "statistics"].includes(tab)
+    activeMainTab = ["alerts", "volume500", "formations", "entries", "statistics"].includes(tab)
       ? tab
       : "chart";
 
