@@ -838,6 +838,14 @@ function evaluateEntrySetup(symbol,base){
   c.obstaclePrices=nearestThree.map(x=>({price:x.zoneLower===x.zoneUpper?x.price:c.side==="LONG"?x.zoneLower:x.zoneUpper,source:x.source,touches:x.touches,distancePercent:x.distancePercent}));
   c.protection=protectionFor(c.side,c.entryPrice);
   c.protectionRiskPercent=c.protection?.distancePercent??null;
+  // Диагностическое соотношение запаса хода до препятствия к риску до защитного уровня.
+  // Не влияет на формирование, направление или оценку сигнала.
+  c.roomRiskRatio=c.roomMinPercent!=null&&c.protectionRiskPercent>0
+   ?c.roomMinPercent/c.protectionRiskPercent:null;
+  c.roomRiskAssessment=c.roomRiskRatio==null?"Недостаточно данных"
+   :c.roomRiskRatio>=2?"Запас хода ≥ 2× риска"
+   :c.roomRiskRatio>=1?"Запас хода покрывает риск"
+   :"Ближайшее препятствие раньше защитного риска";
  }
  if(!candidates.length)return null;
  candidates.sort((a,b)=>b.score-a.score);
@@ -901,7 +909,8 @@ function renderEntrySetups(){
   const reason=s.reason+(hasFreshness?" · Текущая цена: "+price(s.currentPrice)+" · Отклонение: "+s.entryDeviationPercent.toFixed(2)+"%":"")+progressText+" · Сигналу: "+ageMinutes+" мин.";
   const obstacleText=(s.obstaclePrices||[]).map(x=>price(x.price)+" ("+x.distancePercent.toFixed(2)+"%, "+x.source+")").join(" / ");
   const room=s.roomMinPercent==null?"Нет данных":("мин. "+s.roomMinPercent.toFixed(2)+"% · ср. "+s.roomAvgPercent.toFixed(2)+"% · макс. "+s.roomMaxPercent.toFixed(2)+"% · "+s.obstacleCount+" ур."+(obstacleText?" · "+obstacleText:""));
-  const risk=s.protectionRiskPercent==null?"Защитный уровень не найден":s.protectionRiskPercent.toFixed(2)+"% · "+price(s.protection.price)+" ("+s.protection.source+")";
+  const roomRisk=s.roomRiskRatio==null?"":(" · "+s.roomRiskAssessment+" · ход/риск "+s.roomRiskRatio.toFixed(2)+"×");
+  const risk=s.protectionRiskPercent==null?"Защитный уровень не найден":s.protectionRiskPercent.toFixed(2)+"% · "+price(s.protection.price)+" ("+s.protection.source+")"+roomRisk;
   const vals=[s.symbol,s.side,stageLabel,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.levelStrength+" ("+s.levelStrengthSource+")",room,risk,s.score+"/100",reason];
   const labels=["Актив","Направление","Стадия","Формация","Контекст D","Контекст 1H","Цена входа","Сила уровня","Запас хода","Риск до защиты","Оценка","Подтверждение"];
   vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;td.dataset.label=labels[i];if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=(s.entryStatus==="invalidated"||s.entryStatus==="against"||s.entryStatus==="moved")?"entry-stage-prep":"entry-stage-watch";if(i===10&&s.score>=75)td.classList.add("entry-score-high");if(i===11)td.classList.add("entry-details");tr.appendChild(td);});
