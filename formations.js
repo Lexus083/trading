@@ -38,7 +38,8 @@ function requestBinance(path){
    }
    throw new Error("Binance HTTP "+response.status+(detail?": "+detail:""));
   }
-  const error=new Error("Binance HTTP 429: лимит запросов. Очередь остановлена после повторных попыток.");
+  restPaused=true;
+  const error=new Error("Binance HTTP 429: лимит запросов. REST временно остановлен после повторных попыток.");
   error.rateLimited=true;
   throw error;
  });
@@ -46,7 +47,7 @@ function requestBinance(path){
  return task;
 }
 async function refreshLivePrices(){
- if(livePriceRefreshBusy||!symbols.length)return;
+ if(livePriceRefreshBusy||!symbols.length||restPaused)return;
  livePriceRefreshBusy=true;
  try{
   const rows=await requestBinance("/fapi/v1/ticker/price");
@@ -74,7 +75,7 @@ async function refreshLivePrices(){
  finally{livePriceRefreshBusy=false;}
 }
 async function refresh24hVolumes(){
- if(volumeRefreshBusy)return;
+ if(volumeRefreshBusy||restPaused)return;
  volumeRefreshBusy=true;
  const path="/fapi/v1/ticker/24hr";
  let error;
@@ -1319,37 +1320,52 @@ async function syncLatestCandles(){
  status("Синхронизация свечей завершена · обновлено пар: "+updated+" / "+symbols.length+(failed?" · ошибок: "+failed:""));
 }
 async function seed(){
- if(seeding)return;seeding=true;let done=0,failed=0;
+ if(seeding)return;
+ seeding=true;
+ let done=0,failed=0;
  let seedSymbols=[...symbols];
  try{
   const tickers=await requestBinance("/fapi/v1/ticker/24hr");
   const liquid=new Set((Array.isArray(tickers)?tickers:[])
    .filter(x=>Number(x.quoteVolume||0)>=10000000)
    .map(x=>x.symbol));
+  for(const item of tickers||[]){
+   const value=Number(item.quoteVolume);
+   if(item.symbol&&Number.isFinite(value))quoteVolumes.set(item.symbol,value);
+  }
   seedSymbols=symbols.filter(symbol=>liquid.has(symbol));
-  status("История 5m: отобрано "+seedSymbols.length+" из "+symbols.length+" пар по обороту ≥10 млн USDT.");
+  status("История: отобрано "+seedSymbols.length+" из "+symbols.length+" пар по обороту ≥10 млн USDT. Запросы выполняются последовательно.");
  }catch(error){
-  console.warn("Liquidity filter unavailable; limiting initial history seed:",error);
-  seedSymbols=symbols.slice(0,100);
+  console.warn("Liquidity filter unavailable; initial history seed stopped:",error);
+  seeding=false;
+  status("Не удалось получить список ликвидных пар. Историческая загрузка остановлена; WebSocket продолжает работу.");
+  return;
  }
  for(const symbol of seedSymbols){
-  try{const rows=await getHistory(symbol),map=new Map(rows.map(r=>[+r[0],{t:+r[0],o:+r[1],h:+r[2],l:+r[3],c:+r[4],v:+r[7],closed:+r[6]<Date.now()}]));try{dailyHistory.set(symbol,await getDailyHistory(symbol));}catch(dailyError){console.warn("Daily context unavailable:",symbol,dailyError);dailyHistory.set(symbol,[]);}
-   (history.get(symbol)||[]).forEach(c=>map.set(c.t,c));history.set(symbol,[...map.values()].sort((a,b)=>a.t-b.t).slice(-LIMIT));
-  }catch(e){
-   failed++;console.warn("Formation seed failed:",symbol,e);
-   if(e.rateLimited||restPaused){
-    status("REST-загрузка остановлена: Binance ограничил запросы (418/429). WebSocket продолжает обновления.");
+  try{
+   const rows=await getHistory(symbol);
+   const map=new Map(rows.map(r=>[+r[0],{t:+r[0],o:+r[1],h:+r[2],l:+r[3],c:+r[4],v:+r[7],closed:+r[6]<Date.now()}]));
+   try{dailyHistory.set(symbol,await getDailyHistory(symbol));}
+   catch(dailyError){console.warn("Daily context unavailable:",symbol,dailyError);dailyHistory.set(symbol,[]);}
+   (history.get(symbol)||[]).forEach(c=>map.set(c.t,c));
+   history.set(symbol,[...map.values()].sort((a,b)=>a.t-b.t).slice(-LIMIT));
+  }catch(error){
+   failed++;
+   console.warn("Formation seed failed:",symbol,error);
+   if(error.rateLimited||restPaused){
+    status("REST-загрузка приостановлена из-за лимита Binance. Новые свечи продолжают поступать через WebSocket.");
     break;
    }
   }
-  done++;if(done%10===0||done===seedSymbols.length)status("История: "+done+" / "+seedSymbols.length+(failed?" · ошибок "+failed:"")+" · WebSocket обновляет новые свечи");
-  analyze(symbol,true);await wait(500);
+  done++;
+  if(done%10===0||done===seedSymbols.length)status("История: "+done+" / "+seedSymbols.length+(failed?" · ошибок "+failed:"")+" · WebSocket обновляет новые свечи");
+  analyze(symbol,true);
+  await wait(500);
  }
- seeding=false;renderEntrySetups();
+ seeding=false;
+ renderEntrySetups();
  if(!restPaused){
-  status("Сканирование активно · "+(seedSymbols.length-failed)+" ликвидных пар · WebSocket + контрольная синхронизация 5m");
-  syncLatestCandles();
-  setInterval(syncLatestCandles,5*60*1000);
+  status("Сканирование активно · "+(done-failed)+" ликвидных пар · WebSocket обновляет 5m свечи");
  }
 }
 function refreshAllEntrySetups(){
