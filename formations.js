@@ -914,7 +914,6 @@ function renderEntrySetups(){
    :"";
   const reason=s.reason+(hasFreshness?" · Текущая цена: "+price(s.currentPrice)+" · Отклонение: "+s.entryDeviationPercent.toFixed(2)+"%":"")+progressText+" · Сигналу: "+ageMinutes+" мин.";
   const obstacleText=(s.obstaclePrices||[]).map(x=>price(x.price)+" ("+x.distancePercent.toFixed(2)+"%, "+x.source+")").join(" / ");
-  const room=s.roomMinPercent==null?"Нет данных":("мин. "+s.roomMinPercent.toFixed(2)+"% · ср. "+s.roomAvgPercent.toFixed(2)+"% · макс. "+s.roomMaxPercent.toFixed(2)+"% · "+s.obstacleCount+" ур."+(obstacleText?" · "+obstacleText:""))+obstacleStatus;
   const nearestObstacle=s.obstaclePrices?.[0]||null;
   const currentReference=Number.isFinite(s.currentPrice)?s.currentPrice:s.entryPrice;
   const obstaclePassed=nearestObstacle&&Number.isFinite(currentReference)
@@ -922,6 +921,7 @@ function renderEntrySetups(){
   const obstacleStatus=nearestObstacle
    ?(obstaclePassed?" · Препятствие уже пройдено текущей ценой":" · Препятствие ещё впереди")
    :"";
+  const room=s.roomMinPercent==null?"Нет данных":("мин. "+s.roomMinPercent.toFixed(2)+"% · ср. "+s.roomAvgPercent.toFixed(2)+"% · макс. "+s.roomMaxPercent.toFixed(2)+"% · "+s.obstacleCount+" ур."+(obstacleText?" · "+obstacleText:""))+obstacleStatus;
   const roomRisk=s.roomRiskRatio==null?"":(" · "+s.roomRiskAssessment+" · ход/риск "+s.roomRiskRatio.toFixed(2)+"×");
   const risk=s.protectionRiskPercent==null?"Защитный уровень не найден"
    :s.protectionRiskPercent.toFixed(2)+"% · "+price(s.protection.price)+" ("+s.protection.source+") · "+s.protectionDistanceStatus+roomRisk;
