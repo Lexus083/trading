@@ -135,6 +135,12 @@ button {
   gap: 5px;
 }
 
+.toolbar input,
+.toolbar select {
+  min-height: 32px;
+  padding: 6px 9px;
+}
+
 .market-select label,
 .toolbar-label {
   color: var(--muted);
@@ -143,8 +149,8 @@ button {
 
 input,
 select {
-  min-height: 32px;
-  padding: 6px 9px;
+  min-height: 36px;
+  padding: 8px 10px;
   color: var(--text);
   background: var(--input);
   border: 1px solid var(--border);
@@ -1139,10 +1145,14 @@ select:focus {
 .entry-score-high { color: var(--green); font-weight: 800; }
 @media (max-width: 1000px) {
  .entries-table tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+ .entries-table tbody td.entry-details { grid-column: 1 / 3; grid-row: 5; }
+ .entries-table tbody td.entry-diagnostics { grid-column: 3; grid-row: 1 / 6; }
 }
 @media (max-width: 680px) {
  .entries-table tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 6px; }
  .entries-table tbody td { padding: 8px; }
+ .entries-table tbody td.entry-details { grid-column: 1 / -1; grid-row: auto; }
+ .entries-table tbody td.entry-diagnostics { grid-column: 1 / -1; grid-row: auto; border-left: 0; border-top: 1px solid var(--border); }
  .entries-heading, .entries-summary { align-items: flex-start; flex-wrap: wrap; }
 }
 @media (max-width: 760px) { .entries-heading { align-items: flex-start; } }
