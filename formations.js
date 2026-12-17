@@ -4,29 +4,46 @@ const TFS=[["5m",300000],["15m",900000],["30m",1800000],["1h",3600000],["2h",720
 const LIMIT=1000, BASE=300000, history=new Map(), signals=[], lastRun=new Map(), emitted=new Map(), sockets=[];
 const quoteVolumes=new Map(), dailyHistory=new Map(), livePrices=new Map();
 let livePriceRefreshBusy=false, livePriceTimer=null;
+let binanceQueue=Promise.resolve(),lastBinanceRequestAt=0;
 let symbols=[], started=false, seeding=false, generation=0, volumeRefreshBusy=false, entryRenderTimer=null, entryRefreshBusy=false, formationRenderTimer=null, restPaused=false;
 const $=id=>document.getElementById(id), wait=ms=>new Promise(r=>setTimeout(r,ms));
 const price=v=>Number(v).toLocaleString("ru-RU",{maximumFractionDigits:v>=1000?2:v>=1?5:8});
 const volume=v=>Number(v||0).toLocaleString("ru-RU",{notation:"compact",maximumFractionDigits:2});
 function status(s){if($("formationsStatus"))$("formationsStatus").textContent=s;}
-async function requestBinance(path){
- if(restPaused)throw new Error("Binance REST временно приостановлен после ограничения 418/429.");
- const url=(location.hostname==="localhost"||location.hostname==="127.0.0.1")
-  ?"/api/binance"+path
-  :"https://fapi.binance.com"+path;
- const response=await fetch(url,{cache:"no-store"});
- if(!response.ok){
-  let detail="";
-  try{detail=(await response.clone().json()).msg||"";}catch(_){}
-  if(response.status===418||response.status===429){
-   restPaused=true;
-   const error=new Error("Binance HTTP "+response.status+(detail?": "+detail:""));
-   error.rateLimited=true;
-   throw error;
+function requestBinance(path){
+ const task=binanceQueue.then(async()=>{
+  if(restPaused)throw new Error("Binance REST временно приостановлен после ограничения 418.");
+  const url=(location.hostname==="localhost"||location.hostname==="127.0.0.1")
+   ?"/api/binance"+path
+   :"https://fapi.binance.com"+path;
+  for(let attempt=0;attempt<3;attempt++){
+   const waitForSlot=Math.max(0,1200-(Date.now()-lastBinanceRequestAt));
+   if(waitForSlot)await wait(waitForSlot);
+   lastBinanceRequestAt=Date.now();
+   const response=await fetch(url,{cache:"no-store"});
+   if(response.ok)return response.json();
+   let detail="";
+   try{detail=(await response.clone().json()).msg||"";}catch(_){}
+   if(response.status===429){
+    const delay=60000*(attempt+1);
+    console.warn("Binance rate limit; pausing formation REST queue for",delay/1000,"seconds.");
+    await wait(delay);
+    continue;
+   }
+   if(response.status===418){
+    restPaused=true;
+    const error=new Error("Binance HTTP 418"+(detail?": "+detail:""));
+    error.rateLimited=true;
+    throw error;
+   }
+   throw new Error("Binance HTTP "+response.status+(detail?": "+detail:""));
   }
-  throw new Error("Binance HTTP "+response.status);
- }
- return response.json();
+  const error=new Error("Binance HTTP 429: лимит запросов. Очередь остановлена после повторных попыток.");
+  error.rateLimited=true;
+  throw error;
+ });
+ binanceQueue=task.catch(()=>{});
+ return task;
 }
 async function refreshLivePrices(){
  if(livePriceRefreshBusy||!symbols.length)return;
@@ -1371,7 +1388,7 @@ window.addEventListener("cryptochart:entries-opened",()=>{
  refreshAllEntrySetups();
 });
 
-function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();refresh24hVolumes();setInterval(refresh24hVolumes,10*60*1000);refreshLivePrices();livePriceTimer=setInterval(refreshLivePrices,30000);setInterval(refreshAllEntrySetups,2*60*1000);seed();}
+function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();refresh24hVolumes();setInterval(refresh24hVolumes,10*60*1000);refreshLivePrices();livePriceTimer=setInterval(refreshLivePrices,60000);setInterval(refreshAllEntrySetups,2*60*1000);seed();}
 window.addEventListener("cryptochart:symbols-ready",e=>start(e.detail?.symbols||[]));
 for(const id of ["formationMinScore","formationTypeFilter","formationTfFilter","formationStageFilter","formationVolumeFilter"])$(id)?.addEventListener("change",render);
 $("formationSymbolSearch")?.addEventListener("input",render);
