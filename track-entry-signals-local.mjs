@@ -256,8 +256,11 @@ async function main() {
       const candles = await getClosedCandles(symbol, earliestStart, now);
       for (const { event } of items) {
         try {
+          const observationStart = new Date(event.created_at || event.signal_time).getTime();
+          const observationEnd = observationStart + OBSERVATION_MS;
           const eventCandles = candles.filter((c) =>
-            c.openTime >= Math.ceil(new Date(event.created_at || event.signal_time).getTime() / (15 * 60 * 1000)) * (15 * 60 * 1000) &&
+            c.openTime >= Math.ceil(observationStart / (15 * 60 * 1000)) * (15 * 60 * 1000) &&
+            c.openTime < observationEnd &&
             (Number(event.tracking_last_candle_time) <= 0 ||
               c.openTime > Number(event.tracking_last_candle_time))
           );
