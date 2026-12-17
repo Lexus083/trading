@@ -876,7 +876,15 @@ function evaluateEntrySetup(symbol,base){
   c.roomAvgPercent=nearestThree.length?nearestThree.reduce((sum,x)=>sum+x.distancePercent,0)/nearestThree.length:null;
   c.roomMaxPercent=nearestThree.length?nearestThree[nearestThree.length-1].distancePercent:null;
   c.obstacleCount=nearestThree.length;
-  c.obstaclePrices=nearestThree.map(x=>({price:x.zoneLower===x.zoneUpper?x.price:c.side==="LONG"?x.zoneLower:x.zoneUpper,source:x.source,touches:x.touches,touches1h:x.touches1h,touchesD:x.touchesD,distancePercent:x.distancePercent}));
+  // Сохраняем все препятствия, а не только первые три от цены входа:
+  // при движении цены часть уровней может оказаться уже пройденной.
+  c.obstaclePrices=obstacles.map(x=>({
+   price:x.zoneLower===x.zoneUpper?x.price:c.side==="LONG"?x.zoneLower:x.zoneUpper,
+   zoneLower:x.zoneLower,zoneUpper:x.zoneUpper,
+   source:x.source,touches:x.touches,touches1h:x.touches1h,touchesD:x.touchesD,
+   distancePercent:x.distancePercent,
+   hourlyZones:x.hourlyZones||[],dailyZones:x.dailyZones||[]
+  }));
   c.protection=protectionFor(c.side,c.entryPrice);
   c.protectionRiskPercent=c.protection?.distancePercent??null;
   // Диагностическая классификация расстояния до найденной защитной зоны.
@@ -954,29 +962,37 @@ function renderEntrySetups(){
    ?" · Наблюдение: "+progress.bars+" закрытых 15m · MAE "+progress.maePercent.toFixed(2)+"% · MFE "+progress.mfePercent.toFixed(2)+"%"+(progress.minutesToRetest!=null?" · до ретеста "+progress.minutesToRetest+" мин.":"")
    :"";
   const reason=s.reason+(hasFreshness?" · Текущая цена: "+price(s.currentPrice)+" · Отклонение: "+s.entryDeviationPercent.toFixed(2)+"%":"")+progressText+" · Сигналу: "+ageMinutes+" мин.";
-  const obstacleText=(s.obstaclePrices||[]).map(x=>price(x.price)+" ("+x.distancePercent.toFixed(2)+"%, "+x.source+")").join(" / ");
-  const nearestObstacle=s.obstaclePrices?.[0]||null;
   const currentReference=Number.isFinite(s.currentPrice)?s.currentPrice:s.entryPrice;
-  const currentRoomPercent=nearestObstacle&&Number.isFinite(currentReference)&&currentReference>0
-   ?(s.side==="LONG"?(nearestObstacle.price-currentReference):(currentReference-nearestObstacle.price))/currentReference*100:null;
-  const obstaclePassed=currentRoomPercent!=null&&currentRoomPercent<=0;
-  const obstacleStatus=nearestObstacle
-   ?(obstaclePassed?" · Препятствие уже пройдено текущей ценой":" · Препятствие ещё впереди")
-   :"";
-  const roomChange=currentRoomPercent!=null&&Number.isFinite(nearestObstacle.distancePercent)
-   ?currentRoomPercent-nearestObstacle.distancePercent:null;
+  const classifyObstacle=x=>{
+   if(!Number.isFinite(currentReference)||currentReference<=0)return "unknown";
+   if(currentReference>=x.zoneLower&&currentReference<=x.zoneUpper)return "testing";
+   if(s.side==="LONG")return x.zoneLower>currentReference?"ahead":"passed";
+   return x.zoneUpper<currentReference?"ahead":"passed";
+  };
+  const allObstacles=s.obstaclePrices||[];
+  const ahead=allObstacles.filter(x=>classifyObstacle(x)==="ahead")
+   .sort((a,b)=>s.side==="LONG"?a.zoneLower-b.zoneLower:b.zoneUpper-a.zoneUpper);
+  const passed=allObstacles.filter(x=>classifyObstacle(x)==="passed");
+  const testing=allObstacles.filter(x=>classifyObstacle(x)==="testing");
+  const nearestObstacle=ahead[0]||null;
+  const aheadThree=ahead.slice(0,3);
+  const obstacleText=aheadThree.map(x=>price(x.price)+" ("+Math.abs((x.price-currentReference)/currentReference*100).toFixed(2)+"%, "+x.source+")").join(" / ");
+  const currentRoomPercent=nearestObstacle&&currentReference>0
+   ?(s.side==="LONG"?(nearestObstacle.zoneLower-currentReference):(currentReference-nearestObstacle.zoneUpper))/currentReference*100:null;
   const signedPercent=value=>(value>0?"+":"")+value.toFixed(2)+"%";
   const currentRoomText=nearestObstacle&&currentRoomPercent!=null
-   ?" · Уровень: "+price(nearestObstacle.price)+" · до уровня сейчас: "+signedPercent(currentRoomPercent)
-    +(roomChange!=null?" · изменение запаса: "+(roomChange>0?"+":"")+roomChange.toFixed(2)+" п.п.":"")
+   ?" · Ближайшее впереди: "+price(nearestObstacle.price)+" · расстояние сейчас: "+signedPercent(currentRoomPercent)
    :"";
-  const room=s.roomMinPercent==null?"Нет данных":("мин. "+s.roomMinPercent.toFixed(2)+"% · ср. "+s.roomAvgPercent.toFixed(2)+"% · макс. "+s.roomMaxPercent.toFixed(2)+"% · "+s.obstacleCount+" ур."+(obstacleText?" · "+obstacleText:""))+currentRoomText+obstacleStatus;
+  const obstacleStatus=(passed.length?" · Пройдено: "+passed.length:"")+(testing.length?" · Тестируется: "+testing.length:"")+(ahead.length?" · Впереди: "+ahead.length:" · Препятствий впереди нет");
+  const room=ahead.length
+   ?"От входа: мин. "+(s.roomMinPercent??0).toFixed(2)+"% · сейчас"+currentRoomText+" · "+obstacleStatus+(obstacleText?" · "+obstacleText:"")
+   :"От входа: "+(s.roomMinPercent==null?"нет данных":s.roomMinPercent.toFixed(2)+"%")+" · сейчас · "+obstacleStatus;
   const roomRisk=s.roomRiskRatio==null?"":(" · "+s.roomRiskAssessment+" · ход/риск "+s.roomRiskRatio.toFixed(2)+"×");
   const risk=s.protectionRiskPercent==null?"Защитный уровень не найден"
    :s.protectionRiskPercent.toFixed(2)+"% · "+price(s.protection.price)+" ("+s.protection.source+") · "+s.protectionDistanceStatus+roomRisk;
   const vals=[s.symbol,s.side,stageLabel,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.levelStrength+" ("+s.levelStrengthSource+")",room,risk,s.score+"/100",reason];
   const labels=["Актив","Направление","Стадия","Формация","Контекст D","Контекст 1H","Цена входа","Сила уровня","Запас хода","Риск до защиты","Оценка","Подтверждение"];
-  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;td.dataset.label=labels[i];if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=(s.entryStatus==="invalidated"||s.entryStatus==="against"||s.entryStatus==="moved")?"entry-stage-prep":"entry-stage-watch";if(i===10&&s.score>=75)td.classList.add("entry-score-high");if(i===11)td.classList.add("entry-details");tr.appendChild(td);});
+  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;td.dataset.label=labels[i];if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=(s.entryStatus==="invalidated"||s.entryStatus==="against"||s.entryStatus==="moved")?"entry-stage-prep":"entry-stage-watch";if(i===8){const details=(s.obstaclePrices||[]).map((x,n)=>{const parts=[(n+1)+". "+x.source+" ["+price(x.zoneLower)+"–"+price(x.zoneUpper)+"]","касания 1H: "+x.touches1h,"касания D: "+x.touchesD];for(const z of [...(x.hourlyZones||[]).map(y=>({...y,tf:"1H"})),...(x.dailyZones||[]).map(y=>({...y,tf:"D"}))])parts.push(z.tf+" "+price(z.lower)+"–"+price(z.upper)+" ("+z.touches+" кас.)");return parts.join(" · ");}).join("\\n");td.title="Состав уровней (подсказка):\\n"+(details||"Нет данных о составляющих зонах");}if(i===10&&s.score>=75)td.classList.add("entry-score-high");if(i===11)td.classList.add("entry-details");tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;
   tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",type:s.formation,dir:s.side==="LONG"?"Вверх":"Вниз",entryPrice:s.entryPrice,level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side,startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),markerTime:Math.floor(s.time/1000)});});
   body.appendChild(tr);
