@@ -783,11 +783,13 @@ function evaluateEntrySetup(symbol,base){
  const toChartBars=bars=>bars.filter(x=>x.closed).map(x=>({
   time:Math.floor(x.t/1000),high:x.h,low:x.l,close:x.c
  }));
+ // Для сканера запрашиваем полный набор зон без обрезки относительно текущей цены:
+ // уровни затем отбираются относительно цены входа конкретного сигнала.
  const hourlyZones=window.calculateCryptoChartSupportResistance
-  ?window.calculateCryptoChartSupportResistance(toChartBars(hourly),last.c)
+  ?window.calculateCryptoChartSupportResistance(toChartBars(hourly),last.c,{allZones:true})
   :{supports:[],resistances:[]};
  const dailyZones=window.calculateCryptoChartSupportResistance
-  ?window.calculateCryptoChartSupportResistance(toChartBars(daily),last.c)
+  ?window.calculateCryptoChartSupportResistance(toChartBars(daily),last.c,{allZones:true})
   :{supports:[],resistances:[]};
 
  const normalizeZones=zones=>[
