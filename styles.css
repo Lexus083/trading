@@ -1160,3 +1160,8 @@ select:focus {
 .statistics-analytics-table { min-width: 1050px; }
 .statistics-analytics-table th, .statistics-analytics-table td { font-variant-numeric: tabular-nums; }
 .statistics-analytics-table tbody tr:first-child td { font-weight: 700; }
+
+
+/* Expanded scenario and formation analytics */
+.statistics-analytics-table { min-width: 760px; }
+#statisticsFormationBody td:first-child { min-width: 190px; white-space: normal; }
