@@ -796,18 +796,41 @@ function evaluateEntrySetup(symbol,base){
   ...zones.supports.map(x=>({...x,price:x.center,zoneLower:x.lower,zoneUpper:x.upper,kind:"Поддержка"})),
   ...zones.resistances.map(x=>({...x,price:x.center,zoneLower:x.lower,zoneUpper:x.upper,kind:"Сопротивление"}))
  ];
- const hourlyNormalized=normalizeZones(hourlyZones);
- const dailyNormalized=normalizeZones(dailyZones);
- const allZones=[...hourlyNormalized,...dailyNormalized];
- const uniqueZones=[];
- for(const zone of allZones){
-  const match=uniqueZones.find(x=>x.kind===zone.kind&&Math.abs(x.price-zone.price)/zone.price<=.0035);
-  if(match){
-   if(zone.source==="D"){match.source="D";match.price=zone.price;match.zoneLower=zone.zoneLower;match.zoneUpper=zone.zoneUpper;}
-   match.touches=Math.max(match.touches,zone.touches);
-  }else uniqueZones.push({...zone,source:dailyNormalized.some(x=>x.kind===zone.kind&&Math.abs(x.price-zone.price)/zone.price<=.0035)?"D":"1H"});
+ const hourlyNormalized=normalizeZones(hourlyZones).map(x=>({
+  ...x,source:"1H",touches1h:x.touches,touchesD:0,
+  hourlyLower:x.zoneLower,hourlyUpper:x.zoneUpper,
+  dailyLower:null,dailyUpper:null
+ }));
+ const dailyNormalized=normalizeZones(dailyZones).map(x=>({
+  ...x,source:"D",touches1h:0,touchesD:x.touches,
+  hourlyLower:null,hourlyUpper:null,
+  dailyLower:x.zoneLower,dailyUpper:x.zoneUpper
+ }));
+
+ // Объединяем таймфреймы только при фактическом пересечении ценовых диапазонов.
+ // Близость центральных цен сама по себе не является основанием для слияния.
+ const strengthLevels=hourlyNormalized.map(x=>({...x}));
+ for(const dailyZone of dailyNormalized){
+  const match=strengthLevels.find(x=>
+   x.kind===dailyZone.kind&&
+   Math.max(x.zoneLower,dailyZone.zoneLower)<=Math.min(x.zoneUpper,dailyZone.zoneUpper)
+  );
+  if(!match){
+   strengthLevels.push({...dailyZone});
+   continue;
+  }
+  // Сохраняем исходные границы обоих таймфреймов и общий внешний диапазон.
+  match.dailyLower=dailyZone.zoneLower;
+  match.dailyUpper=dailyZone.zoneUpper;
+  match.zoneLower=Math.min(match.zoneLower,dailyZone.zoneLower);
+  match.zoneUpper=Math.max(match.zoneUpper,dailyZone.zoneUpper);
+  match.price=(match.zoneLower+match.zoneUpper)/2;
+  match.source="1H + D";
+  match.touches1h=match.touches;
+  match.touchesD=dailyZone.touches;
+  // Не суммируем касания: одни и те же движения могут присутствовать на обоих ТФ.
+  match.touches=Math.max(match.touches1h,match.touchesD);
  }
- const strengthLevels=uniqueZones;
  const nearestZones=(side,entry)=>{
   const kind=side==="LONG"?"Сопротивление":"Поддержка";
   return strengthLevels.filter(x=>x.kind===kind&&(side==="LONG"?x.zoneLower>entry:x.zoneUpper<entry))
