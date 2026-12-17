@@ -5,7 +5,7 @@ const LIMIT=1000, BASE=300000, history=new Map(), signals=[], lastRun=new Map(),
 const quoteVolumes=new Map(), dailyHistory=new Map(), livePrices=new Map();
 let livePriceRefreshBusy=false, livePriceTimer=null;
 let binanceQueue=Promise.resolve(),lastBinanceRequestAt=0;
-let symbols=[], started=false, seeding=false, generation=0, volumeRefreshBusy=false, entryRenderTimer=null, entryRefreshBusy=false, formationRenderTimer=null, restPaused=false;
+let symbols=[], started=false, seeding=false, generation=0, volumeRefreshBusy=false, entryRenderTimer=null, entryRefreshBusy=false, formationRenderTimer=null, restPaused=false, streamHealthTimer=null, streamRecoveryBusy=false, lastStreamRecoveryAt=0;
 const $=id=>document.getElementById(id), wait=ms=>new Promise(r=>setTimeout(r,ms));
 const price=v=>Number(v).toLocaleString("ru-RU",{maximumFractionDigits:v>=1000?2:v>=1?5:8});
 const volume=v=>Number(v||0).toLocaleString("ru-RU",{notation:"compact",maximumFractionDigits:2});
@@ -1383,12 +1383,26 @@ function analyze(symbol,force=false){
  }
 }
 function connect(){
- generation++;const gen=generation;sockets.forEach(s=>{try{s.close();}catch(_){}});sockets.length=0;
- for(let i=0;i<symbols.length;i+=150){const group=symbols.slice(i,i+150),streams=group.map(s=>s.toLowerCase()+"@kline_5m").join("/");
-  const ws=new WebSocket("wss://fstream.binance.com/stream?streams="+streams);sockets.push(ws);
-  ws.onopen=()=>{if(gen===generation)status("WebSocket подключён · "+symbols.length+" пар · 6 таймфреймов");};
-  ws.onmessage=e=>{try{const k=JSON.parse(e.data).data.k;if(!k||!k.x)return;merge(k.s,{t:+k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.q,closed:true});analyze(k.s);}catch(err){console.warn("Formation stream:",err);}};
-  ws.onerror=()=>status("Ошибка WebSocket, выполняется переподключение...");
+ generation++;const gen=generation;
+ sockets.forEach(s=>{try{s.close();}catch(_){}});
+ sockets.length=0;
+ for(let i=0;i<symbols.length;i+=150){
+  const group=symbols.slice(i,i+150),streams=group.map(s=>s.toLowerCase()+"@kline_5m").join("/");
+  const ws=new WebSocket("wss://fstream.binance.com/stream?streams="+streams);
+  ws.lastMessageAt=Date.now();
+  sockets.push(ws);
+  ws.onopen=()=>{if(gen===generation){ws.lastMessageAt=Date.now();status("WebSocket подключён · "+symbols.length+" пар · 5m закрытые свечи");}};
+  ws.onmessage=e=>{
+   ws.lastMessageAt=Date.now();
+   try{
+    const packet=JSON.parse(e.data),k=packet.data?.k;
+    if(!k||!k.x)return;
+    const candle={t:+k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.q,closed:true};
+    merge(k.s,candle);
+    analyze(k.s);
+   }catch(err){console.warn("Formation stream:",err);}
+  };
+  ws.onerror=()=>{if(gen===generation)status("Ошибка WebSocket формаций · ожидается переподключение");};
   ws.onclose=()=>{if(gen===generation)setTimeout(()=>{if(gen===generation)connect();},5000);};
  }
 }
@@ -1396,30 +1410,61 @@ let candleSyncBusy=false;
 async function syncLatestCandles(){
  if(candleSyncBusy||seeding||!symbols.length||restPaused)return;
  candleSyncBusy=true;
+ const syncSymbols=symbols.filter(symbol=>(history.get(symbol)||[]).filter(x=>x.closed).length>=120);
  let index=0,updated=0,failed=0;
- const workers=Array.from({length:8},async()=>{
-  while(index<symbols.length){
-   const symbol=symbols[index++];
-   try{
-    const rows=await requestBinance("/fapi/v1/klines?symbol="+encodeURIComponent(symbol)+"&interval=5m&limit=3");
-    const before=(history.get(symbol)||[]).filter(x=>x.closed).at(-1)?.t??-1;
-    for(const row of rows){
-     const candle={t:+row[0],o:+row[1],h:+row[2],l:+row[3],c:+row[4],v:+row[7],closed:+row[6]<Date.now()};
-     merge(symbol,candle);
+ try{
+  const workers=Array.from({length:4},async()=>{
+   while(index<syncSymbols.length){
+    const symbol=syncSymbols[index++];
+    try{
+     const rows=await requestBinance("/fapi/v1/klines?symbol="+encodeURIComponent(symbol)+"&interval=5m&limit=3");
+     const before=(history.get(symbol)||[]).filter(x=>x.closed).at(-1)?.t??-1;
+     for(const row of rows){
+      const candle={t:+row[0],o:+row[1],h:+row[2],l:+row[3],c:+row[4],v:+row[7],closed:+row[6]<Date.now()};
+      merge(symbol,candle);
+     }
+     const after=(history.get(symbol)||[]).filter(x=>x.closed).at(-1)?.t??-1;
+     if(after>before){analyze(symbol,true);updated++;}
+    }catch(error){
+     failed++;
+     if(error.rateLimited||restPaused)break;
+     console.warn("Formation REST candle sync failed:",symbol,error);
     }
-    const after=(history.get(symbol)||[]).filter(x=>x.closed).at(-1)?.t??-1;
-    if(after>before){analyze(symbol,true);updated++;}
-   }catch(error){
-    failed++;
-    if(error.rateLimited||restPaused)break;
-    console.warn("Latest candle sync failed:",symbol,error);
+    if(index%25===0)status("Резервная синхронизация свечей · "+index+" / "+syncSymbols.length);
    }
-  }
+  });
+  await Promise.all(workers);
+  renderEntrySetups();
+  status(restPaused
+   ?"REST-синхронизация остановлена ограничением Binance · WebSocket продолжает работу"
+   :"Резервная синхронизация завершена · обновлено пар: "+updated+" / "+syncSymbols.length+(failed?" · ошибок: "+failed:""));
+ }catch(error){
+  console.error("Formation REST sync failed:",error);
+  status("Ошибка резервной синхронизации свечей · подробности в Console");
+ }finally{
+  candleSyncBusy=false;
+ }
+}
+function checkFormationStreamHealth(){
+ if(!symbols.length||!sockets.length||streamRecoveryBusy)return;
+ const now=Date.now();
+ const stale=sockets.filter(ws=>now-(ws.lastMessageAt||0)>8*60*1000);
+ if(!stale.length)return;
+ if(now-lastStreamRecoveryAt<8*60*1000)return;
+ streamRecoveryBusy=true;
+ lastStreamRecoveryAt=now;
+ console.warn("Formation WebSocket stale; reconnecting and starting REST candle recovery.",{
+  staleSockets:stale.length,totalSockets:sockets.length,
+  staleMinutes:Math.round(Math.max(...stale.map(ws=>now-(ws.lastMessageAt||0)))/60000)
  });
- await Promise.all(workers);
- candleSyncBusy=false;
- renderEntrySetups();
- status("Синхронизация свечей завершена · обновлено пар: "+updated+" / "+symbols.length+(failed?" · ошибок: "+failed:""));
+ status("Нет данных WebSocket более 8 минут · переподключение и проверка свечей через REST");
+ connect();
+ if(restPaused){
+  status("WebSocket переподключён · REST недоступен из-за ограничения Binance");
+  streamRecoveryBusy=false;
+  return;
+ }
+ syncLatestCandles().finally(()=>{streamRecoveryBusy=false;});
 }
 async function seed(){
  if(seeding)return;
@@ -1506,7 +1551,7 @@ window.addEventListener("cryptochart:entries-opened",()=>{
  refreshAllEntrySetups();
 });
 
-function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();refresh24hVolumes();setInterval(refresh24hVolumes,10*60*1000);refreshLivePrices();livePriceTimer=setInterval(refreshLivePrices,60000);setInterval(refreshAllEntrySetups,2*60*1000);seed();}
+function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();refresh24hVolumes();setInterval(refresh24hVolumes,10*60*1000);refreshLivePrices();livePriceTimer=setInterval(refreshLivePrices,60000);setInterval(refreshAllEntrySetups,2*60*1000);streamHealthTimer=setInterval(checkFormationStreamHealth,60000);seed();}
 window.addEventListener("cryptochart:symbols-ready",e=>start(e.detail?.symbols||[]));
 for(const id of ["formationMinScore","formationTypeFilter","formationTfFilter","formationStageFilter","formationVolumeFilter"])$(id)?.addEventListener("change",render);
 $("formationSymbolSearch")?.addEventListener("input",render);
