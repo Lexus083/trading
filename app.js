@@ -4755,7 +4755,7 @@ async function handleChartClick(param) {
     scanVolumeSurges();
     volumeSurgesTimer = setInterval(() => {
       scanVolumeSurges();
-    }, 5 * 60 * 1000);
+    }, 10 * 60 * 1000);
   }
 
 
@@ -5079,7 +5079,7 @@ async function handleChartClick(param) {
       loadAlertChartsPage();
     } else if (isVolumeTab()) {
       markCurrentVolumeSignalsSeen();
-      setText("volumeScanStatus", `Порог этой вкладки: рост более чем на ${getVolumeThreshold()}% за последний час. Фоновое обновление — каждые 5 минут.`);
+      setText("volumeScanStatus", `Порог этой вкладки: рост более чем на ${getVolumeThreshold()}% за последний час. Фоновое обновление — каждые 10 минут.`);
       if (volumeSurgesLastResults.length) {
         renderVolumeSurges(volumeSurgesLastResults, volumeSurgesLastScanAt || Date.now(), symbols.length, 0);
       }
@@ -5186,7 +5186,7 @@ async function handleChartClick(param) {
     if (refreshButton) refreshButton.disabled = true;
 
     const scanStartedAt = Date.now();
-    const scanSymbols = [...symbols];
+    let scanSymbols = [];
     const results = [];
     let volume24hBySymbol = new Map();
     let nextIndex = 0;
@@ -5281,8 +5281,15 @@ async function handleChartClick(param) {
           Number(ticker.quoteVolume || 0)
         ])
       );
-
-      await Promise.all(Array.from({ length: Math.min(10, scanSymbols.length) }, () => worker()));
+      scanSymbols = symbols.filter(symbol => (volume24hBySymbol.get(symbol) || 0) >= 10_000_000);
+      setText("volumeScanStatus", "Подходят по обороту ≥10 млн USDT: " + scanSymbols.length + " из " + symbols.length + ". Проверяем часовые объёмы.");
+      if (!scanSymbols.length) {
+        volumeSurgesLastResults = [];
+        volumeSurgesLastScanAt = scanStartedAt;
+        if (isVolumeTab()) renderVolumeSurges([], scanStartedAt, 0, 0);
+        return;
+      }
+      await Promise.all(Array.from({ length: Math.min(3, scanSymbols.length) }, () => worker()));
       results.sort((a, b) => b.growthPercent - a.growthPercent);
 
       let newSignalCount = 0;
