@@ -947,7 +947,7 @@ function evaluateEntrySetup(symbol,base){
   const zoneLower=Number.isFinite(c.levelLower)?c.levelLower:c.level;
   const zoneUpper=Number.isFinite(c.levelUpper)?c.levelUpper:c.level;
   const recentBreakBars=quarter.slice(-8);
-  let falseBreakAssessment="Недостаточно данных: подходящий пробой в последних 8 свечах 15m не найден";
+  const falseBreak={breakoutDetected:false,returnDetected:false,recoveryDetected:false,state:"waiting",label:"Ожидание пробоя",detail:"В последних 8 закрытых свечах 15m пробой зоны не обнаружен."};
   if(Number.isFinite(zoneLower)&&Number.isFinite(zoneUpper)&&recentBreakBars.length){
    const isBreakClose=bar=>c.side==="LONG"
     ?bar.c>zoneUpper*1.0015
@@ -955,31 +955,43 @@ function evaluateEntrySetup(symbol,base){
    const isBackAcross=bar=>c.side==="LONG"
     ?bar.c<=zoneUpper
     :bar.c>=zoneLower;
-   // Берём последний закрытый пробой, чтобы старый возврат не смешивался с новым движением.
+   // Проверяем последний пробой, чтобы не смешивать его с более старым возвратом.
    let breakoutIndex=-1;
    for(let i=0;i<recentBreakBars.length;i++){
     if(isBreakClose(recentBreakBars[i]))breakoutIndex=i;
    }
    if(breakoutIndex>=0){
+    falseBreak.breakoutDetected=true;
     const afterBreak=recentBreakBars.slice(breakoutIndex+1);
     const returnIndex=afterBreak.findIndex(isBackAcross);
     if(returnIndex<0){
-     falseBreakAssessment="Пробой удерживается: закрытия за уровнем сохраняются";
+     falseBreak.state="held";
+     falseBreak.label="Пробой удерживается";
+     falseBreak.detail="После пробоя закрытия за границей зоны сохраняются.";
     }else{
+     falseBreak.returnDetected=true;
      const afterReturn=afterBreak.slice(returnIndex+1);
      const recovered=afterReturn.some(isBreakClose);
      const latest=recentBreakBars.at(-1);
      if(recovered){
-      falseBreakAssessment="Возврат за уровень с последующим восстановлением пробоя";
+      falseBreak.recoveryDetected=true;
+      falseBreak.state="recovered";
+      falseBreak.label="Возврат с восстановлением";
+      falseBreak.detail="После возврата за уровень цена повторно закрылась за границей пробоя.";
      }else if(isBackAcross(latest)){
-      falseBreakAssessment="Ложный пробой подтверждён: последняя свеча закрылась обратно за уровень";
+      falseBreak.state="false";
+      falseBreak.label="Ложный пробой подтверждён";
+      falseBreak.detail="Последняя закрытая свеча 15m осталась обратно за границей зоны.";
      }else{
-      falseBreakAssessment="Возврат за уровень: повторное закрепление пока не подтверждено";
+      falseBreak.state="return_pending";
+      falseBreak.label="Возврат без подтверждения";
+      falseBreak.detail="Возврат за уровень произошёл, повторное закрепление пробоя пока не подтверждено.";
      }
     }
    }
   }
-  c.falseBreakAssessment=falseBreakAssessment;
+  c.falseBreak= falseBreak;
+  c.falseBreakAssessment=falseBreak.label+": "+falseBreak.detail;
   c.diagnosticText="1H: "+c.hourlyContextAssessment+" · Подход: "+c.approachAssessment+" · "+c.falseBreakAssessment;
  }
  if(!candidates.length)return null;
@@ -1072,7 +1084,7 @@ function renderEntrySetups(){
    :s.protectionRiskPercent.toFixed(2)+"% · "+price(s.protection.price)+" ("+s.protection.source+") · "+s.protectionDistanceStatus+roomRisk;
   const vals=[s.symbol,s.side,stageLabel,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.levelStrength+" ("+s.levelStrengthSource+")",room,risk,s.score+"/100",reason];
   const labels=["Актив","Направление","Стадия","Формация","Контекст D","Контекст 1H","Цена входа","Сила уровня","Запас хода","Риск до защиты","Оценка","Подтверждение"];
-  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;td.dataset.label=labels[i];if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=(s.entryStatus==="invalidated"||s.entryStatus==="against"||s.entryStatus==="moved")?"entry-stage-prep":"entry-stage-watch";if(i===8){const details=(s.obstaclePrices||[]).map((x,n)=>{const parts=[(n+1)+". "+x.source+" ["+price(x.zoneLower)+"–"+price(x.zoneUpper)+"]","касания 1H: "+x.touches1h,"касания D: "+x.touchesD];for(const z of [...(x.hourlyZones||[]).map(y=>({...y,tf:"1H"})),...(x.dailyZones||[]).map(y=>({...y,tf:"D"}))])parts.push(z.tf+" "+price(z.lower)+"–"+price(z.upper)+" ("+z.touches+" кас.)");return parts.join(" · ");}).join("\n");td.title="Состав уровней (подсказка):\n"+(details||"Нет данных о составляющих зонах");}if(i===10&&s.score>=75)td.classList.add("entry-score-high");if(i===11)td.classList.add("entry-details");tr.appendChild(td);});
+  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;td.dataset.label=labels[i];if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=(s.entryStatus==="invalidated"||s.entryStatus==="against"||s.entryStatus==="moved")?"entry-stage-prep":"entry-stage-watch";if(i===8){const details=(s.obstaclePrices||[]).map((x,n)=>{const parts=[(n+1)+". "+x.source+" ["+price(x.zoneLower)+"–"+price(x.zoneUpper)+"]","касания 1H: "+x.touches1h,"касания D: "+x.touchesD];for(const z of [...(x.hourlyZones||[]).map(y=>({...y,tf:"1H"})),...(x.dailyZones||[]).map(y=>({...y,tf:"D"}))])parts.push(z.tf+" "+price(z.lower)+"–"+price(z.upper)+" ("+z.touches+" кас.)");return parts.join(" · ");}).join("\n");td.title="Состав уровней (подсказка):\n"+(details||"Нет данных о составляющих зонах");}if(i===10&&s.score>=75)td.classList.add("entry-score-high");if(i===11){td.classList.add("entry-details");if(s.falseBreak){const panel=document.createElement("div");panel.className="false-break-panel";panel.style.cssText="margin-top:9px;padding:9px 10px;border:1px solid #cbd5e1;border-radius:7px;background:rgba(148,163,184,.08);white-space:normal;";const heading=document.createElement("div");heading.textContent="ПРОВЕРКА ЛОЖНОГО ПРОБОЯ · 15m";heading.style.cssText="font-weight:700;font-size:11px;letter-spacing:.03em;margin-bottom:6px;";panel.appendChild(heading);const state=document.createElement("div");state.textContent=s.falseBreak.label;state.style.cssText="font-weight:700;margin-bottom:5px;color:"+(s.falseBreak.state==="false"?"#dc2626":s.falseBreak.state==="held"?"#16a34a":s.falseBreak.state==="recovered"?"#2563eb":"#b45309")+";";panel.appendChild(state);const steps=document.createElement("div");steps.style.cssText="display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11px;";const step=(label,ok,known)=>{const item=document.createElement("span");item.textContent=(ok?"✓ ":"○ ")+label;item.style.color=ok?"#15803d":known?"#b45309":"#64748b";steps.appendChild(item);};step("Пробой",s.falseBreak.breakoutDetected,true);step("Возврат за уровень",s.falseBreak.returnDetected,s.falseBreak.breakoutDetected);step("Повторное закрепление",s.falseBreak.recoveryDetected,s.falseBreak.returnDetected);panel.appendChild(steps);const note=document.createElement("div");note.textContent=s.falseBreak.detail;note.style.cssText="margin-top:6px;font-size:11px;color:inherit;";panel.appendChild(note);td.appendChild(panel);}}tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;
   tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",type:s.formation,dir:s.side==="LONG"?"Вверх":"Вниз",entryPrice:s.entryPrice,level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side,startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),markerTime:Math.floor(s.time/1000)});});
   body.appendChild(tr);
