@@ -158,7 +158,7 @@ function calculateEvent(event, candles, now) {
 
   for (const candle of candles) {
     if (lastCandleTime != null && candle.openTime <= lastCandleTime) continue;
-    // Учитываем только свечи, которые открылись не раньше фактического создания сигнала.\n    // Свеча, уже шедшая в момент создания записи, исключается целиком.\n    if (candle.openTime < Math.ceil(observationStart / (15 * 60 * 1000)) * (15 * 60 * 1000)) continue;
+    // Учитываем только свечи, открывшиеся не раньше фактического создания сигнала.\n    // Свеча, уже шедшая в момент создания записи, исключается целиком.\n    if (candle.openTime < Math.ceil(observationStart / (15 * 60 * 1000)) * (15 * 60 * 1000)) continue;
 
     const favorable = isLong
       ? (candle.high - entry) / entry * 100
