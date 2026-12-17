@@ -1084,9 +1084,25 @@ function renderEntrySetups(){
    :s.protectionRiskPercent.toFixed(2)+"% · "+price(s.protection.price)+" ("+s.protection.source+") · "+s.protectionDistanceStatus+roomRisk;
   const vals=[s.symbol,s.side,stageLabel,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.levelStrength+" ("+s.levelStrengthSource+")",room,risk,s.score+"/100",reason];
   const labels=["Актив","Направление","Стадия","Формация","Контекст D","Контекст 1H","Цена входа","Сила уровня","Запас хода","Риск до защиты","Оценка","Подтверждение"];
-  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;td.dataset.label=labels[i];if(i===1)td.className=s.side==="LONG"?"entry-long":"entry-short";if(i===2)td.className=(s.entryStatus==="invalidated"||s.entryStatus==="against"||s.entryStatus==="moved")?"entry-stage-prep":"entry-stage-watch";if(i===8){const details=(s.obstaclePrices||[]).map((x,n)=>{const parts=[(n+1)+". "+x.source+" ["+price(x.zoneLower)+"–"+price(x.zoneUpper)+"]","касания 1H: "+x.touches1h,"касания D: "+x.touchesD];for(const z of [...(x.hourlyZones||[]).map(y=>({...y,tf:"1H"})),...(x.dailyZones||[]).map(y=>({...y,tf:"D"}))])parts.push(z.tf+" "+price(z.lower)+"–"+price(z.upper)+" ("+z.touches+" кас.)");return parts.join(" · ");}).join("\n");td.title="Состав уровней (подсказка):\n"+(details||"Нет данных о составляющих зонах");}if(i===10&&s.score>=75)td.classList.add("entry-score-high");if(i===11)td.classList.add("entry-details");tr.appendChild(td);});
+  const main=document.createElement("td");main.className="entry-main";main.colSpan=12;
+  const fields=document.createElement("div");fields.className="entry-main-grid";
+  vals.slice(0,11).forEach((v,i)=>{
+   const item=document.createElement("div");item.className="entry-field";
+   if(i===1)item.classList.add(s.side==="LONG"?"entry-long":"entry-short");
+   if(i===2)item.classList.add((s.entryStatus==="invalidated"||s.entryStatus==="against"||s.entryStatus==="moved")?"entry-stage-prep":"entry-stage-watch");
+   if(i===8){const details=(s.obstaclePrices||[]).map((x,n)=>{const parts=[(n+1)+". "+x.source+" ["+price(x.zoneLower)+"–"+price(x.zoneUpper)+"]","касания 1H: "+x.touches1h,"касания D: "+x.touchesD];for(const z of [...(x.hourlyZones||[]).map(y=>({...y,tf:"1H"})),...(x.dailyZones||[]).map(y=>({...y,tf:"D"}))])parts.push(z.tf+" "+price(z.lower)+"–"+price(z.upper)+" ("+z.touches+" кас.)");return parts.join(" · ");}).join("\\n");item.title="Состав уровней (подсказка):\\n"+(details||"Нет данных о составляющих зонах");}
+   if(i===10&&s.score>=75)item.classList.add("entry-score-high");
+   const label=document.createElement("div");label.className="entry-field-label";label.textContent=labels[i];
+   const value=document.createElement("div");value.className="entry-field-value";value.textContent=v;
+   item.append(label,value);fields.appendChild(item);
+  });
+  main.appendChild(fields);
+  const details=document.createElement("div");details.className="entry-details";
+  const detailsLabel=document.createElement("div");detailsLabel.className="entry-field-label";detailsLabel.textContent="Подтверждение и детали";
+  const detailsText=document.createElement("div");detailsText.className="entry-details-text";detailsText.textContent=reason;
+  details.append(detailsLabel,detailsText);main.appendChild(details);tr.appendChild(main);
   if(s.falseBreak){
-   const td=document.createElement("td");td.className="entry-diagnostics";td.dataset.label="Проверка ложного пробоя";
+   const diagnostic=document.createElement("td");diagnostic.className="entry-diagnostics";
    const panel=document.createElement("div");panel.className="false-break-panel";
    const heading=document.createElement("div");heading.className="false-break-heading";heading.textContent="ПРОВЕРКА ЛОЖНОГО ПРОБОЯ · 15m";panel.appendChild(heading);
    const state=document.createElement("div");state.className="false-break-state state-"+s.falseBreak.state;state.textContent=s.falseBreak.label;panel.appendChild(state);
@@ -1095,7 +1111,7 @@ function renderEntrySetups(){
    step("Пробой",s.falseBreak.breakoutDetected,true);step("Возврат за уровень",s.falseBreak.returnDetected,s.falseBreak.breakoutDetected);step("Повторное закрепление",s.falseBreak.recoveryDetected,s.falseBreak.returnDetected);
    panel.appendChild(steps);
    const note=document.createElement("div");note.className="false-break-note";note.textContent=s.falseBreak.detail;panel.appendChild(note);
-   td.appendChild(panel);tr.appendChild(td);
+   diagnostic.appendChild(panel);tr.appendChild(diagnostic);
   }
   tr.title="Открыть график "+s.symbol;
   tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",type:s.formation,dir:s.side==="LONG"?"Вверх":"Вниз",entryPrice:s.entryPrice,level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side,startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),markerTime:Math.floor(s.time/1000)});});
