@@ -121,8 +121,8 @@ button {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
-  gap: 20px;
-  padding: 14px;
+  gap: 16px;
+  padding: 10px 14px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -132,7 +132,7 @@ button {
   width: 240px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
 }
 
 .market-select label,
@@ -143,8 +143,8 @@ button {
 
 input,
 select {
-  min-height: 36px;
-  padding: 8px 10px;
+  min-height: 32px;
+  padding: 6px 9px;
   color: var(--text);
   background: var(--input);
   border: 1px solid var(--border);
@@ -173,8 +173,8 @@ select:focus {
 }
 
 .timeframes button {
-  min-width: 42px;
-  padding: 9px 10px;
+  min-width: 40px;
+  padding: 7px 9px;
   color: var(--muted);
   background: var(--panel2);
   border: 1px solid transparent;
@@ -197,7 +197,7 @@ select:focus {
 }
 
 .market-info strong {
-  font-size: 19px;
+  font-size: 18px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1112,8 +1112,23 @@ select:focus {
 .entries-table tbody tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
 .entries-table tbody td { display: block; min-width: 0; padding: 9px 10px; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; line-height: 1.4; }
 .entries-table tbody td::before { content: attr(data-label); display: block; margin-bottom: 4px; color: var(--muted); font-size: 10px; font-weight: 700; }
-.entries-table tbody td.entry-details { grid-column: 1 / -1; border-top: 1px solid var(--border); margin-top: 4px; padding-top: 12px; }
+.entries-table tbody td.entry-details { grid-column: 1 / 4; grid-row: 4; border-top: 1px solid var(--border); margin-top: 4px; padding-top: 12px; }
 .entries-table tbody td.entry-details::before { content: "Подтверждение и детали"; }
+.entries-table tbody td.entry-diagnostics { grid-column: 4; grid-row: 1 / 5; align-self: stretch; border-left: 1px solid var(--border); padding: 10px 12px; background: var(--panel2); border-radius: 6px; }
+.entries-table tbody td.entry-diagnostics::before { content: none; }
+.false-break-panel { width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.false-break-heading { margin-bottom: 9px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .04em; }
+.false-break-state { margin-bottom: 9px; font-size: 13px; font-weight: 700; }
+.false-break-state.state-false { color: var(--red); }
+.false-break-state.state-held { color: var(--green); }
+.false-break-state.state-recovered { color: #3b82f6; }
+.false-break-state.state-return_pending { color: #d97706; }
+.false-break-state.state-waiting { color: var(--muted); }
+.false-break-steps { display: grid; gap: 7px; font-size: 11px; }
+.false-break-step.is-done { color: var(--green); }
+.false-break-step.is-pending { color: #d97706; }
+.false-break-step.is-waiting { color: var(--muted); }
+.false-break-note { margin-top: 10px; color: var(--muted); font-size: 11px; line-height: 1.45; }
 .entries-table tbody tr:hover { background: var(--panel2); }
 .entries-table td[colspan] { grid-column: 1 / -1; }
 .entry-long { color: var(--green); font-weight: 800; }
