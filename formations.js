@@ -1447,17 +1447,22 @@ async function syncLatestCandles(){
 }
 function checkFormationStreamHealth(){
  if(!symbols.length||!sockets.length||streamRecoveryBusy)return;
+ // Не считать отдельный тихий поток зависшим: у малоликвидных пар
+ // могут долго не приходить события. Переподключаемся только если
+ // ВСЕ соединения открыты, но ни одно не получает данные 8 минут.
+ // Закрытые соединения обрабатываются собственным onclose.
+ if(sockets.some(ws=>ws.readyState!==WebSocket.OPEN))return;
  const now=Date.now();
  const stale=sockets.filter(ws=>now-(ws.lastMessageAt||0)>8*60*1000);
- if(!stale.length)return;
- if(now-lastStreamRecoveryAt<8*60*1000)return;
+ if(stale.length!==sockets.length)return;
+ if(now-lastStreamRecoveryAt<15*60*1000)return;
  streamRecoveryBusy=true;
  lastStreamRecoveryAt=now;
- console.warn("Formation WebSocket stale; reconnecting and starting REST candle recovery.",{
+ console.warn("All Formation WebSocket streams are stale; reconnecting and starting REST candle recovery.",{
   staleSockets:stale.length,totalSockets:sockets.length,
   staleMinutes:Math.round(Math.max(...stale.map(ws=>now-(ws.lastMessageAt||0)))/60000)
  });
- status("Нет данных WebSocket более 8 минут · переподключение и проверка свечей через REST");
+ status("Нет данных во всех потоках WebSocket более 8 минут · переподключение и проверка свечей через REST");
  connect();
  if(restPaused){
   status("WebSocket переподключён · REST недоступен из-за ограничения Binance");
