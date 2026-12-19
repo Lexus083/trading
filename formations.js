@@ -1476,6 +1476,21 @@ function renderEntrySetups(){
   const btcValue=document.createElement("div");btcValue.className="entry-field-value";btcValue.textContent=s.btcCorrelation?.label||"Нет данных BTC";
   btc.title=s.btcCorrelation?.detail||"Корреляция по изменениям закрытых свечей 15m.";
   btc.append(btcLabel,btcValue);main.appendChild(btc);
+  const controls=s.controlPoints;
+  if(controls){
+   const controlBox=document.createElement("div");controlBox.className="entry-explanation";
+   const controlTitle=document.createElement("div");controlTitle.className="entry-field-label";controlTitle.textContent="Контрольные точки · BTC и актив";
+   controlBox.appendChild(controlTitle);
+   const addControl=(name,points,tf)=>{
+    const line=document.createElement("div");line.className="entry-explanation-phase";
+    line.textContent=name+" · "+tf+": "+formatControlPoints(points);controlBox.appendChild(line);
+   };
+   addControl(s.symbol,controls.asset?.hourly,"1H");
+   addControl(s.symbol,controls.asset?.local,"15m");
+   addControl("BTCUSDT",controls.btc?.hourly,"1H");
+   addControl("BTCUSDT",controls.btc?.local,"15m");
+   main.appendChild(controlBox);
+  }
   tr.title="Открыть график "+s.symbol;
   tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",type:s.formation,dir:s.side==="LONG"?"Вверх":"Вниз",entryPrice:s.entryPrice,level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side,startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),markerTime:Math.floor(s.time/1000)});});
   body.appendChild(tr);
@@ -1634,6 +1649,24 @@ function scheduleEntrySetupsRender(){
 function scheduleFormationRender(){
  if(formationRenderTimer)return;
  formationRenderTimer=setTimeout(()=>{formationRenderTimer=null;render();},600);
+}
+function detectControlPoints(source,currentPrice){
+ const hourly=(source||[]).filter(x=>x.closed);
+ if(!Number.isFinite(currentPrice)||currentPrice<=0||hourly.length<12)return {support:null,resistance:null,label:"Недостаточно закрытых свечей для контрольных уровней"};
+ const levels=detectLectureLevels(hourly,currentPrice);
+ const nearest=(items,kind)=>{
+  const level=[...(items||[])].sort((a,b)=>Math.abs(a.price-currentPrice)-Math.abs(b.price-currentPrice))[0];
+  if(!level)return null;
+  const lower=level.zoneLower??level.price-level.price*.0012,upper=level.zoneUpper??level.price+level.price*.0012;
+  return {price:level.price,lower,upper,kind,approaches:level.approaches??level.touches??0,
+   status:currentPrice>=lower&&currentPrice<=upper?"Тестируется":kind==="Поддержка"?"Удерживается ниже цены":"Удерживается выше цены"};
+ };
+ return {support:nearest(levels.supports,"Поддержка"),resistance:nearest(levels.resistances,"Сопротивление"),label:"Ближайшие подтверждённые уровни"};
+}
+function formatControlPoints(points){
+ if(!points)return "Нет данных";
+ const format=x=>x?x.kind+" "+price(x.lower)+"–"+price(x.upper)+" · "+x.status+(x.approaches?" · подходов "+x.approaches:""):"не определена";
+ return "Поддержка: "+format(points.support)+"; сопротивление: "+format(points.resistance);
 }
 function calculateBtcCorrelation(symbol,bars){
  const btc=history.get("BTCUSDT");
@@ -1808,6 +1841,14 @@ function analyze(symbol,force=false){
  }
  if(tracked){
   tracked.btcCorrelation=calculateBtcCorrelation(symbol,base);
+  const assetHourly=aggregate(base,3600000).filter(x=>x.closed),asset15m=aggregate(base,900000).filter(x=>x.closed);
+  const assetReference=tracked.currentPrice??asset15m.at(-1)?.c;
+  const btcBars=history.get("BTCUSDT")||[],btcHourly=aggregate(btcBars,3600000).filter(x=>x.closed),btc15m=aggregate(btcBars,900000).filter(x=>x.closed);
+  const btcReference=btcBars.filter(x=>x.closed).at(-1)?.c;
+  tracked.controlPoints={
+   asset:{hourly:detectControlPoints(assetHourly,assetReference),local:detectControlPoints(asset15m,assetReference)},
+   btc:{hourly:detectControlPoints(btcHourly,btcReference),local:detectControlPoints(btc15m,btcReference)}
+  };
   tracked.explanation=tracked.explanation||{positives:[],conflicts:[],watch:[]};
   const positives=tracked.explanation.positives||(tracked.explanation.positives=[]);
   const conflicts=tracked.explanation.conflicts||(tracked.explanation.conflicts=[]);
