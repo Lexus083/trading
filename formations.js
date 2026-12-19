@@ -334,7 +334,6 @@ async function restoreActiveEntrySetups(){
      levelStrengthSource:snapshot.levelStrengthSource||"—"
     };
     if(!Number.isFinite(setup.entryPrice)||setup.entryPrice<=0)continue;
-    setup.falseBreak=setup.falseBreak||{breakoutDetected:false,returnDetected:false,recoveryDetected:false,state:"waiting",label:"Ожидание проверки",detail:"Ожидание закрытых свечей 15m для проверки пробоя."};
     entrySetups.set(row.symbol,setup);
     const key=[row.symbol,row.side,row.formation,new Date(time).toISOString()].join("|");
     publishedEntrySignals.add(key);
