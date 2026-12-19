@@ -781,30 +781,32 @@ function detectManipulatedEntry(side,levels,hourly,currentPrice){
  const level=candidates[0];
  if(!level)return {state:"none",label:"Нет подходящего сильного уровня",detail:"Для альтернативной точки входа не найдена рассчитанная зона "+direction.toLowerCase()+" впереди цены."};
  const distance=level.distancePercent;
- const recent=hourly.filter(x=>x.closed).slice(-3);
- const previous=hourly.filter(x=>x.closed).slice(-9,-3);
- const awayFromLevel=recent.length===3&&recent.every(x=>side==="LONG"?x.l>level.zoneUpper:x.h<level.zoneLower);
+ const recent=hourly.filter(x=>x.closed).slice(-4);
+ const previous=hourly.filter(x=>x.closed).slice(-8,-4);
+ const awayFromLevel=recent.length===4&&recent.every(x=>side==="LONG"?x.l>level.zoneUpper:x.h<level.zoneLower);
  const range=a=>a.length?Math.max(...a.map(x=>x.h))-Math.min(...a.map(x=>x.l)):Infinity;
- const compact=previous.length===6&&range(recent)<range(previous)*.75;
- const overlapping=recent.length===3&&recent.slice(1).every((bar,i)=>{
+ const recentRange=range(recent),previousRange=range(previous);
+ const rangeContracting=previous.length===4&&recentRange<previousRange;
+ const overlap=recent.length===4&&recent.slice(1).filter((bar,i)=>{
   const prior=recent[i];
   return bar.l<=prior.h&&bar.h>=prior.l;
- });
+ }).length>=2;
  const levelEvidence=level.approaches>=2||level.rejections>=1||level.consolidation;
- const distanceInLessonBand=distance>=1.5&&distance<=3.5;
+ const distanceInLessonBand=distance>=1&&distance<=4;
  const evidence=[];
- if(levelEvidence)evidence.push("уровень имеет историю подходов/реакций ("+level.approaches+" подхода, "+level.rejections+" реакции)");
- if(distanceInLessonBand)evidence.push("цена не дошла до зоны примерно на "+distance.toFixed(2)+"% (ориентир урока — около 2–3%, не универсальный порог)");
- if(awayFromLevel)evidence.push("последние три закрытые часовые свечи не коснулись зоны");
- if(compact&&overlapping)evidence.push("на 1H наблюдается сжатая перекрывающаяся проторговка");
- const ready=levelEvidence&&distanceInLessonBand&&awayFromLevel&&compact&&overlapping;
+ if(levelEvidence)evidence.push("сильная зона имеет историю подходов/реакций ("+(level.approaches||0)+" подхода, "+(level.rejections||0)+" реакции)");
+ if(distanceInLessonBand)evidence.push("цена остановилась до зоны на "+distance.toFixed(2)+"% (примерный диапазон из урока, не универсальный порог)");
+ if(awayFromLevel)evidence.push("последние четыре закрытые свечи 1H не касались зоны");
+ if(rangeContracting)evidence.push("диапазон последних четырёх 1H свечей уже предыдущего участка");
+ if(overlap)evidence.push("свечи перекрываются, формируя проторговку");
+ const ready=levelEvidence&&distanceInLessonBand&&awayFromLevel&&rangeContracting&&overlap;
  return {
   state:ready?"candidate":"watch",
-  label:ready?"Возможна манипуляция точкой входа":"Есть предпосылки, но подтверждения недостаточно",
+  label:ready?"Возможна альтернативная точка входа":"Есть предпосылки, но подтверждения недостаточно",
   level:level.price,zoneLower:level.zoneLower,zoneUpper:level.zoneUpper,
   distancePercent:distance,approaches:level.approaches||0,rejections:level.rejections||0,
-  detail:(evidence.length?evidence.join("; "):"Недостаточно признаков остановки цены и проторговки перед сильной зоной.")+
-   ". Сценарий требует проверки BTC и дальнейшей реакции цены; это не команда на вход."
+  detail:(evidence.length?evidence.join("; "):"Пока не подтверждены остановка перед сильной зоной и формирование проторговки.")+
+   ". Отдельно проверить поведение BTC, активность/объём актива и реакцию на границы диапазона. Не является сигналом на вход."
  };
 }
 function evaluateEntrySetup(symbol,base){
@@ -1252,6 +1254,32 @@ function evaluateEntrySetup(symbol,base){
  if(opposite){best.reason+=" · Есть конкурирующий сигнал "+opposite.side+" ("+opposite.formation+")";}
  return best;
 }
+function analyzeEntryManagement(setup){
+ const entry=Number(setup.entryPrice),current=Number(setup.currentPrice);
+ if(!(entry>0&&current>0))return {summary:"недостаточно данных о текущей цене",detail:"Сопровождение не рассчитывается без актуальной цены."};
+ const isLong=setup.side==="LONG";
+ const move=(isLong?(current-entry):(entry-current))/entry*100;
+ const ahead=(setup.obstaclePrices||[]).filter(x=>isLong?x.zoneLower>current:x.zoneUpper<current)
+  .sort((a,b)=>isLong?a.zoneLower-b.zoneLower:b.zoneUpper-a.zoneUpper);
+ const nearest=ahead[0]||null;
+ const distance=nearest?Math.abs((nearest.price-current)/current*100):null;
+ const passed=(setup.obstaclePrices||[]).filter(x=>isLong?x.zoneUpper<current:x.zoneLower>current);
+ const progress=setup.progress||{};
+ const parts=[];
+ if(move>0)parts.push("движение в сторону сценария "+move.toFixed(2)+"% от цены формирования");
+ else if(move<0)parts.push("цена сейчас против сценария на "+Math.abs(move).toFixed(2)+"%");
+ else parts.push("цена около уровня формирования");
+ if(nearest)parts.push("ближайшее сильное препятствие "+nearest.source+" на расстоянии "+distance.toFixed(2)+"%");
+ else parts.push("следующее рассчитанное препятствие впереди не найдено");
+ if(passed.length)parts.push("пройдено сильных зон: "+passed.length);
+ let summary;
+ if(nearest&&distance<=.5)summary="цена подошла к ближайшему препятствию; оценить частичную фиксацию по плану";
+ else if(move>0&&progress.mfePercent>0)summary="сценарий развивается; сопровождать по новым структурным уровням";
+ else if(move<0)summary="движение пока не подтверждает сценарий; проверить сохранность исходного уровня";
+ else summary="наблюдать развитие движения и ближайшие уровни";
+ const detail=parts.join("; ")+". Если после движения сформировалась новая подтверждённая зона поддержки/сопротивления, можно рассмотреть перенос защитного ориентира за неё. Частичная фиксация и остаток позиции — только по заранее заданному плану; автоматических действий нет. Добавление допустимо рассматривать лишь после нового подтверждения у сильного уровня, а не для усреднения убыточной позиции.";
+ return {summary,detail,movePercent:move,nearestObstacle:nearest?{price:nearest.price,source:nearest.source,distancePercent:distance}:null,passedObstacles:passed.length};
+}
 function updateEntryProgress(setup,closed15m){
  const bars=closed15m.filter(x=>x.t+900000>setup.time);
  const entry=Number(setup.entryPrice);
@@ -1377,6 +1405,16 @@ function renderEntrySetups(){
     (Number.isFinite(explanation.manipulation.distancePercent)?" · до сильной зоны "+explanation.manipulation.distancePercent.toFixed(2)+"%":"")+
     ". "+explanation.manipulation.detail;
    explanationBox.appendChild(manipulation);
+  }
+  if(s.entryManagement){
+   const management=document.createElement("div");
+   management.className="entry-explanation-phase";
+   management.textContent="Сопровождение сценария: "+s.entryManagement.summary;
+   explanationBox.appendChild(management);
+   const managementDetail=document.createElement("div");
+   managementDetail.className="entry-explanation-phase";
+   managementDetail.textContent=s.entryManagement.detail;
+   explanationBox.appendChild(managementDetail);
   }
   addExplanationGroup("Факторы в пользу сценария",explanation.positives,"is-positive");
   addExplanationGroup("Что противоречит входу",explanation.conflicts,"is-conflict");
@@ -1731,6 +1769,7 @@ function analyze(symbol,force=false){
    }else tracked.entryStatus="active";
    tracked.entryStatusLabel=tracked.invalidated?"Сценарий нарушен по уровню":"Наблюдение продолжается";
    updateEntryProgress(tracked,closed15m);
+   tracked.entryManagement=analyzeEntryManagement(tracked);
    entrySetups.set(symbol,tracked);
   }
  }
