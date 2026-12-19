@@ -334,6 +334,7 @@ async function restoreActiveEntrySetups(){
      levelStrengthSource:snapshot.levelStrengthSource||"—"
     };
     if(!Number.isFinite(setup.entryPrice)||setup.entryPrice<=0)continue;
+    setup.falseBreak=setup.falseBreak||{breakoutDetected:false,returnDetected:false,recoveryDetected:false,state:"waiting",label:"Ожидание проверки",detail:"Ожидание закрытых свечей 15m для проверки пробоя."};
     entrySetups.set(row.symbol,setup);
     const key=[row.symbol,row.side,row.formation,new Date(time).toISOString()].join("|");
     publishedEntrySignals.add(key);
@@ -1198,18 +1199,24 @@ function renderEntrySetups(){
   const detailsLabel=document.createElement("div");detailsLabel.className="entry-field-label";detailsLabel.textContent="Подтверждение и детали";
   const detailsText=document.createElement("div");detailsText.className="entry-details-text";detailsText.textContent=reason;
   details.append(detailsLabel,detailsText);main.appendChild(details);tr.appendChild(main);
-  if(s.falseBreak){
+  {
+   const fb=s.falseBreak||{breakoutDetected:false,returnDetected:false,recoveryDetected:false,state:"waiting",label:"Ожидание проверки",detail:"Для проверки используются закрытые свечи 15m. Ожидается обновление истории актива."};
    const diagnostic=document.createElement("td");diagnostic.className="entry-diagnostics";
    const panel=document.createElement("div");panel.className="false-break-panel";
    const heading=document.createElement("div");heading.className="false-break-heading";heading.textContent="ПРОВЕРКА ЛОЖНОГО ПРОБОЯ · 15m";panel.appendChild(heading);
-   const state=document.createElement("div");state.className="false-break-state state-"+s.falseBreak.state;state.textContent=s.falseBreak.label;panel.appendChild(state);
+   const state=document.createElement("div");state.className="false-break-state state-"+fb.state;state.textContent=fb.label;panel.appendChild(state);
    const steps=document.createElement("div");steps.className="false-break-steps";
    const step=(label,ok,known)=>{const item=document.createElement("div");item.className="false-break-step "+(ok?"is-done":known?"is-pending":"is-waiting");item.textContent=(ok?"✓ ":"○ ")+label;steps.appendChild(item);};
-   step("Пробой",s.falseBreak.breakoutDetected,true);step("Возврат за уровень",s.falseBreak.returnDetected,s.falseBreak.breakoutDetected);step("Повторное закрепление",s.falseBreak.recoveryDetected,s.falseBreak.returnDetected);
+   step("Пробой",fb.breakoutDetected,true);step("Возврат за уровень",fb.returnDetected,fb.breakoutDetected);step("Повторное закрепление",fb.recoveryDetected,fb.returnDetected);
    panel.appendChild(steps);
-   const note=document.createElement("div");note.className="false-break-note";note.textContent=s.falseBreak.detail;panel.appendChild(note);
+   const note=document.createElement("div");note.className="false-break-note";note.textContent=fb.detail;panel.appendChild(note);
    diagnostic.appendChild(panel);tr.appendChild(diagnostic);
   }
+  const btc=document.createElement("div");btc.className="entry-btc-correlation";
+  const btcLabel=document.createElement("span");btcLabel.className="entry-field-label";btcLabel.textContent="Связь с BTC";
+  const btcValue=document.createElement("div");btcValue.className="entry-field-value";btcValue.textContent=s.btcCorrelation?.label||"Нет данных BTC";
+  btc.title=s.btcCorrelation?.detail||"Корреляция по изменениям закрытых свечей 15m.";
+  btc.append(btcLabel,btcValue);main.appendChild(btc);
   tr.title="Открыть график "+s.symbol;
   tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",type:s.formation,dir:s.side==="LONG"?"Вверх":"Вниз",entryPrice:s.entryPrice,level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side,startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),markerTime:Math.floor(s.time/1000)});});
   body.appendChild(tr);
@@ -1369,6 +1376,25 @@ function scheduleFormationRender(){
  if(formationRenderTimer)return;
  formationRenderTimer=setTimeout(()=>{formationRenderTimer=null;render();},600);
 }
+function calculateBtcCorrelation(symbol,bars){
+ if(symbol==="BTCUSDT")return {label:"Сам BTC",detail:"BTCUSDT — базовый актив сравнения."};
+ const btc=history.get("BTCUSDT");
+ if(!Array.isArray(btc)||!Array.isArray(bars))return {label:"Нет данных BTC",detail:"История BTCUSDT ещё не загружена."};
+ const own=aggregate(bars,900000).filter(x=>x.closed),reference=aggregate(btc,900000).filter(x=>x.closed);
+ const byTime=new Map(reference.map(x=>[x.t,x])),pairs=[];
+ for(let i=1;i<own.length;i++){
+  const cur=own[i],prev=own[i-1],bc=byTime.get(cur.t),bp=byTime.get(prev.t);
+  if(!bc||!bp||prev.c<=0||bp.c<=0)continue;
+  pairs.push({a:(cur.c-prev.c)/prev.c,b:(bc.c-bp.c)/bp.c});
+ }
+ const sample=pairs.slice(-24);
+ if(sample.length<8)return {label:"Недостаточно данных BTC",detail:"Совпавших закрытых свечей 15m: "+sample.length+"; требуется минимум 8."};
+ const ma=sample.reduce((v,x)=>v+x.a,0)/sample.length,mb=sample.reduce((v,x)=>v+x.b,0)/sample.length;
+ let cov=0,va=0,vb=0;
+ for(const x of sample){const da=x.a-ma,db=x.b-mb;cov+=da*db;va+=da*da;vb+=db*db;}
+ const corr=va>0&&vb>0?cov/Math.sqrt(va*vb):0;
+ return {value:corr,label:corr>=.5?"Движение совпадает с BTC":corr<=-.3?"Движение против BTC":"Слабая связь с BTC",detail:"Корреляция "+(corr>=0?"+":"")+corr.toFixed(2)+" по "+sample.length+" закрытым свечам 15m."};
+}
 function analyze(symbol,force=false){
  const base=history.get(symbol);if(!base||base.length<30)return;
  const now=Date.now();if(!force&&now-(lastRun.get(symbol)||0)<12000)return;lastRun.set(symbol,now);
@@ -1474,6 +1500,10 @@ function analyze(symbol,force=false){
    updateEntryProgress(tracked,closed15m);
    entrySetups.set(symbol,tracked);
   }
+ }
+ if(tracked){
+  tracked.btcCorrelation=calculateBtcCorrelation(symbol,base);
+  entrySetups.set(symbol,tracked);
  }
  if(previousSetup&&now-previousSetup.time>=6*3600000)entrySetups.delete(symbol);
  scheduleEntrySetupsRender();
