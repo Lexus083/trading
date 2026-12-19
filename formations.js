@@ -1420,6 +1420,7 @@ function renderEntrySetups(){
   details.append(detailsLabel,detailsText);main.appendChild(details);
   const extraDetails=document.createElement("details");extraDetails.className="entry-extra-details";
   const extraSummary=document.createElement("summary");extraSummary.textContent="Подробный анализ · фазы · контрольные зоны";extraDetails.appendChild(extraSummary);
+  extraDetails.addEventListener("click",event=>event.stopPropagation());
   const explanation=s.explanation||{};
   const explanationBox=document.createElement("div");explanationBox.className="entry-explanation";
   const explanationTitle=document.createElement("div");explanationTitle.className="entry-field-label";explanationTitle.textContent="Почему точка заслуживает внимания";
