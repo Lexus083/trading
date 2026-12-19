@@ -1404,6 +1404,42 @@ function analyze(symbol,force=false){
   if(newlyInvalidated)persistEntryScenarioInvalidation(previousSetup,latest15m);
  }
  let tracked=candidate||previousSetup;
+ // Older persisted entry snapshots may predate falseBreak diagnostics.
+ // Rebuild the panel state from the latest closed 15m candles after restore.
+ if(tracked&&!tracked.falseBreak){
+  const zoneLower=Number.isFinite(tracked.levelLower)?tracked.levelLower:tracked.level;
+  const zoneUpper=Number.isFinite(tracked.levelUpper)?tracked.levelUpper:tracked.level;
+  const bars=closed15m.slice(-8);
+  const fb={breakoutDetected:false,returnDetected:false,recoveryDetected:false,state:"waiting",label:"Ожидание пробоя",detail:"В последних 8 закрытых свечах 15m пробой зоны не обнаружен."};
+  if(Number.isFinite(zoneLower)&&Number.isFinite(zoneUpper)&&bars.length){
+   const isBreakClose=bar=>tracked.side==="LONG"?bar.c>zoneUpper*1.0015:bar.c<zoneLower*.9985;
+   const isBackAcross=bar=>tracked.side==="LONG"?bar.c<=zoneUpper:bar.c>=zoneLower;
+   let breakoutIndex=-1;
+   for(let i=0;i<bars.length;i++)if(isBreakClose(bars[i]))breakoutIndex=i;
+   if(breakoutIndex>=0){
+    fb.breakoutDetected=true;
+    const afterBreak=bars.slice(breakoutIndex+1);
+    const returnIndex=afterBreak.findIndex(isBackAcross);
+    if(returnIndex<0){
+     fb.state="held";fb.label="Пробой удерживается";fb.detail="После пробоя закрытия за границей зоны сохраняются.";
+    }else{
+     fb.returnDetected=true;
+     const afterReturn=afterBreak.slice(returnIndex+1);
+     const recovered=afterReturn.some(isBreakClose);
+     const latest=bars.at(-1);
+     if(recovered){
+      fb.recoveryDetected=true;fb.state="recovered";fb.label="Возврат с восстановлением";fb.detail="После возврата за уровень цена повторно закрылась за границей пробоя.";
+     }else if(isBackAcross(latest)){
+      fb.state="false";fb.label="Ложный пробой подтверждён";fb.detail="Последняя закрытая свеча 15m осталась обратно за границей зоны.";
+     }else{
+      fb.state="return_pending";fb.label="Возврат без подтверждения";fb.detail="Возврат за уровень произошёл, повторное закрепление пробоя пока не подтверждено.";
+     }
+    }
+   }
+  }
+  tracked.falseBreak=fb;
+  tracked.falseBreakAssessment=fb.label+": "+fb.detail;
+ }
  if(candidate&&!isInvalidated(candidate,latest15m)){
   candidate.invalidated=false;
   const sameSignal=previousSetup&&previousSetup.side===candidate.side&&previousSetup.formation===candidate.formation&&
