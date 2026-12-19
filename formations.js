@@ -1420,7 +1420,6 @@ function renderEntrySetups(){
   details.append(detailsLabel,detailsText);main.appendChild(details);
   const extraDetails=document.createElement("details");extraDetails.className="entry-extra-details";
   const extraSummary=document.createElement("summary");extraSummary.textContent="Подробный анализ · фазы · контрольные зоны";extraDetails.appendChild(extraSummary);
-  extraDetails.addEventListener("click",event=>event.stopPropagation());
   const explanation=s.explanation||{};
   const explanationBox=document.createElement("div");explanationBox.className="entry-explanation";
   const explanationTitle=document.createElement("div");explanationTitle.className="entry-field-label";explanationTitle.textContent="Почему точка заслуживает внимания";
@@ -1499,7 +1498,7 @@ function renderEntrySetups(){
   }
   if(extraDetails.children.length>1)main.appendChild(extraDetails);
   tr.title="Открыть график "+s.symbol;
-  tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",type:s.formation,dir:s.side==="LONG"?"Вверх":"Вниз",entryPrice:s.entryPrice,level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side,startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),markerTime:Math.floor(s.time/1000)});});
+  tr.addEventListener("click",event=>{if(event.target.closest(".entry-extra-details"))return;if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",type:s.formation,dir:s.side==="LONG"?"Вверх":"Вниз",entryPrice:s.entryPrice,level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side,startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),markerTime:Math.floor(s.time/1000)});});
   body.appendChild(tr);
  }
 }
