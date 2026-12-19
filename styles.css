@@ -1312,3 +1312,13 @@ select:focus {
 .entry-extra-toggle:hover { background: var(--panel2); color: var(--text); }
 .entry-extra-content[hidden] { display: none !important; }
 .entry-extra-content { display: block; }
+
+
+/* Improve readability of expanded entry analysis. */
+.entry-extra-toggle { font-size: 12px; line-height: 1.5; padding: 7px 9px; }
+.entry-extra-content { font-size: 12px; line-height: 1.5; }
+.entry-extra-content .entry-explanation { font-size: 12px; line-height: 1.5; padding: 9px 11px; }
+.entry-extra-content .entry-field-label { font-size: 11px; line-height: 1.4; }
+.entry-extra-content .entry-explanation-phase { font-size: 12px; line-height: 1.5; margin: 5px 0 7px; }
+.entry-extra-content .entry-explanation-group { font-size: 12px; line-height: 1.5; margin-top: 7px; }
+.entry-extra-content .entry-explanation-group li { margin: 3px 0; }
