@@ -1420,7 +1420,7 @@ function renderEntrySetups(){
   const detailsText=document.createElement("div");detailsText.className="entry-details-text";detailsText.textContent=reason;
   details.append(detailsLabel,detailsText);main.appendChild(details);
   const extraDetails=document.createElement("div");extraDetails.className="entry-extra-details";
-  const extraKey=[s.symbol,s.time,s.side,s.formation].join("|");
+  const extraKey=[s.symbol,s.side].join("|");
   const extraToggle=document.createElement("button");extraToggle.type="button";extraToggle.className="entry-extra-toggle";
   const extraContent=document.createElement("div");extraContent.className="entry-extra-content";
   const syncExtraState=()=>{const open=expandedEntryDetails.has(extraKey);extraContent.hidden=!open;extraToggle.textContent=(open?"− ":"＋ ")+"Подробный анализ · фазы · контрольные зоны";};
@@ -1502,7 +1502,7 @@ function renderEntrySetups(){
    controlBox.appendChild(phaseBox);
    extraContent.appendChild(controlBox);
   }
-  if(extraContent.children.length)main.appendChild(extraDetails);
+  main.appendChild(extraDetails);
   tr.title="Открыть график "+s.symbol;
   tr.addEventListener("click",event=>{if(event.target.closest(".entry-extra-details"))return;if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",type:s.formation,dir:s.side==="LONG"?"Вверх":"Вниз",entryPrice:s.entryPrice,level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side,startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),markerTime:Math.floor(s.time/1000)});});
   body.appendChild(tr);
