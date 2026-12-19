@@ -1096,7 +1096,10 @@ function evaluateEntrySetup(symbol,base){
    .sort((a,b)=>(b.touchesD>0?1:0)-(a.touchesD>0?1:0))[0];
   c.levelStrength=matching?(matching.touchesD>0?"Глобальный":"Локальный"):"Не подтверждён";
   c.levelStrengthSource=matching?.source??"Нет совпадения с рассчитанными зонами 1H / D";
-  const obstacles=nearestZones(c.side,c.entryPrice);
+  // Рабочий запас хода считаем только по зонам в пределах 100% от входа.
+  // Более удалённые уровни остаются в исторических данных, но не становятся целями сопровождения.
+  const allCalculatedObstacles=nearestZones(c.side,c.entryPrice);
+  const obstacles=allCalculatedObstacles.filter(x=>x.distancePercent<=100);
   const nearestThree=obstacles.slice(0,3);
   c.roomMinPercent=nearestThree.length?nearestThree[0].distancePercent:null;
   c.roomAvgPercent=nearestThree.length?nearestThree.reduce((sum,x)=>sum+x.distancePercent,0)/nearestThree.length:null;
