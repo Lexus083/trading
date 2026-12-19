@@ -761,6 +761,8 @@ function describeCurrentPhase(setup,hourly,quarter){
   const noBreak=(priorHigh==null||last.c<=priorHigh)&&(priorLow==null||last.c>=priorLow);
   if(contained&&noBreak)return "Пауза / консолидация: последние свечи остаются внутри предыдущего диапазона; подтверждённого структурного слома нет";
  }
+ if(priorHigh!=null&&last.c>priorHigh&&setup.hourlyDirection==="Нисходящий")return "Локальный структурный пробой вверх на 15m против нисходящего 1H-контекста; это ещё не подтверждает глобальный разворот, нужно оценить удержание";
+ if(priorLow!=null&&last.c<priorLow&&setup.hourlyDirection==="Восходящий")return "Локальный структурный пробой вниз на 15m против восходящего 1H-контекста; это ещё не подтверждает глобальный разворот, нужно оценить удержание";
  if(priorHigh!=null&&last.c>priorHigh)return "Закрытие 15m выше последнего подтверждённого максимума: возможный структурный пробой вверх, требуется оценить удержание";
  if(priorLow!=null&&last.c<priorLow)return "Закрытие 15m ниже последнего подтверждённого минимума: возможный структурный пробой вниз, требуется оценить удержание";
  if((up1h||down1h)&&recent15m.length>=8){
