@@ -1228,8 +1228,7 @@ function evaluateEntrySetup(symbol,base){
   else if(c.falseBreak?.state==="return_pending")watch.push("После пробоя был возврат; повторное закрепление ещё не подтверждено");
   else if(c.falseBreak?.state==="held")positives.push("Пробой пока удерживается");
   if(c.approachAssessment?.startsWith("Возможен поздний вход"))conflicts.push(c.approachAssessment);
-  if(c.roomMinPercent!=null)watch.push("Расстояние от цены формирования до ближайшего препятствия: "+c.roomMinPercent.toFixed(2)+"%");
-  else watch.push("Ближайшее препятствие не найдено среди рассчитанных зон 1H / D");
+  // Дистанция до препятствий показывается в блоке запаса хода; не дублируем её в объяснении.
   if(c.levelApproaches<2)watch.push("Недостаточно подтверждённых отдельных подходов к уровню");
   if(!c.levelStrength||c.levelStrength==="Не определён"||c.levelStrength==="Не подтверждён")
    watch.push("Классификация силы уровня не подтверждена: нет совпадения с рассчитанной зоной 1H / D");
@@ -1345,6 +1344,9 @@ function renderEntrySetups(){
   const tr=document.createElement("tr");
   const hasFreshness=Number.isFinite(s.currentPrice)&&Number.isFinite(s.entryDeviationPercent);
   const statusLabel=s.invalidated?"СЦЕНАРИЙ НАРУШЕН ПО УРОВНЮ"
+   :s.falseBreak?.state==="return_pending"?"Возврат за уровень · закрепление не подтверждено"
+   :s.falseBreak?.state==="false"?"ЛОЖНЫЙ ПРОБОЙ · сценарий пересмотреть"
+   :s.falseBreak?.state==="recovered"?"Пробой восстановлен · проверить удержание"
    :(s.progress?.retestStatus||"Ожидание ретеста");
   const stageLabel=s.stage+" · "+statusLabel;
   const ageMinutes=Math.max(0,Math.floor((Date.now()-s.time)/60000));
@@ -1767,11 +1769,7 @@ function analyze(symbol,force=false){
     !String(x).startsWith("Расстояние от цены формирования до ближайшего препятствия:")&&
     !String(x).startsWith("Ближайшее препятствие не найдено среди рассчитанных зон")
    );
-   if(Number.isFinite(tracked.roomMinPercent)){
-    tracked.explanation.watch.push("Расстояние от цены формирования до ближайшего препятствия: "+tracked.roomMinPercent.toFixed(2)+"%");
-   }else{
-    tracked.explanation.watch.push("Ближайшее препятствие не найдено среди рассчитанных зон 1H / D");
-   }
+   // Запас хода и препятствия уже показаны в отдельном поле карточки.
   }
   const live=livePrices.get(symbol);
   const referencePrice=live?.price??latestClosed5m?.c;
