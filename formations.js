@@ -1736,6 +1736,32 @@ function analyze(symbol,force=false){
  }
  if(tracked){
   tracked.btcCorrelation=calculateBtcCorrelation(symbol,base);
+  tracked.explanation=tracked.explanation||{positives:[],conflicts:[],watch:[]};
+  const positives=tracked.explanation.positives||(tracked.explanation.positives=[]);
+  const conflicts=tracked.explanation.conflicts||(tracked.explanation.conflicts=[]);
+  const btcMessages=[
+   "Движение актива согласуется с BTC",
+   "Актив движется против текущего направления BTC",
+   "BTC-контекст против направления сигнала: актив движется вверх, пока BTC снижается",
+   "BTC-контекст против направления сигнала: актив снижается, пока BTC растёт"
+  ];
+  tracked.explanation.positives=positives.filter(x=>!btcMessages.includes(String(x)));
+  tracked.explanation.conflicts=conflicts.filter(x=>!btcMessages.includes(String(x)));
+  const btcLabel=tracked.btcCorrelation?.label||"";
+  if(btcLabel.startsWith("Вместе с BTC")){
+   tracked.explanation.positives.push("Движение актива согласуется с BTC");
+  }else if(btcLabel.startsWith("Против BTC")){
+   const assetUp=btcLabel.includes("актив ↑");
+   const signalLong=tracked.side==="LONG";
+   const opposesSignal=(assetUp&&!signalLong)||(!assetUp&&signalLong);
+   if(opposesSignal){
+    tracked.explanation.conflicts.push(assetUp
+     ?"BTC-контекст против направления сигнала: актив движется вверх, пока BTC снижается"
+     :"BTC-контекст против направления сигнала: актив снижается, пока BTC растёт");
+   }else{
+    tracked.explanation.conflicts.push("Актив движется против текущего направления BTC, но это само по себе не противоречит направлению сигнала");
+   }
+  }
   entrySetups.set(symbol,tracked);
  }
  if(previousSetup&&now-previousSetup.time>=6*3600000)entrySetups.delete(symbol);
