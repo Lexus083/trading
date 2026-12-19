@@ -1620,8 +1620,18 @@ function analyze(symbol,force=false){
    if(!conflicts.some(x=>String(x).includes("качество текущей точки")))conflicts.push("Качество текущей точки снижено: "+tracked.entryQualityReason);
   }
   if(tracked.explanation.watch){
-   tracked.explanation.watch=tracked.explanation.watch.filter(x=>!String(x).startsWith("До ближайшего сильного препятствия"));
-   if(Number.isFinite(tracked.roomMinPercent))tracked.explanation.watch.push("Расстояние от цены формирования до ближайшего препятствия: "+tracked.roomMinPercent.toFixed(2)+"%");
+   // Rebuild this dynamic item idempotently: analyze() runs repeatedly and
+   // restored snapshots may already contain copies from earlier refreshes.
+   tracked.explanation.watch=tracked.explanation.watch.filter(x=>
+    !String(x).startsWith("До ближайшего сильного препятствия")&&
+    !String(x).startsWith("Расстояние от цены формирования до ближайшего препятствия:")&&
+    !String(x).startsWith("Ближайшее препятствие не найдено среди рассчитанных зон")
+   );
+   if(Number.isFinite(tracked.roomMinPercent)){
+    tracked.explanation.watch.push("Расстояние от цены формирования до ближайшего препятствия: "+tracked.roomMinPercent.toFixed(2)+"%");
+   }else{
+    tracked.explanation.watch.push("Ближайшее препятствие не найдено среди рассчитанных зон 1H / D");
+   }
   }
   const live=livePrices.get(symbol);
   const referencePrice=live?.price??latestClosed5m?.c;
