@@ -237,6 +237,8 @@ function detectSustainedSlopedTrend(source){
 
 const entrySetups=new Map();
 const publishedEntrySignals=new Set();
+let entryUserId=null;
+let entryRestorePromise=null;
 async function publishEntrySignal(setup){
  const signalType=setup.stage==="Вход подтверждён"?"confirmed":
   setup.formation==="Импульсный пробой без проторговки"?"early_impulse":null;
@@ -251,6 +253,7 @@ async function publishEntrySignal(setup){
   const {data:{user},error:userError}=await client.auth.getUser();
   if(userError)throw userError;
   if(!user)return;
+  entryUserId=user.id;
   const {error}=await client.from("entry_signal_events").upsert({
    user_id:user.id,
    symbol:setup.symbol,
@@ -269,12 +272,104 @@ async function publishEntrySignal(setup){
    invalidation_level:setup.invalidationLevel??setup.validityLevel??null,
    room_min_percent:setup.roomMinPercent??null,
    protection_risk_percent:setup.protectionRiskPercent??null,
-   tracking_status:"active"
+   tracking_status:"active",
+   scenario_status:"active",
+   entry_snapshot:JSON.parse(JSON.stringify(setup))
   },{onConflict:"user_id,symbol,side,formation,signal_time"});
   if(error)throw error;
  }catch(error){
   publishedEntrySignals.delete(dedupeKey);
   console.warn("Entry Telegram queue insert failed:",setup.symbol,error);
+ }
+}
+async function restoreActiveEntrySetups(){
+ if(entryRestorePromise)return entryRestorePromise;
+ entryRestorePromise=(async()=>{
+  const client=window.cryptoChartSupabase;
+  if(!client)return;
+  try{
+   const {data:{user},error:userError}=await client.auth.getUser();
+   if(userError)throw userError;
+   if(!user)return;
+   entryUserId=user.id;
+   const cutoff=new Date(Date.now()-6*3600000).toISOString();
+   const {data,error}=await client.from("entry_signal_events")
+    .select("symbol,side,signal_type,formation,entry_price,score,daily_direction,hourly_direction,reason,signal_time,level,level_lower,level_upper,invalidation_level,room_min_percent,protection_risk_percent,scenario_status,entry_snapshot")
+    .eq("user_id",user.id)
+    .eq("scenario_status","active")
+    .gte("signal_time",cutoff)
+    .order("signal_time",{ascending:false})
+    .limit(500);
+   if(error)throw error;
+   let restored=0;
+   for(const row of data||[]){
+    if(!row.symbol||entrySetups.has(row.symbol))continue;
+    const time=Date.parse(row.signal_time);
+    if(!Number.isFinite(time)||Date.now()-time>=6*3600000)continue;
+    const snapshot=row.entry_snapshot&&typeof row.entry_snapshot==="object"?row.entry_snapshot:{};
+    const setup={
+     ...snapshot,
+     symbol:row.symbol,
+     side:row.side,
+     formation:row.formation,
+     stage:snapshot.stage||(row.signal_type==="confirmed"?"Вход подтверждён":"Ранний сигнал"),
+     time,
+     entryPrice:Number(row.entry_price),
+     score:Number(row.score)||0,
+     dailyDirection:row.daily_direction||snapshot.dailyDirection||"Нет данных",
+     hourlyDirection:row.hourly_direction||snapshot.hourlyDirection||"Нет данных",
+     reason:row.reason||snapshot.reason||"",
+     level:row.level==null?snapshot.level:Number(row.level),
+     levelLower:row.level_lower==null?snapshot.levelLower:Number(row.level_lower),
+     levelUpper:row.level_upper==null?snapshot.levelUpper:Number(row.level_upper),
+     invalidationLevel:row.invalidation_level==null?snapshot.invalidationLevel:Number(row.invalidation_level),
+     roomMinPercent:row.room_min_percent==null?snapshot.roomMinPercent:Number(row.room_min_percent),
+     protectionRiskPercent:row.protection_risk_percent==null?snapshot.protectionRiskPercent:Number(row.protection_risk_percent),
+     invalidated:false,
+     entryStatus:"active",
+     obstaclePrices:Array.isArray(snapshot.obstaclePrices)?snapshot.obstaclePrices:[],
+     levelStrength:snapshot.levelStrength||"Не определена",
+     levelStrengthSource:snapshot.levelStrengthSource||"—"
+    };
+    if(!Number.isFinite(setup.entryPrice)||setup.entryPrice<=0)continue;
+    entrySetups.set(row.symbol,setup);
+    const key=[row.symbol,row.side,row.formation,new Date(time).toISOString()].join("|");
+    publishedEntrySignals.add(key);
+    restored++;
+   }
+   renderEntrySetups();
+   console.info("Restored active entry setups from Supabase:",restored);
+  }catch(error){
+   console.warn("Active entry setup restore failed:",error);
+  }
+ })();
+ return entryRestorePromise;
+}
+async function persistEntryScenarioInvalidation(setup,candle){
+ const client=window.cryptoChartSupabase;
+ if(!client||!setup||!candle)return;
+ try{
+  if(!entryUserId){
+   const {data:{user},error}=await client.auth.getUser();
+   if(error)throw error;
+   if(!user)return;
+   entryUserId=user.id;
+  }
+  const entry=Number(setup.entryPrice),priceNow=Number(candle.c);
+  const resultPercent=entry>0?(setup.side==="LONG"?(priceNow-entry)/entry:(entry-priceNow)/entry)*100:null;
+  const {error}=await client.from("entry_signal_events").update({
+   scenario_status:"invalidated",
+   scenario_invalidated_at:new Date(candle.t+900000).toISOString(),
+   scenario_invalidation_price:priceNow,
+   scenario_result_percent:resultPercent
+  }).eq("user_id",entryUserId)
+    .eq("symbol",setup.symbol)
+    .eq("side",setup.side)
+    .eq("formation",setup.formation)
+    .eq("signal_time",new Date(setup.time).toISOString());
+  if(error)throw error;
+ }catch(error){
+  console.warn("Entry scenario status save failed:",setup.symbol,error);
  }
 }
 function detectLectureLevels(hourly,currentPrice){
@@ -1037,7 +1132,7 @@ function updateEntryProgress(setup,closed15m){
 }
 function renderEntrySetups(){
  const body=$("entriesBody");if(!body)return;
- const rows=[...entrySetups.values()].filter(x=>Date.now()-x.time<6*3600000).sort((a,b)=>b.score-a.score||b.time-a.time);
+ const rows=[...entrySetups.values()].filter(x=>!x.invalidated&&x.entryStatus!=="invalidated"&&Date.now()-x.time<6*3600000).sort((a,b)=>b.score-a.score||b.time-a.time);
  $("entriesCount").textContent="Точек: "+rows.length+" · LONG: "+rows.filter(x=>x.side==="LONG").length+" · SHORT: "+rows.filter(x=>x.side==="SHORT").length;
  $("entriesStatus").textContent="Пересчёт по закрытым свечам · "+new Date().toLocaleTimeString("ru-RU");
  body.innerHTML="";
@@ -1300,9 +1395,11 @@ function analyze(symbol,force=false){
   return item.side==="LONG"?candle.c<level:candle.c>level;
  };
  if(previousSetup&&isInvalidated(previousSetup,latest15m)){
+  const newlyInvalidated=!previousSetup.invalidated;
   previousSetup.invalidated=true;
   previousSetup.invalidatedAt=latest15m.t+900000;
   previousSetup.entryStatus="invalidated";
+  if(newlyInvalidated)persistEntryScenarioInvalidation(previousSetup,latest15m);
  }
  let tracked=candidate||previousSetup;
  if(candidate&&!isInvalidated(candidate,latest15m)){
