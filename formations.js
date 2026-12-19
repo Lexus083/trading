@@ -705,7 +705,7 @@ function detect15mTrendline(quarter){
 }
 
 function levelStrengthText(strength,source){
- if(!strength||strength==="Не определён")return "";
+ if(!strength||strength==="Не определён"||strength==="Не подтверждён"||strength==="Не определена")return "";
  return strength==="Глобальный"?"Уровень подтверждается старшим контекстом ("+source+")":"Локальный уровень ("+source+")";
 }
 function describeCurrentPhase(setup,hourly,quarter){
