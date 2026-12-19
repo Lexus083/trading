@@ -1368,8 +1368,11 @@ function renderEntrySetups(){
   };
   const allObstacles=(s.obstaclePrices||[]).filter(x=>{
    const boundary=s.side==="LONG"?x.zoneLower:x.zoneUpper;
-   return Number.isFinite(boundary)&&Number.isFinite(currentReference)&&
-    Math.abs(boundary-currentReference)/currentReference*100<=100;
+   const fromCurrent=Number.isFinite(boundary)&&Number.isFinite(currentReference)&&currentReference>0
+    ?Math.abs(boundary-currentReference)/currentReference*100:Infinity;
+   const fromEntry=Number.isFinite(boundary)&&Number.isFinite(s.entryPrice)&&s.entryPrice>0
+    ?Math.abs(boundary-s.entryPrice)/s.entryPrice*100:Infinity;
+   return fromCurrent<=100&&fromEntry<=100;
   });
   const ahead=allObstacles.filter(x=>classifyObstacle(x)==="ahead")
    .sort((a,b)=>s.side==="LONG"?a.zoneLower-b.zoneLower:b.zoneUpper-a.zoneUpper);
