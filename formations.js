@@ -715,27 +715,60 @@ function levelStrengthText(strength,source){
  return strength==="Глобальный"?"Уровень подтверждается старшим контекстом ("+source+")":"Локальный уровень ("+source+")";
 }
 function describeCurrentPhase(setup,hourly,quarter){
- const formation=String(setup.formation||"").toLowerCase();
+ const closed15m=quarter.filter(x=>x.closed);
+ const closed1h=hourly.filter(x=>x.closed);
+ if(closed15m.length<8)return "Недостаточно закрытых свечей 15m для определения фазы";
+ const recent15m=closed15m.slice(-32);
+ const recent1h=closed1h.slice(-32);
+ const swingSequence=bars=>{
+  if(bars.length<8)return {highs:[],lows:[]};
+  const from=Math.max(2,bars.length-24);
+  return {
+   highs:pivots(bars,"h",true,from).slice(-3).map(x=>x.v),
+   lows:pivots(bars,"l",false,from).slice(-3).map(x=>x.v)
+  };
+ };
+ const progresses=(values,up)=>{
+  if(values.length<3)return false;
+  return up
+   ?values[0]<values[1]&&values[1]<values[2]
+   :values[0]>values[1]&&values[1]>values[2];
+ };
+ const structure15m=swingSequence(recent15m);
+ const structure1h=swingSequence(recent1h);
+ const up15=progresses(structure15m.highs,true)&&progresses(structure15m.lows,true);
+ const down15=progresses(structure15m.highs,false)&&progresses(structure15m.lows,false);
+ const up1h=progresses(structure1h.highs,true)&&progresses(structure1h.lows,true);
+ const down1h=progresses(structure1h.highs,false)&&progresses(structure1h.lows,false);
+ const last=recent15m[recent15m.length-1];
+ const priorHigh=structure15m.highs.at(-1);
+ const priorLow=structure15m.lows.at(-1);
  const direction=setup.side==="LONG"?"вверх":"вниз";
- if(formation.includes("ступенчат"))return "Продолжение движения после импульса и отката";
- if(formation.includes("пробой")&&formation.includes("проторгов"))return "Пробой с удержанием / проторговкой";
- if(formation.includes("импульс"))return "Импульсное движение "+direction+"; требуется оценка продолжения";
- if(formation.includes("отбой"))return "Реакция от уровня; оценивается развитие отбоя";
- if(formation.includes("тренд"))return "Трендовое движение; оценивается продолжение или откат";
- if(formation.includes("забор")||formation.includes("диапазон"))return "Движение внутри диапазона";
- const q=quarter.filter(x=>x.closed).slice(-4);
- if(q.length>=3){
-  const closes=q.map(x=>x.c);
-  const rising=closes.every((v,i)=>i===0||v>=closes[i-1]);
-  const falling=closes.every((v,i)=>i===0||v<=closes[i-1]);
-  if(rising)return "Последовательное движение вверх на последних 15m свечах";
-  if(falling)return "Последовательное движение вниз на последних 15m свечах";
+ // Слом структуры фиксируется только закрытием свечи за последним подтверждённым свингом.
+ if(down1h&&up15)return "Локальный слом вниз-вверх: 15m формирует восходящую структуру против нисходящего 1H контекста; глобальный разворот не подтверждён";
+ if(up1h&&down15)return "Локальный слом вверх-вниз: 15m формирует нисходящую структуру против восходящего 1H контекста; глобальный разворот не подтверждён";
+ if(up15&&up1h)return "Выраженная восходящая фаза: 15m и 1H сохраняют последовательность повышающихся максимумов и минимумов";
+ if(down15&&down1h)return "Выраженная нисходящая фаза: 15m и 1H сохраняют последовательность понижающихся максимумов и минимумов";
+ if(up15)return "Локальная восходящая фаза на 15m; часовой контекст не подтверждает полноценное совпадение";
+ if(down15)return "Локальная нисходящая фаза на 15m; часовой контекст не подтверждает полноценное совпадение";
+ const previous=recent15m.slice(-9,-4);
+ const current=recent15m.slice(-4);
+ if(previous.length===5&&current.length===4){
+  const previousHigh=Math.max(...previous.map(x=>x.h));
+  const previousLow=Math.min(...previous.map(x=>x.l));
+  const currentHigh=Math.max(...current.map(x=>x.h));
+  const currentLow=Math.min(...current.map(x=>x.l));
+  const contained=currentHigh<=previousHigh&&currentLow>=previousLow;
+  const noBreak=(priorHigh==null||last.c<=priorHigh)&&(priorLow==null||last.c>=priorLow);
+  if(contained&&noBreak)return "Пауза / консолидация: последние свечи остаются внутри предыдущего диапазона; подтверждённого структурного слома нет";
  }
- const h=hourly.filter(x=>x.closed);
- const direction1h=setup.hourlyDirection||"не определено";
- if(direction1h==="Восходящий")return "Восходящий часовой контекст; локальная фаза не классифицирована";
- if(direction1h==="Нисходящий")return "Нисходящий часовой контекст; локальная фаза не классифицирована";
- return "Локальная фаза не определена по доступной структуре";
+ if((up1h||down1h)&&recent15m.length>=8){
+  const hourlyText=up1h?"восходящий":"нисходящий";
+  return "Замедление или боковая фаза внутри "+hourlyText+" структуры 1H; пауза сама по себе не подтверждает разворот";
+ }
+ if(priorHigh!=null&&last.c>priorHigh)return "Закрытие 15m выше последнего подтверждённого максимума: возможный структурный пробой вверх, требуется оценить удержание";
+ if(priorLow!=null&&last.c<priorLow)return "Закрытие 15m ниже последнего подтверждённого минимума: возможный структурный пробой вниз, требуется оценить удержание";
+ return "Фаза не определена однозначно по последовательности свингов 15m и 1H";
 }
 function evaluateEntrySetup(symbol,base){
  const closed=base.filter(x=>x.closed);
