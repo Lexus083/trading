@@ -3,6 +3,7 @@
 const TFS=[["5m",300000],["15m",900000],["30m",1800000],["1h",3600000],["2h",7200000],["4h",14400000]];
 const LIMIT=1000, BASE=300000, history=new Map(), signals=[], lastRun=new Map(), emitted=new Map(), sockets=[];
 const quoteVolumes=new Map(), dailyHistory=new Map(), livePrices=new Map();
+const expandedEntryDetails=new Set();
 let livePriceRefreshBusy=false, livePriceTimer=null;
 let binanceQueue=Promise.resolve(),lastBinanceRequestAt=0;
 let symbols=[], started=false, seeding=false, generation=0, volumeRefreshBusy=false, entryRenderTimer=null, entryRefreshBusy=false, formationRenderTimer=null, restPaused=false, streamHealthTimer=null, streamRecoveryBusy=false, lastStreamRecoveryAt=0;
@@ -1419,10 +1420,12 @@ function renderEntrySetups(){
   const detailsText=document.createElement("div");detailsText.className="entry-details-text";detailsText.textContent=reason;
   details.append(detailsLabel,detailsText);main.appendChild(details);
   const extraDetails=document.createElement("div");extraDetails.className="entry-extra-details";
-  const extraToggle=document.createElement("button");extraToggle.type="button";extraToggle.className="entry-extra-toggle";extraToggle.textContent="＋ Подробный анализ · фазы · контрольные зоны";
-  const extraContent=document.createElement("div");extraContent.className="entry-extra-content";extraContent.hidden=true;
-  extraToggle.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();const isOpen=!extraContent.hidden;extraContent.hidden=isOpen;extraToggle.textContent=(isOpen?"＋ ":"− ")+"Подробный анализ · фазы · контрольные зоны";});
-  extraDetails.append(extraToggle,extraContent);
+  const extraKey=[s.symbol,s.time,s.side,s.formation].join("|");
+  const extraToggle=document.createElement("button");extraToggle.type="button";extraToggle.className="entry-extra-toggle";
+  const extraContent=document.createElement("div");extraContent.className="entry-extra-content";
+  const syncExtraState=()=>{const open=expandedEntryDetails.has(extraKey);extraContent.hidden=!open;extraToggle.textContent=(open?"− ":"＋ ")+"Подробный анализ · фазы · контрольные зоны";};
+  syncExtraState();
+  extraToggle.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();if(expandedEntryDetails.has(extraKey))expandedEntryDetails.delete(extraKey);else expandedEntryDetails.add(extraKey);syncExtraState();});
   const explanation=s.explanation||{};
   const explanationBox=document.createElement("div");explanationBox.className="entry-explanation";
   const explanationTitle=document.createElement("div");explanationTitle.className="entry-field-label";explanationTitle.textContent="Почему точка заслуживает внимания";
