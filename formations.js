@@ -1489,6 +1489,9 @@ function renderEntrySetups(){
    addControl(s.symbol,controls.asset?.local,"15m");
    addControl("BTCUSDT",controls.btc?.hourly,"1H");
    addControl("BTCUSDT",controls.btc?.local,"15m");
+   const phaseBox=document.createElement("div");phaseBox.className="entry-explanation-phase";
+   phaseBox.textContent="Фазы и сценарий: "+(s.controlAssessment||"Оценка фаз пока недоступна.");
+   controlBox.appendChild(phaseBox);
    main.appendChild(controlBox);
   }
   tr.title="Открыть график "+s.symbol;
@@ -1651,24 +1654,42 @@ function scheduleFormationRender(){
  formationRenderTimer=setTimeout(()=>{formationRenderTimer=null;render();},600);
 }
 function detectControlPoints(source,currentPrice){
- const hourly=(source||[]).filter(x=>x.closed);
- if(!Number.isFinite(currentPrice)||currentPrice<=0||hourly.length<12)return {support:null,resistance:null,label:"Недостаточно закрытых свечей для контрольных уровней"};
- const levels=detectLectureLevels(hourly,currentPrice);
- const nearest=(items,kind)=>{
-  const level=[...(items||[])].sort((a,b)=>Math.abs(a.price-currentPrice)-Math.abs(b.price-currentPrice))[0];
-  if(!level)return null;
-  const lower=level.zoneLower??level.price-level.price*.0012,upper=level.zoneUpper??level.price+level.price*.0012;
-  return {price:level.price,lower,upper,kind,approaches:level.approaches??level.touches??0,
-   status:currentPrice>=lower&&currentPrice<=upper?"Тестируется":kind==="Поддержка"?"Удерживается ниже цены":"Удерживается выше цены"};
- };
- return {support:nearest(levels.supports,"Поддержка"),resistance:nearest(levels.resistances,"Сопротивление"),label:"Ближайшие подтверждённые уровни"};
-}
-function formatControlPoints(points){
- if(!points)return "Нет данных";
- const format=x=>x?x.kind+" "+price(x.lower)+"–"+price(x.upper)+" · "+x.status+(x.approaches?" · подходов "+x.approaches:""):"не определена";
- return "Поддержка: "+format(points.support)+"; сопротивление: "+format(points.resistance);
-}
-function calculateBtcCorrelation(symbol,bars){
+  const bars=(source||[]).filter(x=>x.closed);
+  if(!Number.isFinite(currentPrice)||currentPrice<=0||bars.length<12)return {support:null,resistance:null,label:"Недостаточно закрытых свечей для контрольных уровней"};
+  const levels=detectLectureLevels(bars,currentPrice);
+  const nearest=(items,kind)=>{
+   const level=[...(items||[])].sort((a,b)=>Math.abs(a.price-currentPrice)-Math.abs(b.price-currentPrice))[0];
+   if(!level)return null;
+   const lower=level.zoneLower??level.price-level.price*.0012,upper=level.zoneUpper??level.price+level.price*.0012;
+   const status=currentPrice>=lower&&currentPrice<=upper?"Цена тестирует зону":kind==="Поддержка"?"Зона ниже текущей цены":"Зона выше текущей цены";
+   return {price:level.price,lower,upper,kind,approaches:level.approaches??level.touches??0,status};
+  };
+  return {support:nearest(levels.supports,"Поддержка"),resistance:nearest(levels.resistances,"Сопротивление"),label:"Ближайшие подтверждённые уровни"};
+ }
+ function formatControlPoints(points){
+  if(!points)return "Нет данных";
+  const format=x=>x?x.kind+" "+price(x.lower)+"–"+price(x.upper)+" · "+x.status+(x.approaches?" · подходов "+x.approaches:""):"не найдена среди подтверждённых зон";
+  return "Поддержка: "+format(points.support)+"; сопротивление: "+format(points.resistance);
+ }
+ function describeStructureAlignment(setup,assetPhase,btcPhase){
+  const direction=phase=>{
+   const value=String(phase||"").toLowerCase();
+   if(value.includes("восходящ"))return "up";
+   if(value.includes("нисходящ"))return "down";
+   return "neutral";
+  };
+  const asset=direction(assetPhase),btc=direction(btcPhase),wanted=setup.side==="LONG"?"up":"down";
+  const opposite=wanted==="up"?"down":"up";
+  const assetText=asset==="neutral"?"направленная фаза не определена":asset===wanted?"фаза актива совпадает с "+setup.side:"фаза актива направлена против "+setup.side;
+  const btcText=btc==="neutral"?"у BTC направленная фаза не определена":btc===wanted?"фаза BTC совпадает с "+setup.side:"фаза BTC направлена против "+setup.side;
+  let verdict="Сценарий требует оценки по контрольным зонам; фазы не дают однозначного подтверждения.";
+  if(asset===wanted&&btc===wanted)verdict="Фазы актива и BTC согласуются с направлением сценария.";
+  else if(asset===wanted&&btc===opposite)verdict="Актив сохраняет нужное направление, но BTC движется против сценария: риск раскорреляции повышен.";
+  else if(asset===opposite)verdict="Структура актива противоречит направлению сценария: подтверждение ослаблено.";
+  else if(asset==="neutral"&&btc===opposite)verdict="Фаза актива не определена, а BTC движется против сценария: требуется дополнительное подтверждение.";
+  return "Актив: "+assetText+". BTC: "+btcText+". "+verdict;
+ }
+ function calculateBtcCorrelation(symbol,bars){
  const btc=history.get("BTCUSDT");
  if(symbol==="BTCUSDT")return {label:"Сам BTC",detail:"BTCUSDT — базовый актив сравнения."};
  if(!Array.isArray(btc)||!Array.isArray(bars))return {label:"Нет данных BTC",detail:"История BTCUSDT или актива ещё не загружена."};
@@ -1752,7 +1773,7 @@ function analyze(symbol,force=false){
     const afterBreak=bars.slice(breakoutIndex+1);
     const returnIndex=afterBreak.findIndex(isBackAcross);
     if(returnIndex<0){
-     fb.state="held";fb.label="Пробой удерживается";fb.detail="После пробоя закрытия за границей зоны сохраняются.";
+     fb.state="held";fb.label="Возврата за уровень пока нет";fb.detail="В проверенном отрезке после пробоя не обнаружено закрытия обратно за границей зоны. Это ещё не подтверждает полноценное закрепление.";
     }else{
      fb.returnDetected=true;
      const afterReturn=afterBreak.slice(returnIndex+1);
@@ -1849,6 +1870,10 @@ function analyze(symbol,force=false){
    asset:{hourly:detectControlPoints(assetHourly,assetReference),local:detectControlPoints(asset15m,assetReference)},
    btc:{hourly:detectControlPoints(btcHourly,btcReference),local:detectControlPoints(btc15m,btcReference)}
   };
+  const assetPhase=describeCurrentPhase(tracked,assetHourly,asset15m);
+  const btcPhase=describeCurrentPhase({hourlyDirection:""},btcHourly,btc15m);
+  tracked.controlAssessment=describeStructureAlignment(tracked,assetPhase,btcPhase);
+  tracked.controlPhases={asset:assetPhase,btc:btcPhase};
   tracked.explanation=tracked.explanation||{positives:[],conflicts:[],watch:[]};
   const positives=tracked.explanation.positives||(tracked.explanation.positives=[]);
   const conflicts=tracked.explanation.conflicts||(tracked.explanation.conflicts=[]);
