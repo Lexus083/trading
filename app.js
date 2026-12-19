@@ -841,16 +841,38 @@ function saveDetectedHistoricalTrend(trend, type) {
   async function binanceRequest(path) {
     let lastError = null;
 
+    const parseResponse = async (response, source) => {
+      const body = await response.text();
+      if (!body || !body.trim()) {
+        throw new Error(source + ": Binance вернул пустой ответ.");
+      }
+      try {
+        return JSON.parse(body);
+      } catch (error) {
+        throw new Error(source + ": неполный или некорректный JSON от Binance (" + error.message + ").");
+      }
+    };
+
     // При локальном запуске используем same-origin proxy, чтобы избежать CORS Binance.
     if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
-      const response = await fetch("/api/binance" + path, {
-        method: "GET",
-        cache: "no-store"
-      });
-      if (!response.ok) {
-        throw new Error(`Local Binance proxy HTTP ${response.status}`);
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          const response = await fetch("/api/binance" + path, {
+            method: "GET",
+            cache: "no-store"
+          });
+          if (!response.ok) {
+            throw new Error(`Local Binance proxy HTTP ${response.status}`);
+          }
+          return await parseResponse(response, "Local Binance proxy");
+        } catch (error) {
+          lastError = error;
+          if (attempt < 3) {
+            await new Promise(resolve => setTimeout(resolve, 400 * attempt));
+          }
+        }
       }
-      return await response.json();
+      throw lastError || new Error("Local Binance proxy unavailable");
     }
 
     for (const host of BINANCE_HOSTS) {
@@ -867,7 +889,7 @@ function saveDetectedHistoricalTrend(trend, type) {
           throw new Error(`Binance API HTTP ${response.status}`);
         }
 
-        return await response.json();
+        return await parseResponse(response, host);
 
       } catch (error) {
         lastError = error;
