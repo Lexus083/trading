@@ -743,7 +743,6 @@ function describeCurrentPhase(setup,hourly,quarter){
  const last=recent15m[recent15m.length-1];
  const priorHigh=structure15m.highs.at(-1);
  const priorLow=structure15m.lows.at(-1);
- const direction=setup.side==="LONG"?"вверх":"вниз";
  // Слом структуры фиксируется только закрытием свечи за последним подтверждённым свингом.
  if(down1h&&up15)return "Локальный слом вниз-вверх: 15m формирует восходящую структуру против нисходящего 1H контекста; глобальный разворот не подтверждён";
  if(up1h&&down15)return "Локальный слом вверх-вниз: 15m формирует нисходящую структуру против восходящего 1H контекста; глобальный разворот не подтверждён";
@@ -762,12 +761,12 @@ function describeCurrentPhase(setup,hourly,quarter){
   const noBreak=(priorHigh==null||last.c<=priorHigh)&&(priorLow==null||last.c>=priorLow);
   if(contained&&noBreak)return "Пауза / консолидация: последние свечи остаются внутри предыдущего диапазона; подтверждённого структурного слома нет";
  }
+ if(priorHigh!=null&&last.c>priorHigh)return "Закрытие 15m выше последнего подтверждённого максимума: возможный структурный пробой вверх, требуется оценить удержание";
+ if(priorLow!=null&&last.c<priorLow)return "Закрытие 15m ниже последнего подтверждённого минимума: возможный структурный пробой вниз, требуется оценить удержание";
  if((up1h||down1h)&&recent15m.length>=8){
   const hourlyText=up1h?"восходящий":"нисходящий";
   return "Замедление или боковая фаза внутри "+hourlyText+" структуры 1H; пауза сама по себе не подтверждает разворот";
  }
- if(priorHigh!=null&&last.c>priorHigh)return "Закрытие 15m выше последнего подтверждённого максимума: возможный структурный пробой вверх, требуется оценить удержание";
- if(priorLow!=null&&last.c<priorLow)return "Закрытие 15m ниже последнего подтверждённого минимума: возможный структурный пробой вниз, требуется оценить удержание";
  return "Фаза не определена однозначно по последовательности свингов 15m и 1H";
 }
 function evaluateEntrySetup(symbol,base){
