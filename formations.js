@@ -1270,15 +1270,14 @@ function analyzeEntryManagement(setup){
  // Уровни на расстоянии более 100% считаем историческими ориентирами, а не ближайшими рабочими препятствиями.
  const practical=ahead.filter(x=>x.distancePercent<=100);
  const nearest=practical[0]||null;
- const distant=ahead[0]&&!nearest?ahead[0]:null;
+ const distant=null;
  const passed=all.filter(x=>isLong?x.zoneUpper<current:x.zoneLower>current);
  const parts=[];
  if(move>0)parts.push("цена в направлении сценария на "+move.toFixed(2)+"% от цены формирования");
  else if(move<0)parts.push("цена против направления сценария на "+Math.abs(move).toFixed(2)+"%");
  else parts.push("цена около уровня формирования");
  if(nearest)parts.push("ближайшая рабочая зона "+nearest.source+" на расстоянии "+nearest.distancePercent.toFixed(2)+"%");
- else if(distant)parts.push("ближайшая найденная историческая зона находится далеко ("+distant.distancePercent.toFixed(2)+"%); рабочее препятствие не определено");
- else parts.push("рабочее препятствие впереди не найдено");
+ else parts.push("рабочее препятствие в пределах 100% впереди не найдено");
  if(passed.length)parts.push("пройдено сильных зон: "+passed.length);
  let summary;
  if(setup.invalidated||setup.entryStatus==="invalidated"){
@@ -1367,7 +1366,11 @@ function renderEntrySetups(){
    if(s.side==="LONG")return x.zoneLower>currentReference?"ahead":"passed";
    return x.zoneUpper<currentReference?"ahead":"passed";
   };
-  const allObstacles=s.obstaclePrices||[];
+  const allObstacles=(s.obstaclePrices||[]).filter(x=>{
+   const boundary=s.side==="LONG"?x.zoneLower:x.zoneUpper;
+   return Number.isFinite(boundary)&&Number.isFinite(currentReference)&&
+    Math.abs(boundary-currentReference)/currentReference*100<=100;
+  });
   const ahead=allObstacles.filter(x=>classifyObstacle(x)==="ahead")
    .sort((a,b)=>s.side==="LONG"?a.zoneLower-b.zoneLower:b.zoneUpper-a.zoneUpper);
   const passed=allObstacles.filter(x=>classifyObstacle(x)==="passed");
@@ -1383,9 +1386,11 @@ function renderEntrySetups(){
    :"";
   const obstacleStatus=(passed.length?" · Пройдено: "+passed.length:"")+(testing.length?" · Тестируется: "+testing.length:"")+(ahead.length?" · Впереди: "+ahead.length:" · Препятствий впереди нет");
   const room=ahead.length
-   ?"От входа: мин. "+(s.roomMinPercent??0).toFixed(2)+"% · сейчас"+currentRoomText+" · "+obstacleStatus+(obstacleText?" · "+obstacleText:"")
-   :"От входа: "+(s.roomMinPercent==null?"нет данных":s.roomMinPercent.toFixed(2)+"%")+" · сейчас · "+obstacleStatus;
-  const roomRisk=s.roomRiskRatio==null?"":(" · "+s.roomRiskAssessment+" · ход/риск "+s.roomRiskRatio.toFixed(2)+"×");
+   ?"От входа: мин. "+Math.min(...ahead.map(x=>Math.abs((s.side==="LONG"?x.zoneLower:x.zoneUpper)-s.entryPrice)/s.entryPrice*100)).toFixed(2)+"% · сейчас"+currentRoomText+" · "+obstacleStatus+(obstacleText?" · "+obstacleText:"")
+   :"Рабочее препятствие в пределах 100% не найдено · "+obstacleStatus;
+  const roomRisk=ahead.length&&s.protectionRiskPercent>0
+   ?(" · "+(Math.min(...ahead.map(x=>Math.abs((s.side==="LONG"?x.zoneLower:x.zoneUpper)-s.entryPrice)/s.entryPrice*100))/s.protectionRiskPercent>=2?"Запас хода ≥ 2× риска":Math.min(...ahead.map(x=>Math.abs((s.side==="LONG"?x.zoneLower:x.zoneUpper)-s.entryPrice)/s.entryPrice*100))/s.protectionRiskPercent>=1?"Запас хода покрывает риск":"Ближайшее препятствие раньше защитного риска")+" · ход/риск "+(Math.min(...ahead.map(x=>Math.abs((s.side==="LONG"?x.zoneLower:x.zoneUpper)-s.entryPrice)/s.entryPrice*100))/s.protectionRiskPercent).toFixed(2)+"×")
+   :"";
   const risk=s.protectionRiskPercent==null?"Защитный уровень не найден"
    :s.protectionRiskPercent.toFixed(2)+"% · "+price(s.protection.price)+" ("+s.protection.source+") · "+s.protectionDistanceStatus+roomRisk;
   const scoreText=Number.isFinite(s.scenarioScore)&&s.entryQualityPenalty>0
