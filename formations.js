@@ -1376,23 +1376,36 @@ function scheduleFormationRender(){
  formationRenderTimer=setTimeout(()=>{formationRenderTimer=null;render();},600);
 }
 function calculateBtcCorrelation(symbol,bars){
- if(symbol==="BTCUSDT")return {label:"Сам BTC",detail:"BTCUSDT — базовый актив сравнения."};
  const btc=history.get("BTCUSDT");
- if(!Array.isArray(btc)||!Array.isArray(bars))return {label:"Нет данных BTC",detail:"История BTCUSDT ещё не загружена."};
- const own=aggregate(bars,900000).filter(x=>x.closed),reference=aggregate(btc,900000).filter(x=>x.closed);
- const byTime=new Map(reference.map(x=>[x.t,x])),pairs=[];
- for(let i=1;i<own.length;i++){
-  const cur=own[i],prev=own[i-1],bc=byTime.get(cur.t),bp=byTime.get(prev.t);
-  if(!bc||!bp||prev.c<=0||bp.c<=0)continue;
-  pairs.push({a:(cur.c-prev.c)/prev.c,b:(bc.c-bp.c)/bp.c});
+ if(symbol==="BTCUSDT")return {label:"Сам BTC",detail:"BTCUSDT — базовый актив сравнения."};
+ if(!Array.isArray(btc)||!Array.isArray(bars))return {label:"Нет данных BTC",detail:"История BTCUSDT или актива ещё не загружена."};
+ const own=aggregate(bars,900000).filter(x=>x.closed);
+ const reference=aggregate(btc,900000).filter(x=>x.closed);
+ const byTime=new Map(reference.map(x=>[x.t,x]));
+ const matched=[];
+ for(const candle of own){
+  const btcCandle=byTime.get(candle.t);
+  if(btcCandle)matched.push({asset:candle,btc:btcCandle});
  }
- const sample=pairs.slice(-24);
- if(sample.length<8)return {label:"Недостаточно данных BTC",detail:"Совпавших закрытых свечей 15m: "+sample.length+"; требуется минимум 8."};
- const ma=sample.reduce((v,x)=>v+x.a,0)/sample.length,mb=sample.reduce((v,x)=>v+x.b,0)/sample.length;
- let cov=0,va=0,vb=0;
- for(const x of sample){const da=x.a-ma,db=x.b-mb;cov+=da*db;va+=da*da;vb+=db*db;}
- const corr=va>0&&vb>0?cov/Math.sqrt(va*vb):0;
- return {value:corr,label:corr>=.5?"Движение совпадает с BTC":corr<=-.3?"Движение против BTC":"Слабая связь с BTC",detail:"Корреляция "+(corr>=0?"+":"")+corr.toFixed(2)+" по "+sample.length+" закрытым свечам 15m."};
+ const sample=matched.slice(-4);
+ if(sample.length<4)return {label:"Недостаточно данных",detail:"Для сравнения нужны 4 совпадающие закрытые свечи 15m; найдено: "+sample.length+"."};
+ const direction=items=>{
+  const first=items[0].c,last=items[items.length-1].c;
+  if(!(first>0))return 0;
+  const change=(last-first)/first*100;
+  return change>=.15?1:change<=-.15?-1:0;
+ };
+ const assetDirection=direction(sample.map(x=>x.asset));
+ const btcDirection=direction(sample.map(x=>x.btc));
+ const arrow=value=>value>0?"↑":value<0?"↓":"→";
+ const pct=items=>((items[items.length-1].c-items[0].c)/items[0].c*100);
+ const assetMove=pct(sample.map(x=>x.asset));
+ const btcMove=pct(sample.map(x=>x.btc));
+ const detail="За последние 4 закрытые свечи 15m: актив "+(assetMove>=0?"+":"")+assetMove.toFixed(2)+"%, BTC "+(btcMove>=0?"+":"")+btcMove.toFixed(2)+"%.";
+ if(btcDirection===0)return {label:"BTC в боковике",detail};
+ if(assetDirection===0)return {label:"BTC "+arrow(btcDirection)+" · актив без направления",detail};
+ if(assetDirection===btcDirection)return {label:"Вместе с BTC "+arrow(btcDirection),detail};
+ return {label:"Против BTC · актив "+arrow(assetDirection),detail};
 }
 function analyze(symbol,force=false){
  const base=history.get(symbol);if(!base||base.length<30)return;
