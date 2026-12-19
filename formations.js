@@ -1343,10 +1343,12 @@ function renderEntrySetups(){
  for(const s of rows){
   const tr=document.createElement("tr");
   const hasFreshness=Number.isFinite(s.currentPrice)&&Number.isFinite(s.entryDeviationPercent);
+  const fbState=s.falseBreak?.state;
+  const returnedWithoutRecovery=!!s.falseBreak?.returnDetected&&!s.falseBreak?.recoveryDetected;
   const statusLabel=s.invalidated?"СЦЕНАРИЙ НАРУШЕН ПО УРОВНЮ"
-   :s.falseBreak?.state==="return_pending"?"Возврат за уровень · закрепление не подтверждено"
-   :s.falseBreak?.state==="false"?"ЛОЖНЫЙ ПРОБОЙ · сценарий пересмотреть"
-   :s.falseBreak?.state==="recovered"?"Пробой восстановлен · проверить удержание"
+   :(fbState==="return_pending"||returnedWithoutRecovery)?"Возврат за уровень · закрепление не подтверждено"
+   :fbState==="false"?"ЛОЖНЫЙ ПРОБОЙ · сценарий пересмотреть"
+   :fbState==="recovered"?"Пробой восстановлен · проверить удержание"
    :(s.progress?.retestStatus||"Ожидание ретеста");
   const stageLabel=s.stage+" · "+statusLabel;
   const ageMinutes=Math.max(0,Math.floor((Date.now()-s.time)/60000));
@@ -1441,7 +1443,8 @@ function renderEntrySetups(){
   }
   addExplanationGroup("Факторы в пользу сценария",explanation.positives,"is-positive");
   addExplanationGroup("Что противоречит входу",explanation.conflicts,"is-conflict");
-  addExplanationGroup("Что ещё нужно наблюдать",explanation.watch,"is-watch");
+  const cleanWatch=(explanation.watch||[]).filter(x=>!/^Расстояние от цены формирования до ближайшего препятствия:/.test(String(x))&&!/^Ближайшее препятствие не найдено среди рассчитанных зон/.test(String(x)));
+  addExplanationGroup("Что ещё нужно наблюдать",cleanWatch,"is-watch");
   if(explanationBox.children.length>1)main.appendChild(explanationBox);
   tr.appendChild(main);
   {
