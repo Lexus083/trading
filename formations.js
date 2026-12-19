@@ -1418,9 +1418,11 @@ function renderEntrySetups(){
   const detailsLabel=document.createElement("div");detailsLabel.className="entry-field-label";detailsLabel.textContent="Подтверждение и детали";
   const detailsText=document.createElement("div");detailsText.className="entry-details-text";detailsText.textContent=reason;
   details.append(detailsLabel,detailsText);main.appendChild(details);
-  const extraDetails=document.createElement("details");extraDetails.className="entry-extra-details";
-  const extraSummary=document.createElement("summary");extraSummary.textContent="Подробный анализ · фазы · контрольные зоны";extraDetails.appendChild(extraSummary);
-  extraSummary.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();extraDetails.open=!extraDetails.open;});
+  const extraDetails=document.createElement("div");extraDetails.className="entry-extra-details";
+  const extraToggle=document.createElement("button");extraToggle.type="button";extraToggle.className="entry-extra-toggle";extraToggle.textContent="＋ Подробный анализ · фазы · контрольные зоны";
+  const extraContent=document.createElement("div");extraContent.className="entry-extra-content";extraContent.hidden=true;
+  extraToggle.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();const isOpen=!extraContent.hidden;extraContent.hidden=isOpen;extraToggle.textContent=(isOpen?"＋ ":"− ")+"Подробный анализ · фазы · контрольные зоны";});
+  extraDetails.append(extraToggle,extraContent);
   const explanation=s.explanation||{};
   const explanationBox=document.createElement("div");explanationBox.className="entry-explanation";
   const explanationTitle=document.createElement("div");explanationTitle.className="entry-field-label";explanationTitle.textContent="Почему точка заслуживает внимания";
@@ -1459,7 +1461,7 @@ function renderEntrySetups(){
   addExplanationGroup("Что противоречит входу",explanation.conflicts,"is-conflict");
   const cleanWatch=(explanation.watch||[]).filter(x=>!/^Расстояние от цены формирования до ближайшего препятствия:/.test(String(x))&&!/^Ближайшее препятствие не найдено среди рассчитанных зон/.test(String(x)));
   addExplanationGroup("Что ещё нужно наблюдать",cleanWatch,"is-watch");
-  if(explanationBox.children.length>1)extraDetails.appendChild(explanationBox);
+  if(explanationBox.children.length>1)extraContent.appendChild(explanationBox);
   tr.appendChild(main);
   {
    const fb=s.falseBreak||{breakoutDetected:false,returnDetected:false,recoveryDetected:false,state:"waiting",label:"Ожидание проверки",detail:"Для проверки используются закрытые свечи 15m. Ожидается обновление истории актива."};
@@ -1495,9 +1497,9 @@ function renderEntrySetups(){
    const phaseBox=document.createElement("div");phaseBox.className="entry-explanation-phase";
    phaseBox.textContent="Фазы и сценарий: "+(s.controlAssessment||"Оценка фаз пока недоступна.");
    controlBox.appendChild(phaseBox);
-   extraDetails.appendChild(controlBox);
+   extraContent.appendChild(controlBox);
   }
-  if(extraDetails.children.length>1)main.appendChild(extraDetails);
+  if(extraContent.children.length)main.appendChild(extraDetails);
   tr.title="Открыть график "+s.symbol;
   tr.addEventListener("click",event=>{if(event.target.closest(".entry-extra-details"))return;if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",type:s.formation,dir:s.side==="LONG"?"Вверх":"Вниз",entryPrice:s.entryPrice,level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side,startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),markerTime:Math.floor(s.time/1000)});});
   body.appendChild(tr);
