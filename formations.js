@@ -1226,7 +1226,7 @@ function evaluateEntrySetup(symbol,base){
   const btcAgainst=c.btcCorrelation?.label?.startsWith("Против BTC");
   const btcWith=c.btcCorrelation?.label?.startsWith("Вместе с BTC");
   if(btcWith)positives.push("Движение актива согласуется с BTC");
-  if(btcAgainst)conflicts.push("Актив движется против текущего направления BTC");
+  if(btcAgainst)watch.push("Возможная временная раскорреляция с BTC: самостоятельное движение актива может продолжиться, но важно наблюдать, не начнёт ли он снова следовать за BTC");
   if(c.falseBreak?.state==="false")conflicts.push("Обнаружен возврат за пробитую границу — признаки ложного пробоя");
   else if(c.falseBreak?.state==="return_pending")watch.push("После пробоя был возврат; повторное закрепление ещё не подтверждено");
   else if(c.falseBreak?.state==="held")positives.push("Пробой пока удерживается");
@@ -1815,24 +1815,17 @@ function analyze(symbol,force=false){
    "Движение актива согласуется с BTC",
    "Актив движется против текущего направления BTC",
    "BTC-контекст против направления сигнала: актив движется вверх, пока BTC снижается",
-   "BTC-контекст против направления сигнала: актив снижается, пока BTC растёт"
+   "BTC-контекст против направления сигнала: актив снижается, пока BTC растёт",
+   "Возможная временная раскорреляция с BTC: самостоятельное движение актива может продолжиться, но важно наблюдать, не начнёт ли он снова следовать за BTC"
   ];
   tracked.explanation.positives=positives.filter(x=>!btcMessages.includes(String(x)));
   tracked.explanation.conflicts=conflicts.filter(x=>!btcMessages.includes(String(x)));
+  tracked.explanation.watch=(tracked.explanation.watch||[]).filter(x=>!btcMessages.includes(String(x)));
   const btcLabel=tracked.btcCorrelation?.label||"";
   if(btcLabel.startsWith("Вместе с BTC")){
    tracked.explanation.positives.push("Движение актива согласуется с BTC");
   }else if(btcLabel.startsWith("Против BTC")){
-   const assetUp=btcLabel.includes("актив ↑");
-   const signalLong=tracked.side==="LONG";
-   const opposesSignal=(assetUp&&!signalLong)||(!assetUp&&signalLong);
-   if(opposesSignal){
-    tracked.explanation.conflicts.push(assetUp
-     ?"BTC-контекст против направления сигнала: актив движется вверх, пока BTC снижается"
-     :"BTC-контекст против направления сигнала: актив снижается, пока BTC растёт");
-   }else{
-    tracked.explanation.conflicts.push("Актив движется против текущего направления BTC, но это само по себе не противоречит направлению сигнала");
-   }
+   tracked.explanation.watch.push("Возможная временная раскорреляция с BTC: самостоятельное движение актива может продолжиться, но важно наблюдать, не начнёт ли он снова следовать за BTC");
   }
   entrySetups.set(symbol,tracked);
  }
