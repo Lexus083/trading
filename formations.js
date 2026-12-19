@@ -1259,26 +1259,47 @@ function analyzeEntryManagement(setup){
  if(!(entry>0&&current>0))return {summary:"недостаточно данных о текущей цене",detail:"Сопровождение не рассчитывается без актуальной цены."};
  const isLong=setup.side==="LONG";
  const move=(isLong?(current-entry):(entry-current))/entry*100;
- const ahead=(setup.obstaclePrices||[]).filter(x=>isLong?x.zoneLower>current:x.zoneUpper<current)
-  .sort((a,b)=>isLong?a.zoneLower-b.zoneLower:b.zoneUpper-a.zoneUpper);
- const nearest=ahead[0]||null;
- const distance=nearest?Math.abs((nearest.price-current)/current*100):null;
- const passed=(setup.obstaclePrices||[]).filter(x=>isLong?x.zoneUpper<current:x.zoneLower>current);
+ const fb=setup.falseBreak||null;
  const progress=setup.progress||{};
+ const all=(setup.obstaclePrices||[]).filter(x=>Number.isFinite(x.zoneLower)&&Number.isFinite(x.zoneUpper));
+ const ahead=all.filter(x=>isLong?x.zoneLower>current:x.zoneUpper<current)
+  .map(x=>({...x,distancePercent:Math.abs(((isLong?x.zoneLower:x.zoneUpper)-current)/current*100)}))
+  .sort((a,b)=>a.distancePercent-b.distancePercent);
+ // Уровни на расстоянии более 100% считаем историческими ориентирами, а не ближайшими рабочими препятствиями.
+ const practical=ahead.filter(x=>x.distancePercent<=100);
+ const nearest=practical[0]||null;
+ const distant=ahead[0]&&!nearest?ahead[0]:null;
+ const passed=all.filter(x=>isLong?x.zoneUpper<current:x.zoneLower>current);
  const parts=[];
- if(move>0)parts.push("движение в сторону сценария "+move.toFixed(2)+"% от цены формирования");
- else if(move<0)parts.push("цена сейчас против сценария на "+Math.abs(move).toFixed(2)+"%");
+ if(move>0)parts.push("цена в направлении сценария на "+move.toFixed(2)+"% от цены формирования");
+ else if(move<0)parts.push("цена против направления сценария на "+Math.abs(move).toFixed(2)+"%");
  else parts.push("цена около уровня формирования");
- if(nearest)parts.push("ближайшее сильное препятствие "+nearest.source+" на расстоянии "+distance.toFixed(2)+"%");
- else parts.push("следующее рассчитанное препятствие впереди не найдено");
+ if(nearest)parts.push("ближайшая рабочая зона "+nearest.source+" на расстоянии "+nearest.distancePercent.toFixed(2)+"%");
+ else if(distant)parts.push("ближайшая найденная историческая зона находится далеко ("+distant.distancePercent.toFixed(2)+"%); рабочее препятствие не определено");
+ else parts.push("рабочее препятствие впереди не найдено");
  if(passed.length)parts.push("пройдено сильных зон: "+passed.length);
  let summary;
- if(nearest&&distance<=.5)summary="цена подошла к ближайшему препятствию; оценить частичную фиксацию по плану";
- else if(move>0&&progress.mfePercent>0)summary="сценарий развивается; сопровождать по новым структурным уровням";
- else if(move<0)summary="движение пока не подтверждает сценарий; проверить сохранность исходного уровня";
- else summary="наблюдать развитие движения и ближайшие уровни";
- const detail=parts.join("; ")+". Если после движения сформировалась новая подтверждённая зона поддержки/сопротивления, можно рассмотреть перенос защитного ориентира за неё. Частичная фиксация и остаток позиции — только по заранее заданному плану; автоматических действий нет. Добавление допустимо рассматривать лишь после нового подтверждения у сильного уровня, а не для усреднения убыточной позиции.";
- return {summary,detail,movePercent:move,nearestObstacle:nearest?{price:nearest.price,source:nearest.source,distancePercent:distance}:null,passedObstacles:passed.length};
+ if(setup.invalidated||setup.entryStatus==="invalidated"){
+  summary="структура сценария нарушена; сопровождение прекращается";
+ }else if(fb?.state==="false"){
+  summary="пробой вернулся за уровень; признаки ложного пробоя, сценарий требует пересмотра";
+ }else if(fb?.state==="return_pending"){
+  summary="после пробоя был возврат; повторное закрепление не подтверждено";
+ }else if(fb?.state==="recovered"){
+  summary="после возврата пробой восстановлен; проверить удержание за границей";
+ }else if(nearest&&nearest.distancePercent<=.5){
+  summary="цена подошла к ближайшему препятствию; оценить дальнейшую реакцию и план фиксации";
+ }else if(move>0&&progress.mfePercent>0){
+  summary="движение в сторону сценария сохраняется; сопровождать по новым подтверждённым структурам";
+ }else if(move<0){
+  summary="цена движется против сценария; проверить сохранность исходного уровня и подтверждение пробоя";
+ }else{
+  summary="наблюдать развитие движения и подтверждение структуры";
+ }
+ const detail=parts.join("; ")+". "+
+  (fb?.state==="return_pending"?"Повторное закрепление после возврата пока не подтверждено. ":"")+
+  "Перенос защитного ориентира можно рассматривать только после формирования новой подтверждённой зоны. Частичная фиксация и сохранение остатка позиции — по заранее заданному плану; автоматических действий нет. Плановое добавление рассматривать только после нового подтверждения у сильного уровня, не для усреднения убыточной позиции.";
+ return {summary,detail,movePercent:move,nearestObstacle:nearest?{price:nearest.price,source:nearest.source,distancePercent:nearest.distancePercent}:null,distantHistoricalObstacle:distant?{price:distant.price,source:distant.source,distancePercent:distant.distancePercent}:null,passedObstacles:passed.length};
 }
 function updateEntryProgress(setup,closed15m){
  const bars=closed15m.filter(x=>x.t+900000>setup.time);
