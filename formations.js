@@ -709,21 +709,27 @@ function levelStrengthText(strength,source){
  return strength==="Глобальный"?"Уровень подтверждается старшим контекстом ("+source+")":"Локальный уровень ("+source+")";
 }
 function describeCurrentPhase(setup,hourly,quarter){
- const h=hourly.filter(x=>x.closed),q=quarter.filter(x=>x.closed);
- const direction=setup.hourlyDirection||"не определено";
- const recent=q.slice(-8);
- if(recent.length>=6){
-  const range=Math.max(...recent.map(x=>x.h))-Math.min(...recent.map(x=>x.l));
-  const avgRange=recent.reduce((sum,x)=>sum+x.h-x.l,0)/recent.length;
-  const prior=q.slice(-16,-8);
-  const priorRange=prior.length?Math.max(...prior.map(x=>x.h))-Math.min(...prior.map(x=>x.l)):0;
-  if(priorRange>0&&range/priorRange<.75)return "Сжатие / проторговка после движения";
+ const formation=String(setup.formation||"").toLowerCase();
+ const direction=setup.side==="LONG"?"вверх":"вниз";
+ if(formation.includes("ступенчат"))return "Продолжение движения после импульса и отката";
+ if(formation.includes("пробой")&&formation.includes("проторгов"))return "Пробой с удержанием / проторговкой";
+ if(formation.includes("импульс"))return "Импульсное движение "+direction+"; требуется оценка продолжения";
+ if(formation.includes("отбой"))return "Реакция от уровня; оценивается развитие отбоя";
+ if(formation.includes("тренд"))return "Трендовое движение; оценивается продолжение или откат";
+ if(formation.includes("забор")||formation.includes("диапазон"))return "Движение внутри диапазона";
+ const q=quarter.filter(x=>x.closed).slice(-4);
+ if(q.length>=3){
+  const closes=q.map(x=>x.c);
+  const rising=closes.every((v,i)=>i===0||v>=closes[i-1]);
+  const falling=closes.every((v,i)=>i===0||v<=closes[i-1]);
+  if(rising)return "Последовательное движение вверх на последних 15m свечах";
+  if(falling)return "Последовательное движение вниз на последних 15m свечах";
  }
- const move=recent.length>=2?(recent.at(-1).c-recent[0].o)/Math.max(recent[0].o,1e-12)*100:0;
- if(Math.abs(move)>=.8)return move>0?"Локальный импульс вверх":"Локальный импульс вниз";
- if(direction==="Восходящий")return "Восходящее часовое движение; локально оценивается продолжение или откат";
- if(direction==="Нисходящий")return "Нисходящее часовое движение; локально оценивается продолжение или откат";
- return "Боковая / переходная фаза";
+ const h=hourly.filter(x=>x.closed);
+ const direction1h=setup.hourlyDirection||"не определено";
+ if(direction1h==="Восходящий")return "Восходящий часовой контекст; локальная фаза не классифицирована";
+ if(direction1h==="Нисходящий")return "Нисходящий часовой контекст; локальная фаза не классифицирована";
+ return "Локальная фаза не определена по доступной структуре";
 }
 function evaluateEntrySetup(symbol,base){
  const closed=base.filter(x=>x.closed);
@@ -980,10 +986,21 @@ function evaluateEntrySetup(symbol,base){
  }
  const nearestZones=(side,entry)=>{
   const kind=side==="LONG"?"Сопротивление":"Поддержка";
-  return strengthLevels.filter(x=>x.kind===kind&&(side==="LONG"?x.zoneLower>entry:x.zoneUpper<entry))
+  const candidates=strengthLevels.filter(x=>x.kind===kind&&Number.isFinite(x.zoneLower)&&Number.isFinite(x.zoneUpper)&&
+   (side==="LONG"?x.zoneLower>entry:x.zoneUpper<entry))
    .map(x=>({...x,distancePercent:(side==="LONG"?x.zoneLower-entry:entry-x.zoneUpper)/entry*100}))
-   .filter(x=>x.distancePercent>=0)
+   .filter(x=>Number.isFinite(x.distancePercent)&&x.distancePercent>=0)
    .sort((a,b)=>a.distancePercent-b.distancePercent);
+  const unique=[];
+  for(const zone of candidates){
+   const duplicate=unique.find(x=>Math.max(x.zoneLower,zone.zoneLower)<=Math.min(x.zoneUpper,zone.zoneUpper));
+   if(!duplicate)unique.push(zone);
+   else if(zone.touchesD>duplicate.touchesD||
+     (zone.touchesD===duplicate.touchesD&&zone.touches1h>duplicate.touches1h)){
+    unique[unique.indexOf(duplicate)]=zone;
+   }
+  }
+  return unique.sort((a,b)=>a.distancePercent-b.distancePercent);
  };
  const protectionFor=(side,entry)=>{
   const kind=side==="LONG"?"Поддержка":"Сопротивление";
@@ -999,8 +1016,8 @@ function evaluateEntrySetup(symbol,base){
   const matching=referenceLevel==null?null:strengthLevels
    .filter(x=>referenceLevel>=x.zoneLower&&referenceLevel<=x.zoneUpper)
    .sort((a,b)=>(b.touchesD>0?1:0)-(a.touchesD>0?1:0))[0];
-  c.levelStrength=matching?(matching.touchesD>0?"Глобальный":"Локальный"):"Не определён";
-  c.levelStrengthSource=matching?.source??"—";
+  c.levelStrength=matching?(matching.touchesD>0?"Глобальный":"Локальный"):"Не подтверждён";
+  c.levelStrengthSource=matching?.source??"Нет совпадения с рассчитанными зонами 1H / D";
   const obstacles=nearestZones(c.side,c.entryPrice);
   const nearestThree=obstacles.slice(0,3);
   c.roomMinPercent=nearestThree.length?nearestThree[0].distancePercent:null;
@@ -1056,6 +1073,14 @@ function evaluateEntrySetup(symbol,base){
    :distanceFromLevel!=null&&distanceFromLevel>.6&&directionalMove>.8
     ?"Возможен поздний вход: цена уже прошла "+distanceFromLevel.toFixed(2)+"% от уровня"
     :"Подход к уровню / рабочей области";
+  // Сценарий и качество текущей точки — разные оценки.
+  // Поздний вход не отменяет формацию, но снижает пригодность текущей цены.
+  c.scenarioScore=c.score;
+  c.entryQualityPenalty=c.approachAssessment.startsWith("Возможен поздний вход")?15:0;
+  if(c.entryQualityPenalty){
+   c.score=Math.max(0,c.score-c.entryQualityPenalty);
+   c.entryQualityReason="Сценарий сформирован, но цена уже ушла от уровня; качество текущей точки снижено.";
+  }else c.entryQualityReason="Существенного удаления от рабочего уровня по текущей проверке не выявлено.";
 
   const zoneLower=Number.isFinite(c.levelLower)?c.levelLower:c.level;
   const zoneUpper=Number.isFinite(c.levelUpper)?c.levelUpper:c.level;
@@ -1124,11 +1149,20 @@ function evaluateEntrySetup(symbol,base){
   else if(c.falseBreak?.state==="return_pending")watch.push("После пробоя был возврат; повторное закрепление ещё не подтверждено");
   else if(c.falseBreak?.state==="held")positives.push("Пробой пока удерживается");
   if(c.approachAssessment?.startsWith("Возможен поздний вход"))conflicts.push(c.approachAssessment);
-  if(c.roomMinPercent!=null&&c.roomMinPercent<1)conflicts.push("До ближайшего сильного препятствия менее 1%");
-  else if(c.roomMinPercent!=null)watch.push("До ближайшего сильного препятствия "+c.roomMinPercent.toFixed(2)+"%");
+  if(c.roomMinPercent!=null)watch.push("Расстояние от цены формирования до ближайшего препятствия: "+c.roomMinPercent.toFixed(2)+"%");
+  else watch.push("Ближайшее препятствие не найдено среди рассчитанных зон 1H / D");
   if(c.levelApproaches<2)watch.push("Недостаточно подтверждённых отдельных подходов к уровню");
-  if(!c.levelStrength||c.levelStrength==="Не определён")watch.push("Сила уровня по старшему контексту не подтверждена");
-  c.explanation={positives,conflicts,watch,phase:describeCurrentPhase(c,hourly,quarter),btc:c.btcCorrelation};
+  if(!c.levelStrength||c.levelStrength==="Не определён"||c.levelStrength==="Не подтверждён")
+   watch.push("Классификация силы уровня не подтверждена: нет совпадения с рассчитанной зоной 1H / D");
+  if(c.entryQualityPenalty>0)conflicts.push("Качество текущей точки снижено: "+c.entryQualityReason);
+  c.explanation={
+   positives,conflicts,watch,
+   phase:describeCurrentPhase(c,hourly,quarter),
+   btc:c.btcCorrelation,
+   scenarioScore:c.scenarioScore??c.score,
+   entryQualityScore:c.score,
+   entryQualityReason:c.entryQualityReason
+  };
 
  }
  if(!candidates.length)return null;
@@ -1219,7 +1253,10 @@ function renderEntrySetups(){
   const roomRisk=s.roomRiskRatio==null?"":(" · "+s.roomRiskAssessment+" · ход/риск "+s.roomRiskRatio.toFixed(2)+"×");
   const risk=s.protectionRiskPercent==null?"Защитный уровень не найден"
    :s.protectionRiskPercent.toFixed(2)+"% · "+price(s.protection.price)+" ("+s.protection.source+") · "+s.protectionDistanceStatus+roomRisk;
-  const vals=[s.symbol,s.side,stageLabel,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.levelStrength+" ("+s.levelStrengthSource+")",room,risk,s.score+"/100",reason];
+  const scoreText=Number.isFinite(s.scenarioScore)&&s.entryQualityPenalty>0
+   ?s.score+"/100 · сценарий "+s.scenarioScore+"/100"
+   :s.score+"/100";
+  const vals=[s.symbol,s.side,stageLabel,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.levelStrength+" ("+s.levelStrengthSource+")",room,risk,scoreText,reason];
   const labels=["Актив","Направление","Стадия","Формация","Контекст D","Контекст 1H","Цена входа","Сила уровня","Запас хода","Риск до защиты","Оценка","Подтверждение"];
   const main=document.createElement("td");main.className="entry-main";main.colSpan=12;
   const fields=document.createElement("div");fields.className="entry-main-grid";
