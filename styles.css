@@ -1305,3 +1305,10 @@ select:focus {
  .entries-table tbody td.entry-diagnostics { grid-column: 1; grid-row: auto; border-left: 0; border-top: 1px solid var(--border); }
  .entry-main-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+
+/* Stable disclosure control inside clickable formation cards. */
+.entry-extra-toggle { display: block; width: 100%; padding: 5px 7px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); text-align: left; font: inherit; font-size: 10px; font-weight: 700; cursor: pointer; }
+.entry-extra-toggle:hover { background: var(--panel2); color: var(--text); }
+.entry-extra-content[hidden] { display: none !important; }
+.entry-extra-content { display: block; }
