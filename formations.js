@@ -1639,6 +1639,7 @@ async function seed(){
  if(seeding)return;
  seeding=true;
  let done=0,failed=0;
+ if(!symbols.includes("BTCUSDT"))symbols.unshift("BTCUSDT");
  let seedSymbols=[...symbols];
  try{
   const tickers=await requestBinance("/fapi/v1/ticker/24hr");
@@ -1650,6 +1651,7 @@ async function seed(){
    if(item.symbol&&Number.isFinite(value))quoteVolumes.set(item.symbol,value);
   }
   seedSymbols=symbols.filter(symbol=>liquid.has(symbol));
+  if(liquid.has("BTCUSDT"))seedSymbols=["BTCUSDT",...seedSymbols.filter(symbol=>symbol!=="BTCUSDT")];
   status("История: отобрано "+seedSymbols.length+" из "+symbols.length+" пар по обороту ≥10 млн USDT. Запросы выполняются последовательно.");
  }catch(error){
   console.warn("Liquidity filter unavailable; initial history seed stopped:",error);
@@ -1676,6 +1678,13 @@ async function seed(){
   done++;
   if(done%10===0||done===seedSymbols.length)status("История: "+done+" / "+seedSymbols.length+(failed?" · ошибок "+failed:"")+" · WebSocket обновляет новые свечи");
   analyze(symbol,true);
+  if(symbol==="BTCUSDT"){
+   for(const [entrySymbol,setup] of entrySetups){
+    const bars=history.get(entrySymbol);
+    if(bars)setup.btcCorrelation=calculateBtcCorrelation(entrySymbol,bars);
+   }
+   renderEntrySetups();
+  }
   await wait(500);
  }
  seeding=false;
