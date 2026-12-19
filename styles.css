@@ -1164,6 +1164,20 @@ select:focus {
 .false-break-steps { gap: 5px; font-size: 10px; }
 .false-break-note { margin-top: 6px; font-size: 10px; line-height: 1.3; }
 
+/* Use available card width instead of shrinking typography. */
+.entries-table tbody tr { grid-template-columns: minmax(0, 4fr) minmax(210px, 1fr); }
+.entry-main-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.entries-table tbody td.entry-diagnostics { align-self: start; }
+.entry-field-label { font-size: 10px; }
+.entry-field-value { font-size: 12px; line-height: 1.35; }
+.entry-details-text { font-size: 12px; line-height: 1.35; }
+.entry-explanation-phase { font-size: 12px; }
+.entry-explanation-group { font-size: 11px; line-height: 1.35; }
+.false-break-state { font-size: 13px; }
+.false-break-steps { font-size: 11px; }
+.false-break-note { font-size: 11px; line-height: 1.35; }
+
+
 
 .false-break-panel { width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .false-break-heading { margin-bottom: 9px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .04em; }
