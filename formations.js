@@ -21,9 +21,15 @@ function requestBinance(path){
    if(waitForSlot)await wait(waitForSlot);
    lastBinanceRequestAt=Date.now();
    const response=await fetch(url,{cache:"no-store"});
-   if(response.ok)return response.json();
+   const body=await response.text();
+   if(response.ok){
+    if(!body.trim())throw new Error("Binance proxy вернул пустой ответ (HTTP "+response.status+"). Проверьте доступ локального сервера к Binance.");
+    try{return JSON.parse(body);}catch(parseError){
+     throw new Error("Binance proxy вернул некорректный JSON: "+parseError.message);
+    }
+   }
    let detail="";
-   try{detail=(await response.clone().json()).msg||"";}catch(_){}
+   try{const payload=body?JSON.parse(body):null;detail=payload?.msg||payload?.detail||payload?.error||"";}catch(_){detail=body.slice(0,240);}
    if(response.status===429){
     const delay=60000*(attempt+1);
     console.warn("Binance rate limit; pausing formation REST queue for",delay/1000,"seconds.");
@@ -1591,6 +1597,32 @@ function analyze(symbol,force=false){
   publishEntrySignal(candidate);
  }
  if(tracked){
+  // Rehydrate older Supabase snapshots with the current diagnostic rules.
+  // Do not repeatedly deduct the late-entry penalty from an already adjusted score.
+  if(!Number.isFinite(tracked.scenarioScore)){
+   const wasLate=String(tracked.diagnosticText||tracked.reason||"").includes("Возможен поздний вход");
+   tracked.scenarioScore=Number(tracked.score)||0;
+   tracked.entryQualityPenalty=wasLate?15:0;
+   if(wasLate){
+    tracked.score=Math.max(0,tracked.scenarioScore-tracked.entryQualityPenalty);
+    tracked.entryQualityReason="Сценарий сформирован, но цена уже ушла от уровня; качество текущей точки снижено.";
+   }else{
+    tracked.entryQualityReason="Существенного удаления от рабочего уровня по текущей проверке не выявлено.";
+   }
+  }
+  tracked.explanation=tracked.explanation||{positives:[],conflicts:[],watch:[]};
+  tracked.explanation.phase=describeCurrentPhase(tracked,aggregate(base,3600000),closed15m);
+  tracked.explanation.scenarioScore=tracked.scenarioScore;
+  tracked.explanation.entryQualityScore=tracked.score;
+  tracked.explanation.entryQualityReason=tracked.entryQualityReason;
+  if(tracked.entryQualityPenalty>0){
+   const conflicts=tracked.explanation.conflicts||(tracked.explanation.conflicts=[]);
+   if(!conflicts.some(x=>String(x).includes("качество текущей точки")))conflicts.push("Качество текущей точки снижено: "+tracked.entryQualityReason);
+  }
+  if(tracked.explanation.watch){
+   tracked.explanation.watch=tracked.explanation.watch.filter(x=>!String(x).startsWith("До ближайшего сильного препятствия"));
+   if(Number.isFinite(tracked.roomMinPercent))tracked.explanation.watch.push("Расстояние от цены формирования до ближайшего препятствия: "+tracked.roomMinPercent.toFixed(2)+"%");
+  }
   const live=livePrices.get(symbol);
   const referencePrice=live?.price??latestClosed5m?.c;
   if(Number.isFinite(referencePrice)){
