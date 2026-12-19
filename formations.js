@@ -1423,6 +1423,7 @@ function renderEntrySetups(){
   const extraKey=[s.symbol,s.side].join("|");
   const extraToggle=document.createElement("button");extraToggle.type="button";extraToggle.className="entry-extra-toggle";
   const extraContent=document.createElement("div");extraContent.className="entry-extra-content";
+  extraDetails.append(extraToggle,extraContent);
   const syncExtraState=()=>{const open=expandedEntryDetails.has(extraKey);extraContent.hidden=!open;extraToggle.textContent=(open?"− ":"＋ ")+"Подробный анализ · фазы · контрольные зоны";};
   syncExtraState();
   extraToggle.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();if(expandedEntryDetails.has(extraKey))expandedEntryDetails.delete(extraKey);else expandedEntryDetails.add(extraKey);syncExtraState();});
