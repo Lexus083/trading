@@ -1556,7 +1556,7 @@ window.addEventListener("cryptochart:entries-opened",()=>{
  refreshAllEntrySetups();
 });
 
-function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();refresh24hVolumes();setInterval(refresh24hVolumes,10*60*1000);refreshLivePrices();livePriceTimer=setInterval(refreshLivePrices,60000);setInterval(refreshAllEntrySetups,2*60*1000);streamHealthTimer=setInterval(checkFormationStreamHealth,60000);seed();}
+function start(list){if(started||!Array.isArray(list)||!list.length)return;started=true;symbols=[...new Set(list)];connect();refresh24hVolumes();setInterval(refresh24hVolumes,10*60*1000);refreshLivePrices();livePriceTimer=setInterval(refreshLivePrices,60000);setInterval(refreshAllEntrySetups,2*60*1000);streamHealthTimer=setInterval(checkFormationStreamHealth,60000);restoreActiveEntrySetups().finally(()=>seed());}
 window.addEventListener("cryptochart:symbols-ready",e=>start(e.detail?.symbols||[]));
 for(const id of ["formationMinScore","formationTypeFilter","formationTfFilter","formationStageFilter","formationVolumeFilter"])$(id)?.addEventListener("change",render);
 $("formationSymbolSearch")?.addEventListener("input",render);
