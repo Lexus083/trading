@@ -1237,7 +1237,28 @@ function renderEntrySetups(){
   const details=document.createElement("div");details.className="entry-details";
   const detailsLabel=document.createElement("div");detailsLabel.className="entry-field-label";detailsLabel.textContent="Подтверждение и детали";
   const detailsText=document.createElement("div");detailsText.className="entry-details-text";detailsText.textContent=reason;
-  details.append(detailsLabel,detailsText);main.appendChild(details);tr.appendChild(main);
+  details.append(detailsLabel,detailsText);main.appendChild(details);
+  const explanation=s.explanation||{};
+  const explanationBox=document.createElement("div");explanationBox.className="entry-explanation";
+  const explanationTitle=document.createElement("div");explanationTitle.className="entry-field-label";explanationTitle.textContent="Почему точка заслуживает внимания";
+  explanationBox.appendChild(explanationTitle);
+  const addExplanationGroup=(title,items,kind)=>{
+   if(!Array.isArray(items)||!items.length)return;
+   const group=document.createElement("div");group.className="entry-explanation-group "+kind;
+   const heading=document.createElement("strong");heading.textContent=title;group.appendChild(heading);
+   const list=document.createElement("ul");
+   for(const value of items){const li=document.createElement("li");li.textContent=value;list.appendChild(li);}
+   group.appendChild(list);explanationBox.appendChild(group);
+  };
+  if(explanation.phase){
+   const phase=document.createElement("div");phase.className="entry-explanation-phase";
+   phase.textContent="Фаза движения: "+explanation.phase;explanationBox.appendChild(phase);
+  }
+  addExplanationGroup("Факторы в пользу сценария",explanation.positives,"is-positive");
+  addExplanationGroup("Что противоречит входу",explanation.conflicts,"is-conflict");
+  addExplanationGroup("Что ещё нужно наблюдать",explanation.watch,"is-watch");
+  if(explanationBox.children.length>1)main.appendChild(explanationBox);
+  tr.appendChild(main);
   {
    const fb=s.falseBreak||{breakoutDetected:false,returnDetected:false,recoveryDetected:false,state:"waiting",label:"Ожидание проверки",detail:"Для проверки используются закрытые свечи 15m. Ожидается обновление истории актива."};
    const diagnostic=document.createElement("td");diagnostic.className="entry-diagnostics";
