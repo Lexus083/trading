@@ -748,7 +748,7 @@ function assessLesson18Structure(source){
  const hourly=aggregate(bars,3600000).filter(x=>x.closed);
  const quarter=aggregate(bars,900000).filter(x=>x.closed);
  const current=last.c;
- const levels1h=detectLectureLevels(hourly,current),levels15m=detectLectureLevels(quarter,current);
+ const levels1h=detectLectureLevels(hourly,recent[0].c),levels15m=detectLectureLevels(quarter,recent[0].c);
  const levels=[...levels1h.supports,...levels1h.resistances,...levels15m.supports,...levels15m.resistances];
  const crossed=levels.filter(level=>{
   const before=recent[0].c,after=last.c;
