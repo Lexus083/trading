@@ -6,7 +6,7 @@ const quoteVolumes=new Map(), dailyHistory=new Map(), livePrices=new Map();
 const expandedEntryDetails=new Set();
 let livePriceRefreshBusy=false, livePriceTimer=null,restPausedUntil=0;
 let binanceQueue=Promise.resolve(),lastBinanceRequestAt=0;
-let symbols=[], started=false, seeding=false, generation=0, volumeRefreshBusy=false, entryRenderTimer=null, entryRefreshBusy=false, formationRenderTimer=null, restPaused=false, streamHealthTimer=null, streamRecoveryBusy=false, lastStreamRecoveryAt=0;
+let symbols=[], started=false, seeding=false, generation=0, reconnectTimer=null, volumeRefreshBusy=false, entryRenderTimer=null, entryRefreshBusy=false, formationRenderTimer=null, restPaused=false, streamHealthTimer=null, streamRecoveryBusy=false, lastStreamRecoveryAt=0;
 const $=id=>document.getElementById(id), wait=ms=>new Promise(r=>setTimeout(r,ms));
 const price=v=>Number(v).toLocaleString("ru-RU",{maximumFractionDigits:v>=1000?2:v>=1?5:8});
 const volume=v=>Number(v||0).toLocaleString("ru-RU",{notation:"compact",maximumFractionDigits:2});
@@ -1968,9 +1968,22 @@ function analyze(symbol,force=false){
   }
  }
 }
+function scheduleStreamReconnect(gen,reason){
+ if(gen!==generation||reconnectTimer!==null)return;
+ status(reason||"Соединение WebSocket закрыто · переподключение через 5 секунд");
+ reconnectTimer=setTimeout(()=>{
+  reconnectTimer=null;
+  if(gen===generation)connect();
+ },5000);
+}
 function connect(){
  generation++;const gen=generation;
- sockets.forEach(s=>{try{s.close();}catch(_){}});
+ if(reconnectTimer!==null){clearTimeout(reconnectTimer);reconnectTimer=null;}
+ // Сначала меняем generation: закрытие старых сокетов не должно запускать новый reconnect.
+ sockets.forEach(s=>{
+  s.onclose=null;s.onerror=null;s.onmessage=null;s.onopen=null;
+  try{if(s.readyState===WebSocket.CONNECTING||s.readyState===WebSocket.OPEN)s.close();}catch(_){}
+ });
  sockets.length=0;
  for(let i=0;i<symbols.length;i+=150){
   const group=symbols.slice(i,i+150),streams=group.map(s=>s.toLowerCase()+"@kline_5m").join("/");
@@ -1979,6 +1992,7 @@ function connect(){
   sockets.push(ws);
   ws.onopen=()=>{if(gen===generation){ws.lastMessageAt=Date.now();status("WebSocket подключён · "+symbols.length+" пар · 5m закрытые свечи");}};
   ws.onmessage=e=>{
+   if(gen!==generation)return;
    ws.lastMessageAt=Date.now();
    try{
     const packet=JSON.parse(e.data),k=packet.data?.k;
@@ -1989,7 +2003,11 @@ function connect(){
    }catch(err){console.warn("Formation stream:",err);}
   };
   ws.onerror=()=>{if(gen===generation)status("Ошибка WebSocket формаций · ожидается переподключение");};
-  ws.onclose=()=>{if(gen===generation)setTimeout(()=>{if(gen===generation)connect();},5000);};
+  ws.onclose=event=>{
+   if(gen!==generation)return;
+   console.warn("Formation WebSocket closed; scheduling one shared reconnect.",{code:event.code,reason:event.reason||"no reason",clean:event.wasClean});
+   scheduleStreamReconnect(gen,"Поток WebSocket закрыт · единое переподключение через 5 секунд");
+  };
  }
 }
 let candleSyncBusy=false;
@@ -2036,7 +2054,11 @@ function checkFormationStreamHealth(){
  // Не считать отдельный тихий поток зависшим: у малоликвидных пар
  // могут долго не приходить события. Переподключаемся только если
  // ВСЕ соединения открыты, но ни одно не получает данные 8 минут.
- // Закрытые соединения обрабатываются собственным onclose.
+ // Если закрылась хотя бы одна часть комбинированного потока, восстанавливаем весь набор одним таймером.
+ if(sockets.some(ws=>ws.readyState===WebSocket.CLOSED)){
+  scheduleStreamReconnect(generation,"Обнаружено закрытое соединение WebSocket · восстановление потока");
+  return;
+ }
  if(sockets.some(ws=>ws.readyState!==WebSocket.OPEN))return;
  const now=Date.now();
  const stale=sockets.filter(ws=>now-(ws.lastMessageAt||0)>8*60*1000);
