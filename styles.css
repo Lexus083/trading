@@ -1322,3 +1322,11 @@ select:focus {
 .entry-extra-content .entry-explanation-phase { font-size: 12px; line-height: 1.5; margin: 5px 0 7px; }
 .entry-extra-content .entry-explanation-group { font-size: 12px; line-height: 1.5; margin-top: 7px; }
 .entry-extra-content .entry-explanation-group li { margin: 3px 0; }
+
+
+/* Historical pump scanner */
+#pumpHistoryWorkspace .formations-filters { margin-bottom: 12px; }
+#pumpHistoryWorkspace .entries-table { min-width: 1050px; }
+#pumpHistoryWorkspace .entries-table td { vertical-align: top; }
+#pumpHistoryWorkspace .pump-state { display: inline-block; padding: 3px 7px; border-radius: 4px; background: rgba(14,203,129,.12); color: var(--green); font-size: 11px; }
+#pumpHistoryWorkspace .pump-muted { color: var(--muted); }
