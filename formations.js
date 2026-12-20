@@ -1013,7 +1013,7 @@ function detectLocal15mObstacles(bars,side,entry,currentPrice=entry){
    distancePercent:(isLong?zoneLower-entry:entry-zoneUpper)/entry*100};
  });
  // A fresh closed-bar extreme can be visible before the pivot is fully confirmed.
- const lastWindow=recent.slice(-8,-1);
+ const lastWindow=recent.slice(-8);
  if(lastWindow.length>=3&&Number.isFinite(currentPrice)&&currentPrice>0){
   const extreme=isLong?Math.max(...lastWindow.map(x=>x.h)):Math.min(...lastWindow.map(x=>x.l));
   const ahead=isLong?extreme>currentPrice*1.002&&extreme>entry*1.0015
