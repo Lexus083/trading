@@ -1277,6 +1277,35 @@ function evaluateEntrySetup(symbol,base){
   }
   return unique.sort((a,b)=>a.distancePercent-b.distancePercent);
  };
+ const localSwingObstacles=(side,entry)=>{
+  const isLong=side==="LONG";
+  // Use confirmed 15m swing points from the latest 24h. They are informational
+  // obstacles and must remain distinguishable from stronger 1H/D zones.
+  const recent=quarter.slice(-96);
+  const points=pivots(recent,isLong?"h":"l",isLong,2)
+   .filter(x=>Number.isFinite(x.v)&&x.v>0)
+   .filter(x=>isLong?x.v>entry*1.0015:x.v<entry*.9985)
+   .sort((a,b)=>a.v-b.v);
+  const groups=[];
+  for(const point of points){
+   const group=groups.find(g=>Math.abs(point.v-g.center)/g.center<=.004);
+   if(group){group.points.push(point);group.center=group.points.reduce((sum,x)=>sum+x.v,0)/group.points.length;}
+   else groups.push({center:point.v,points:[point]});
+  }
+  return groups.map(group=>{
+   const center=group.center,half=center*.0015;
+   const zoneLower=center-half,zoneUpper=center+half;
+   return {
+    kind:isLong?"Сопротивление":"Поддержка",
+    price:center,zoneLower,zoneUpper,
+    source:"15m · локальный "+(isLong?"максимум":"минимум")+" ("+group.points.length+" swing)",
+    touches:group.points.length,touches1h:0,touchesD:0,
+    hourlyZones:[],dailyZones:[],local15m:true,
+    distancePercent:(isLong?zoneLower-entry:entry-zoneUpper)/entry*100
+   };
+  }).filter(x=>Number.isFinite(x.distancePercent)&&x.distancePercent>=0)
+   .sort((a,b)=>a.distancePercent-b.distancePercent).slice(0,8);
+ };
  const protectionFor=(side,entry)=>{
   const kind=side==="LONG"?"Поддержка":"Сопротивление";
   const behind=strengthLevels.filter(x=>x.kind===kind&&(side==="LONG"?x.zoneUpper<entry:x.zoneLower>entry))
@@ -1295,7 +1324,12 @@ function evaluateEntrySetup(symbol,base){
   c.levelStrengthSource=matching?.source??"Нет совпадения с рассчитанными зонами 1H / D";
   // Рабочий запас хода считаем только по зонам в пределах 100% от входа.
   // Более удалённые уровни остаются в исторических данных, но не становятся целями сопровождения.
-  const allCalculatedObstacles=nearestZones(c.side,c.entryPrice);
+  const strongObstacles=nearestZones(c.side,c.entryPrice);
+  const localObstacles=localSwingObstacles(c.side,c.entryPrice).filter(local=>
+   !strongObstacles.some(strong=>Math.max(strong.zoneLower,local.zoneLower)<=Math.min(strong.zoneUpper,local.zoneUpper))
+  );
+  const allCalculatedObstacles=[...strongObstacles,...localObstacles]
+   .sort((a,b)=>a.distancePercent-b.distancePercent);
   const obstacles=allCalculatedObstacles.filter(x=>x.distancePercent<=100);
   const nearestThree=obstacles.slice(0,3);
   c.roomMinPercent=nearestThree.length?nearestThree[0].distancePercent:null;
