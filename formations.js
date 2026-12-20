@@ -983,7 +983,9 @@ function detectManipulatedEntry(side,levels,hourly,currentPrice){
  };
 }
 function detectLocal15mObstacles(bars,side,entry,currentPrice=entry){
- const isLong=side==="LONG",recent=(bars||[]).filter(x=>x.closed).slice(-96);
+ const isLong=side==="LONG",allBars=bars||[];
+ const recent=allBars.filter(x=>x.closed).slice(-96);
+ const forming=allBars.filter(x=>!x.closed).at(-1)||null;
  if(recent.length<5||!(entry>0))return [];
  const points=[];
  // Strict confirmed 15m swings: a pivot must stand out on both sides.
@@ -1010,7 +1012,7 @@ function detectLocal15mObstacles(bars,side,entry,currentPrice=entry){
    local15m:true,provisional:false,
    distancePercent:(isLong?zoneLower-entry:entry-zoneUpper)/entry*100};
  });
- // A fresh extreme can be visible before two candles confirm a strict swing.
+ // A fresh closed-bar extreme can be visible before the pivot is fully confirmed.
  const lastWindow=recent.slice(-8,-1);
  if(lastWindow.length>=3&&Number.isFinite(currentPrice)&&currentPrice>0){
   const extreme=isLong?Math.max(...lastWindow.map(x=>x.h)):Math.min(...lastWindow.map(x=>x.l));
@@ -1021,7 +1023,24 @@ function detectLocal15mObstacles(bars,side,entry,currentPrice=entry){
    const half=extreme*.0015;
    result.push({kind:isLong?"Сопротивление":"Поддержка",price:extreme,
     zoneLower:extreme-half,zoneUpper:extreme+half,
-    source:"15m · предварительный "+(isLong?"максимум":"минимум")+" (нужно подтверждение)",
+    source:"15m · предварительный "+(isLong?"максимум":"минимум")+" (свечи закрываются)",
+    touches:0,touches1h:0,touchesD:0,hourlyZones:[],dailyZones:[],
+    local15m:true,provisional:true,
+    distancePercent:(isLong?extreme-half-entry:entry-(extreme+half))/entry*100});
+  }
+ }
+ // Include the current, still-forming 15m candle as a provisional obstacle.
+ // It is informational only and must not be described as a confirmed swing.
+ if(forming&&Number.isFinite(currentPrice)&&currentPrice>0){
+  const extreme=isLong?forming.h:forming.l;
+  const ahead=isLong?extreme>currentPrice*1.002&&extreme>entry*1.0015
+   :extreme<currentPrice*.998&&extreme<entry*.9985;
+  const covered=result.some(x=>extreme>=x.zoneLower&&extreme<=x.zoneUpper);
+  if(ahead&&!covered){
+   const half=extreme*.0015;
+   result.push({kind:isLong?"Сопротивление":"Поддержка",price:extreme,
+    zoneLower:extreme-half,zoneUpper:extreme+half,
+    source:"15m · предварительный "+(isLong?"максимум":"минимум")+" текущей свечи",
     touches:0,touches1h:0,touchesD:0,hourlyZones:[],dailyZones:[],
     local15m:true,provisional:true,
     distancePercent:(isLong?extreme-half-entry:entry-(extreme+half))/entry*100});
@@ -2207,7 +2226,7 @@ function analyze(symbol,force=false){
     !x.local15m&&!String(x.source||"").startsWith("15m · локальный")&&
     !String(x.source||"").startsWith("15m · предварительный")
    );
-   const freshLocal=detectLocal15mObstacles(closed15m,tracked.side,tracked.entryPrice,referencePrice)
+   const freshLocal=detectLocal15mObstacles(aggregate(base,900000),tracked.side,tracked.entryPrice,referencePrice)
     .filter(local=>!retainedStrong.some(strong=>
      Number.isFinite(strong.zoneLower)&&Number.isFinite(strong.zoneUpper)&&
      Math.max(strong.zoneLower,local.zoneLower)<=Math.min(strong.zoneUpper,local.zoneUpper)
