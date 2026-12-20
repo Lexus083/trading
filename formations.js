@@ -969,17 +969,41 @@ function evaluateEntrySetup(symbol,base){
  };
  // 1) Отбой от сильной зоны 1H: цена коснулась области и закрылась обратно на рабочей стороне.
  const six15m=quarter.slice(-6);
+ // Контртрендовый отбой не становится подтверждённым входом только из-за реакции у зоны.
+ // Для LONG против нисходящего 1H нужен пробой последнего подтверждённого swing-high 15m;
+ // для SHORT против восходящего 1H — пробой последнего подтверждённого swing-low 15m.
+ const recentStructure15m=quarter.slice(-32);
+ const confirmedHighs15m=pivots(recentStructure15m,"h",true,2);
+ const confirmedLows15m=pivots(recentStructure15m,"l",false,2);
+ const lastConfirmedHigh15m=confirmedHighs15m.filter(x=>x.i<recentStructure15m.length-2).at(-1);
+ const lastConfirmedLow15m=confirmedLows15m.filter(x=>x.i<recentStructure15m.length-2).at(-1);
+ const counterTrendLongConfirmed=!!lastConfirmedHigh15m&&last.c>lastConfirmedHigh15m.v&&bullish;
+ const counterTrendShortConfirmed=!!lastConfirmedLow15m&&last.c<lastConfirmedLow15m.v&&bearish;
  const sixBarSupport=six15m.some(x=>x.l<=nearSupport?.zoneUpper)&&six15m.filter(x=>x.c>nearSupport?.zoneUpper).length>=2;
  const sixBarResistance=six15m.some(x=>x.h>=nearResistance?.zoneLower)&&six15m.filter(x=>x.c<nearResistance?.zoneLower).length>=2;
  if(nearSupport&&nearSupport.consolidation&&sixBarSupport&&last.l<=nearSupport.zoneUpper&&last.c>nearSupport.zoneUpper&&bullish&&closeNearHigh){
+  const counterTrend=hourlyDirection==="Нисходящий";
+  const structurallyConfirmed=!counterTrend||counterTrendLongConfirmed;
   const parts=["Отбой от сильной поддержки 1H","Проторговка у уровня подтверждена","Реакция проверена на шести закрытых свечах 15m","Подходы: "+nearSupport.approaches,"Реакции: "+nearSupport.rejections];
+  if(counterTrend){
+   parts.push(structurallyConfirmed
+    ?"Контртрендовый LONG: закрытие 15m выше последнего подтверждённого swing-high"
+    :"Часовой контекст нисходящий: реакция от поддержки есть, но пробоя последнего swing-high 15m нет");
+  }
   if(volumeRatio>=1.2)parts.push("Объём "+volumeRatio.toFixed(1)+"× среднего 15m");
-  add("LONG","Отбой от сильного уровня","Вход подтверждён",nearSupport,true,parts,62+Math.min(15,nearSupport.approaches*3)+(volumeRatio>=1.2?8:0));
+  add("LONG","Отбой от сильного уровня",structurallyConfirmed?"Вход подтверждён":"Реакция от уровня · ждём структурного подтверждения",nearSupport,true,parts,structurallyConfirmed?62+Math.min(15,nearSupport.approaches*3)+(volumeRatio>=1.2?8:0):48+Math.min(10,nearSupport.approaches*2));
  }
  if(nearResistance&&nearResistance.consolidation&&sixBarResistance&&last.h>=nearResistance.zoneLower&&last.c<nearResistance.zoneLower&&bearish&&closeNearLow){
+  const counterTrend=hourlyDirection==="Восходящий";
+  const structurallyConfirmed=!counterTrend||counterTrendShortConfirmed;
   const parts=["Отбой от сильного сопротивления 1H","Проторговка у уровня подтверждена","Реакция проверена на шести закрытых свечах 15m","Подходы: "+nearResistance.approaches,"Реакции: "+nearResistance.rejections];
+  if(counterTrend){
+   parts.push(structurallyConfirmed
+    ?"Контртрендовый SHORT: закрытие 15m ниже последнего подтверждённого swing-low"
+    :"Часовой контекст восходящий: реакция от сопротивления есть, но пробоя последнего swing-low 15m нет");
+  }
   if(volumeRatio>=1.2)parts.push("Объём "+volumeRatio.toFixed(1)+"× среднего 15m");
-  add("SHORT","Отбой от сильного уровня","Вход подтверждён",nearResistance,true,parts,62+Math.min(15,nearResistance.approaches*3)+(volumeRatio>=1.2?8:0));
+  add("SHORT","Отбой от сильного уровня",structurallyConfirmed?"Вход подтверждён":"Реакция от уровня · ждём структурного подтверждения",nearResistance,true,parts,structurallyConfirmed?62+Math.min(15,nearResistance.approaches*3)+(volumeRatio>=1.2?8:0):48+Math.min(10,nearResistance.approaches*2));
  }
  // 2) Пробой с проторговкой: две закрытые свечи за зоной и подтверждающая свеча.
  const breakoutUp=resistances.find(x=>prev2.c<=x.zoneUpper&&prev.c>x.zoneUpper&&last.c>x.zoneUpper&&last.c>prev.c);
