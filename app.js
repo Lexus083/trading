@@ -5056,7 +5056,7 @@ async function handleChartClick(param) {
   }
 
   function setMainTab(tab) {
-    activeMainTab = ["alerts", "volume500", "formations", "entries", "statistics"].includes(tab)
+    activeMainTab = ["alerts", "volume500", "formations", "entries", "pumpHistory", "statistics"].includes(tab)
       ? tab
       : "chart";
 
@@ -5079,6 +5079,10 @@ async function handleChartClick(param) {
     $("entriesWorkspace")?.classList.toggle(
       "hidden",
       activeMainTab !== "entries"
+    );
+    $("pumpHistoryWorkspace")?.classList.toggle(
+      "hidden",
+      activeMainTab !== "pumpHistory"
     );
     $("statisticsWorkspace")?.classList.toggle("hidden", activeMainTab !== "statistics");
 
