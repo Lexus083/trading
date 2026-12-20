@@ -111,8 +111,16 @@ function detectPumpShelf(source,currentPrice,daily,hourly) {
       const currentVsShelf=currentPrice<lastShelf.low?"Ниже полочки":currentPrice>lastShelf.high?"Выше полочки":"В диапазоне полочки";
       const recentBars=bars.slice(Math.max(0,bars.length-12));
       const recentLowerLows=recentBars.slice(1).filter((x,i)=>x.l<recentBars[i].l*.995).length;
-      const active=ageBars<=12&&currentPrice>=lastShelf.low*.985&&recentLowerLows<4;
-      const weakening=ageBars<=24&&(currentPrice<lastShelf.low*1.01||recentLowerLows>=4);
+      // A pump can resume after an older shelf. Do not make shelf age the
+      // only activity test: also look for a fresh extension and a higher base.
+      const recentHigh=Math.max(...recentBars.map(x=>x.h));
+      const priorHalfLow=Math.min(...recentBars.slice(0,6).map(x=>x.l));
+      const latestHalfLow=Math.min(...recentBars.slice(6).map(x=>x.l));
+      const freshContinuation=recentHigh>lastShelf.high*1.003;
+      const higherBase=latestHalfLow>priorHalfLow*1.002;
+      const supportHeld=currentPrice>=lastShelf.low*.985&&latestHalfLow>=lastShelf.low*.985;
+      const active=(ageBars<=12||freshContinuation||higherBase)&&supportHeld&&recentLowerLows<4;
+      const weakening=ageBars<=36&&!active&&(currentPrice>=lastShelf.low*.985||recentLowerLows>=4);
       const realization=recentLowerLows>=5||currentPrice<lastShelf.low*.985;
       const phase=realization?"Реализация / срыв поддержки":active?"Участие":weakening?"Участие · ослабевает":"Исторический импульс";
       const stairCount=Math.max(0,shelves.length-1);
@@ -132,7 +140,7 @@ function detectPumpShelf(source,currentPrice,daily,hourly) {
       const type=recoveryAfterDump?"Восстановление после обвала":extremeWick?"Экстремальные хвосты · осторожно":broken>0||retracement>48?"Высокая волатильность":stairCount>=2&&retracement<=35?"Классический ступенчатый памп":"Памп · структура";
       const volumePoints=volumeRatio>=2?12:volumeRatio>=1.4?8:volumeRatio>=1.1?4:0;
       const score=Math.max(0,Math.min(99,Math.round(24+Math.min(24,rise*.45)+Math.min(18,stairCount*6)+Math.min(12,cleanShelves*3)+volumePoints-Math.min(25,retracement*.35)-broken*12-(extremeWick?15:0)-(realization?18:0)-(ageBars>24?Math.min(18,(ageBars-24)*.35):0))));
-      const item={pumpPercent:rise,shelfLow:lastShelf.low,shelfHigh:lastShelf.high,supportTests:shelves.reduce((n,s)=>n+s.supportTests,0),pullbackPercent:retracement,currentVsShelf,shelfTime:bars[lastShelf.end].t,impulseTime:bars[peakIndex].t,dailyDistancePercent:daily?.distancePercent??null,score,shelfBars:lastShelf.len,phase,localPhase:phase,globalContext:hourly.label,type,stairs:stairCount,hourlyTrendBars:hourly.trendBars,extremeWick,brokenShelves:broken,volumeRatio,ageBars,active,preImpulseDrop,recoveryAfterDump};
+      const item={pumpPercent:rise,shelfLow:lastShelf.low,shelfHigh:lastShelf.high,supportTests:shelves.reduce((n,s)=>n+s.supportTests,0),pullbackPercent:retracement,currentVsShelf,shelfTime:bars[lastShelf.end].t,impulseTime:bars[peakIndex].t,dailyDistancePercent:daily?.distancePercent??null,score,shelfBars:lastShelf.len,phase,localPhase:phase,globalContext:hourly.label,type,stairs:stairCount,freshContinuation,higherBase,supportHeld,hourlyTrendBars:hourly.trendBars,extremeWick,brokenShelves:broken,volumeRatio,ageBars,active,preImpulseDrop,recoveryAfterDump};
       if(!best||(item.active&&!best.active)||(item.active===best.active&&item.score>best.score)||(item.active===best.active&&item.score===best.score&&item.shelfTime>best.shelfTime))best=item;
     }
   }
