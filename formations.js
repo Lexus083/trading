@@ -982,6 +982,54 @@ function detectManipulatedEntry(side,levels,hourly,currentPrice){
    ". Отдельно проверить поведение BTC, активность/объём актива и реакцию на границы диапазона. Не является сигналом на вход."
  };
 }
+function detectLocal15mObstacles(bars,side,entry,currentPrice=entry){
+ const isLong=side==="LONG",recent=(bars||[]).filter(x=>x.closed).slice(-96);
+ if(recent.length<5||!(entry>0))return [];
+ const points=[];
+ // Strict confirmed 15m swings: a pivot must stand out on both sides.
+ for(let i=2;i<recent.length-2;i++){
+  const value=isLong?recent[i].h:recent[i].l;
+  if(!(Number.isFinite(value)&&value>0))continue;
+  const left=recent.slice(i-2,i),right=recent.slice(i+1,i+3);
+  const standsOut=isLong
+   ?left.every(x=>value>=x.h)&&right.every(x=>value>=x.h)&&left.some(x=>value>x.h)&&right.some(x=>value>x.h)
+   :left.every(x=>value<=x.l)&&right.every(x=>value<=x.l)&&left.some(x=>value<x.l)&&right.some(x=>value<x.l);
+  if(standsOut&&(isLong?value>entry*1.0015:value<entry*.9985))points.push({i,v:value});
+ }
+ const groups=[];
+ for(const point of points){
+  const group=groups.find(g=>Math.abs(point.v-g.center)/g.center<=.004);
+  if(group){group.points.push(point);group.center=group.points.reduce((sum,x)=>sum+x.v,0)/group.points.length;}
+  else groups.push({center:point.v,points:[point]});
+ }
+ const result=groups.map(group=>{
+  const center=group.center,half=center*.0015,zoneLower=center-half,zoneUpper=center+half;
+  return {kind:isLong?"Сопротивление":"Поддержка",price:center,zoneLower,zoneUpper,
+   source:"15m · локальный "+(isLong?"максимум":"минимум")+" ("+group.points.length+" swing)",
+   touches:group.points.length,touches1h:0,touchesD:0,hourlyZones:[],dailyZones:[],
+   local15m:true,provisional:false,
+   distancePercent:(isLong?zoneLower-entry:entry-zoneUpper)/entry*100};
+ });
+ // A fresh extreme can be visible before two candles confirm a strict swing.
+ const lastWindow=recent.slice(-8,-1);
+ if(lastWindow.length>=3&&Number.isFinite(currentPrice)&&currentPrice>0){
+  const extreme=isLong?Math.max(...lastWindow.map(x=>x.h)):Math.min(...lastWindow.map(x=>x.l));
+  const ahead=isLong?extreme>currentPrice*1.002&&extreme>entry*1.0015
+   :extreme<currentPrice*.998&&extreme<entry*.9985;
+  const covered=result.some(x=>extreme>=x.zoneLower&&extreme<=x.zoneUpper);
+  if(ahead&&!covered){
+   const half=extreme*.0015;
+   result.push({kind:isLong?"Сопротивление":"Поддержка",price:extreme,
+    zoneLower:extreme-half,zoneUpper:extreme+half,
+    source:"15m · предварительный "+(isLong?"максимум":"минимум")+" (нужно подтверждение)",
+    touches:0,touches1h:0,touchesD:0,hourlyZones:[],dailyZones:[],
+    local15m:true,provisional:true,
+    distancePercent:(isLong?extreme-half-entry:entry-(extreme+half))/entry*100});
+  }
+ }
+ return result.filter(x=>Number.isFinite(x.distancePercent)&&x.distancePercent>=0&&x.distancePercent<=100)
+  .sort((a,b)=>a.distancePercent-b.distancePercent).slice(0,8);
+}
 function evaluateEntrySetup(symbol,base){
  const closed=base.filter(x=>x.closed);
  if(closed.length<120)return null;
@@ -1277,44 +1325,7 @@ function evaluateEntrySetup(symbol,base){
   }
   return unique.sort((a,b)=>a.distancePercent-b.distancePercent);
  };
- const localSwingObstacles=(side,entry)=>{
-  const isLong=side==="LONG";
-  // Use confirmed 15m swing points from the latest 24h. They are informational
-  // obstacles and must remain distinguishable from stronger 1H/D zones.
-  const recent=quarter.slice(-96);
-  const points=[];
-  // A strict swing must stand out on both sides. Equal-price plateaus are
-  // not counted repeatedly as dozens of independent local obstacles.
-  for(let i=2;i<recent.length-2;i++){
-   const value=isLong?recent[i].h:recent[i].l;
-   if(!(Number.isFinite(value)&&value>0))continue;
-   const left=recent.slice(i-2,i),right=recent.slice(i+1,i+3);
-   const standsOut=isLong
-    ?left.every(x=>value>=x.h)&&right.every(x=>value>=x.h)&&left.some(x=>value>x.h)&&right.some(x=>value>x.h)
-    :left.every(x=>value<=x.l)&&right.every(x=>value<=x.l)&&left.some(x=>value<x.l)&&right.some(x=>value<x.l);
-   if(standsOut&&(isLong?value>entry*1.0015:value<entry*.9985))points.push({i,v:value});
-  }
-  points.sort((a,b)=>a.v-b.v);
-  const groups=[];
-  for(const point of points){
-   const group=groups.find(g=>Math.abs(point.v-g.center)/g.center<=.004);
-   if(group){group.points.push(point);group.center=group.points.reduce((sum,x)=>sum+x.v,0)/group.points.length;}
-   else groups.push({center:point.v,points:[point]});
-  }
-  return groups.map(group=>{
-   const center=group.center,half=center*.0015;
-   const zoneLower=center-half,zoneUpper=center+half;
-   return {
-    kind:isLong?"Сопротивление":"Поддержка",
-    price:center,zoneLower,zoneUpper,
-    source:"15m · локальный "+(isLong?"максимум":"минимум")+" ("+group.points.length+" swing)",
-    touches:group.points.length,touches1h:0,touchesD:0,
-    hourlyZones:[],dailyZones:[],local15m:true,
-    distancePercent:(isLong?zoneLower-entry:entry-zoneUpper)/entry*100
-   };
-  }).filter(x=>Number.isFinite(x.distancePercent)&&x.distancePercent>=0)
-   .sort((a,b)=>a.distancePercent-b.distancePercent).slice(0,8);
- };
+ const localSwingObstacles=(side,entry)=>detectLocal15mObstacles(quarter,side,entry,last.c);
  const protectionFor=(side,entry)=>{
   const kind=side==="LONG"?"Поддержка":"Сопротивление";
   const behind=strengthLevels.filter(x=>x.kind===kind&&(side==="LONG"?x.zoneUpper<entry:x.zoneLower>entry))
@@ -2190,6 +2201,26 @@ function analyze(symbol,force=false){
     tracked.entryStatusLabel=freshness.label;
     tracked.passedObstacleCount=freshness.passed.length;
    }
+   // Refresh 15m local obstacles for persisted cards too. Supabase snapshots
+   // may predate local-swing detection, so do not rely only on signal-time data.
+   const retainedStrong=(tracked.obstaclePrices||[]).filter(x=>
+    !x.local15m&&!String(x.source||"").startsWith("15m · локальный")&&
+    !String(x.source||"").startsWith("15m · предварительный")
+   );
+   const freshLocal=detectLocal15mObstacles(closed15m,tracked.side,tracked.entryPrice,referencePrice)
+    .filter(local=>!retainedStrong.some(strong=>
+     Number.isFinite(strong.zoneLower)&&Number.isFinite(strong.zoneUpper)&&
+     Math.max(strong.zoneLower,local.zoneLower)<=Math.min(strong.zoneUpper,local.zoneUpper)
+    ));
+   tracked.obstaclePrices=[...retainedStrong,...freshLocal.map(x=>({
+    price:x.price,zoneLower:x.zoneLower,zoneUpper:x.zoneUpper,
+    source:x.source,touches:x.touches,touches1h:0,touchesD:0,
+    distancePercent:x.distancePercent,hourlyZones:[],dailyZones:[],
+    local15m:true,provisional:!!x.provisional
+   }))].sort((a,b)=>(a.distancePercent??Infinity)-(b.distancePercent??Infinity));
+   const forwardAtEntry=tracked.obstaclePrices.filter(x=>Number.isFinite(x.distancePercent)&&x.distancePercent>=0&&x.distancePercent<=100);
+   tracked.roomMinPercent=forwardAtEntry.length?forwardAtEntry[0].distancePercent:null;
+   tracked.obstacleCount=forwardAtEntry.length;
    updateEntryProgress(tracked,closed15m);
    tracked.entryManagement=analyzeEntryManagement(tracked);
    entrySetups.set(symbol,tracked);
