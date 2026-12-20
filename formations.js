@@ -1686,12 +1686,43 @@ function renderEntrySetups(){
    !x.local15m&&!String(x.source||"").startsWith("15m · локальный")&&
    !String(x.source||"").startsWith("15m · предварительный")
   );
-  const displayObstaclePrices=[...retainedDisplayObstacles,...renderLocalObstacles
+  const mergedLocalObstacles=renderLocalObstacles
    .filter(local=>!retainedDisplayObstacles.some(strong=>
     Number.isFinite(strong.zoneLower)&&Number.isFinite(strong.zoneUpper)&&
     Math.max(strong.zoneLower,local.zoneLower)<=Math.min(strong.zoneUpper,local.zoneUpper)
    ))
-   .map(x=>({...x,local15m:true,touches1h:0,touchesD:0,hourlyZones:[],dailyZones:[]}))]
+   .map(x=>({...x,local15m:true,touches1h:0,touchesD:0,hourlyZones:[],dailyZones:[]}));
+  // Fallback directly to the raw 5m candles that compose the latest 15m bars.
+  // This avoids depending on whether the current aggregate bucket is marked
+  // closed/incomplete by the websocket seed at the exact render moment.
+  const rawRecent5m=liveHistory.slice(-9).filter(x=>
+   Number.isFinite(x.h)&&Number.isFinite(x.l)&&x.h>0&&x.l>0
+  );
+  if(rawRecent5m.length>=3&&Number.isFinite(currentReference)&&currentReference>0&&Number.isFinite(s.entryPrice)&&s.entryPrice>0){
+   const rawExtreme=s.side==="LONG"
+    ?Math.max(...rawRecent5m.map(x=>x.h))
+    :Math.min(...rawRecent5m.map(x=>x.l));
+   const rawAhead=s.side==="LONG"
+    ?rawExtreme>currentReference*1.002&&rawExtreme>s.entryPrice*1.0015
+    :rawExtreme<currentReference*.998&&rawExtreme<s.entryPrice*.9985;
+   const rawHalf=rawExtreme*.0015;
+   const rawLower=rawExtreme-rawHalf,rawUpper=rawExtreme+rawHalf;
+   const duplicate=[...retainedDisplayObstacles,...mergedLocalObstacles].some(x=>
+    Number.isFinite(x.zoneLower)&&Number.isFinite(x.zoneUpper)&&
+    Math.max(x.zoneLower,rawLower)<=Math.min(x.zoneUpper,rawUpper)
+   );
+   if(rawAhead&&!duplicate){
+    mergedLocalObstacles.push({
+     kind:s.side==="LONG"?"Сопротивление":"Поддержка",
+     price:rawExtreme,zoneLower:rawLower,zoneUpper:rawUpper,
+     source:"15m · предварительный "+(s.side==="LONG"?"максимум":"минимум")+" по последним 5m свечам",
+     touches:0,touches1h:0,touchesD:0,hourlyZones:[],dailyZones:[],
+     local15m:true,provisional:true,
+     distancePercent:(s.side==="LONG"?rawLower-s.entryPrice:s.entryPrice-rawUpper)/s.entryPrice*100
+    });
+   }
+  }
+  const displayObstaclePrices=[...retainedDisplayObstacles,...mergedLocalObstacles]
    .sort((a,b)=>(a.distancePercent??Infinity)-(b.distancePercent??Infinity));
   const classifyObstacle=x=>{
    if(!Number.isFinite(currentReference)||currentReference<=0)return "unknown";
