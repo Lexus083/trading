@@ -1589,6 +1589,7 @@ function renderEntrySetups(){
   const statusLabel=s.invalidated?"СЦЕНАРИЙ НАРУШЕН ПО УРОВНЮ"
    :s.entryStatus==="moved"?"ТОЧКА ВХОДА УСТАРЕЛА · цена прошла сильную зону"
    :s.entryStatus==="testing"?"Цена тестирует сильную зону · оценить реакцию"
+   :s.approachAssessment?.startsWith("Возможен поздний вход")?"ПОЗДНИЙ ВХОД · цена уже ушла от уровня"
    :(fbState==="return_pending"||returnedWithoutRecovery)?"Возврат за уровень · закрепление не подтверждено"
    :fbState==="false"?"ЛОЖНЫЙ ПРОБОЙ · сценарий пересмотреть"
    :fbState==="recovered"?"Пробой восстановлен · проверить удержание"
