@@ -1710,7 +1710,14 @@ function renderEntrySetups(){
   if(explanationBox.children.length>1)extraContent.appendChild(explanationBox);
   tr.appendChild(main);
   {
-   const fb=s.falseBreak||{breakoutDetected:false,returnDetected:false,recoveryDetected:false,state:"waiting",label:"Ожидание проверки",detail:"Для проверки используются закрытые свечи 15m. Ожидается обновление истории актива."};
+   let fb=s.falseBreak||{breakoutDetected:false,returnDetected:false,recoveryDetected:false,state:"waiting",label:"Ожидание проверки",detail:"Для проверки используются закрытые свечи 15m. Ожидается обновление истории актива."};
+   // Keep the false-break panel consistent with a retest formation already
+   // confirmed by the entry detector on its signal candle.
+   if(confirmation.code==="retest_held"&&fb.state==="held"&&!fb.returnDetected){
+    fb={...fb,state:"recovered",returnDetected:true,recoveryDetected:true,
+     label:"Ретест подтверждён при формировании сигнала",
+     detail:"Формация зафиксировала закрытие за уровнем, возврат к его зоне и повторное закрытие на стороне пробоя."};
+   }
    const diagnostic=document.createElement("td");diagnostic.className="entry-diagnostics";
    const panel=document.createElement("div");panel.className="false-break-panel";
    const heading=document.createElement("div");heading.className="false-break-heading";heading.textContent="ПРОВЕРКА ЛОЖНОГО ПРОБОЯ · 15m";panel.appendChild(heading);
