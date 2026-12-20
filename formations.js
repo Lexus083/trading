@@ -736,19 +736,17 @@ function levelStrengthText(strength,source){
  if(!strength||strength==="Не определён"||strength==="Не подтверждён"||strength==="Не определена")return "";
  return strength==="Глобальный"?"Уровень подтверждается старшим контекстом ("+source+")":"Локальный уровень ("+source+")";
 }
-function assessLesson18Structure(source){
+function assessLesson18Structure(source,livePriceNow){
  const bars=(source||[]).filter(x=>x.closed);
- if(bars.length<24)return {impulse:false,consolidation:false,label:"Недостаточно закрытых 5m свечей",detail:"Для оценки импульса и проторговки пока недостаточно истории."};
+ if(bars.length<24)return {impulse:false,impulsePassed:false,consolidation:false,label:"Недостаточно закрытых 5m свечей",detail:"Для оценки импульса и проторговки пока недостаточно истории."};
  const recent=bars.slice(-3),prior=bars.slice(-9,-3),last=recent[2];
  const rising=recent[0].c<recent[1].c&&recent[1].c<recent[2].c;
  const falling=recent[0].c>recent[1].c&&recent[1].c>recent[2].c;
  const direction=rising?"Вверх":falling?"Вниз":null;
  const priorRange=prior.length?Math.max(...prior.map(x=>x.h))-Math.min(...prior.map(x=>x.l)):0;
  const recentRange=Math.max(...recent.map(x=>x.h))-Math.min(...recent.map(x=>x.l));
- const hourly=aggregate(bars,3600000).filter(x=>x.closed);
- const quarter=aggregate(bars,900000).filter(x=>x.closed);
- const current=last.c;
- const levels1h=detectLectureLevels(hourly,recent[0].c),levels15m=detectLectureLevels(quarter,recent[0].c);
+ const levels1h=detectLectureLevels(aggregate(bars,3600000).filter(x=>x.closed),recent[0].c);
+ const levels15m=detectLectureLevels(aggregate(bars,900000).filter(x=>x.closed),recent[0].c);
  const levels=[...levels1h.supports,...levels1h.resistances,...levels15m.supports,...levels15m.resistances];
  const crossed=levels.filter(level=>{
   const before=recent[0].c,after=last.c;
@@ -756,27 +754,45 @@ function assessLesson18Structure(source){
  });
  const brokeLevel=crossed.length>0,expanding=priorRange>0&&recentRange>priorRange;
  const impulse=!!direction&&brokeLevel&&expanding;
+ const current=Number.isFinite(Number(livePriceNow))&&Number(livePriceNow)>0?Number(livePriceNow):last.c;
+ const extension=impulse?(direction==="Вниз"?last.c-current:current-last.c):0;
+ // Относительный критерий: цена ушла от закрытия импульсного участка дальше,
+ // чем весь диапазон последних трёх импульсных свечей.
+ const impulsePassed=impulse&&recentRange>0&&extension>=recentRange;
  const rangeOf=a=>Math.max(...a.map(x=>x.h))-Math.min(...a.map(x=>x.l));
  const previous=bars.slice(-8,-4),consolidationBars=bars.slice(-4);
  const previousWidth=previous.length===4?rangeOf(previous):0;
  const currentWidth=consolidationBars.length===4?rangeOf(consolidationBars):Infinity;
  const overlaps=consolidationBars.slice(1).filter((bar,i)=>bar.l<=consolidationBars[i].h&&bar.h>=consolidationBars[i].l).length;
- const nearest=levels.sort((a,b)=>Math.abs(a.price-current)/current-Math.abs(b.price-current)/current)[0];
+ const nearest=[...levels].sort((a,b)=>Math.abs(a.price-current)/current-Math.abs(b.price-current)/current)[0];
  const nearLevel=!!nearest&&consolidationBars.some(x=>x.h>=nearest.zoneLower&&x.l<=nearest.zoneUpper);
  const consolidation=!impulse&&previousWidth>0&&currentWidth<previousWidth&&overlaps>=2&&nearLevel;
  const moveText=direction?"Свечи 5m последовательно закрываются "+(direction==="Вверх"?"выше":"ниже")+" предыдущих. ":"";
  const levelText=crossed.length?"Пробита зона "+crossed.map(x=>x.kind.toLowerCase()+" "+price(x.price)).join(", ")+". ":"";
  let label="Импульс не подтверждён; проторговка не определена";
  let detail="Нет достаточного сочетания последовательного движения, пробоя сильной зоны и расширения диапазона.";
- if(impulse){label="Продолжающийся импульс "+direction.toLowerCase()+" · добор не рассматривать";detail=moveText+levelText+"Диапазон последних трёх свечей 5m расширился относительно предыдущих шести. Нужна остановка и новая оценка структуры.";}
- else if(consolidation){label="Формируется проторговка возле "+nearest.kind.toLowerCase();detail="Последние четыре свечи 5m сжали диапазон и перекрываются возле зоны "+price(nearest.zoneLower)+"–"+price(nearest.zoneUpper)+". Направление выхода ещё не подтверждено.";}
- else if(nearLevel){label="Цена возле "+nearest.kind.toLowerCase()+" · проторговка не подтверждена";detail="Цена находится рядом с зоной "+price(nearest.zoneLower)+"–"+price(nearest.zoneUpper)+", но сжатие диапазона и перекрытие свечей недостаточны.";}
- return {impulse,consolidation,direction,label,detail,level:nearest?{kind:nearest.kind,price:nearest.price,lower:nearest.zoneLower,upper:nearest.zoneUpper}:null,rangeExpanding:expanding};
+ if(impulsePassed){
+  label="Импульс уже прошёл · не догонять движение";
+  detail=moveText+levelText+"После закрытия импульсного участка цена прошла в его направлении расстояние, сопоставимое со всем диапазоном последних трёх свечей 5m. Текущая точка может быть запоздалой; ждать остановку, проторговку или ретест.";
+ }else if(impulse){
+  label="Импульс формируется / продолжается "+direction.toLowerCase()+" · добор не рассматривать";
+  detail=moveText+levelText+"Диапазон последних трёх свечей 5m расширился относительно предыдущих шести. Следить за остановкой и новой структурой; не догонять движение.";
+ }else if(consolidation){
+  label="Формируется проторговка возле "+nearest.kind.toLowerCase();
+  detail="Последние четыре свечи 5m сжали диапазон и перекрываются возле зоны "+price(nearest.zoneLower)+"–"+price(nearest.zoneUpper)+". Направление выхода ещё не подтверждено.";
+ }else if(nearLevel){
+  label="Цена возле "+nearest.kind.toLowerCase()+" · проторговка не подтверждена";
+  detail="Цена находится рядом с зоной "+price(nearest.zoneLower)+"–"+price(nearest.zoneUpper)+", но сжатие диапазона и перекрытие свечей недостаточны.";
+ }
+ return {impulse,impulsePassed,consolidation,direction,label,detail,level:nearest?{kind:nearest.kind,price:nearest.price,lower:nearest.zoneLower,upper:nearest.zoneUpper}:null,rangeExpanding:expanding,extensionPercent:current>0?Math.abs(extension)/current*100:0};
 }
-function assessLesson18Pair(assetBars,btcBars){
- const asset=assessLesson18Structure(assetBars),btc=assessLesson18Structure(btcBars);
+function assessLesson18Pair(assetBars,btcBars,assetLivePrice,btcLivePrice){
+ const asset=assessLesson18Structure(assetBars,assetLivePrice),btc=assessLesson18Structure(btcBars,btcLivePrice);
  let summary="Остановка BTC и актива одновременно не подтверждена.";
- if(asset.impulse&&btc.impulse)summary="BTC и актив продолжают импульсное движение: не искать отбой или добор до остановки.";
+ if(asset.impulsePassed&&btc.impulsePassed)summary="Импульсные движения BTC и актива уже прошли значительную часть хода: не догонять цену, ждать новую структуру.";
+ else if(asset.impulsePassed)summary="Импульс на активе уже прошёл значительную часть хода: не догонять цену, ждать остановку или ретест.";
+ else if(btc.impulsePassed)summary="Импульс BTC уже прошёл значительную часть хода: не догонять движение и осторожно оценивать новые сигналы актива.";
+ else if(asset.impulse&&btc.impulse)summary="BTC и актив продолжают импульсное движение: не искать отбой или добор до остановки.";
  else if(asset.impulse)summary="На активе продолжается импульс; локальный добор не подтверждён.";
  else if(btc.impulse)summary="BTC продолжает импульс: осторожно с сигналами актива против движения BTC.";
  else if(asset.consolidation&&btc.consolidation)summary="BTC и актив одновременно формируют проторговку возле своих зон; направление выхода ещё не подтверждено.";
@@ -1964,7 +1980,7 @@ function analyze(symbol,force=false){
   const btcPhase=describeCurrentPhase({hourlyDirection:""},btcHourly,btc15m);
   tracked.controlAssessment=describeStructureAlignment(tracked,assetPhase,btcPhase);
   tracked.controlPhases={asset:assetPhase,btc:btcPhase};
-  tracked.lesson18=assessLesson18Pair(base,btcBars);
+  tracked.lesson18=assessLesson18Pair(base,btcBars,livePrices.get(symbol)?.price,livePrices.get("BTCUSDT")?.price);
   tracked.explanation=tracked.explanation||{positives:[],conflicts:[],watch:[]};
   const positives=tracked.explanation.positives||(tracked.explanation.positives=[]);
   const conflicts=tracked.explanation.conflicts||(tracked.explanation.conflicts=[]);
