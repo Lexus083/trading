@@ -265,11 +265,11 @@
       </div>
       <div class="entries-table-wrap">
         <table class="entries-table">
-          <thead><tr><th>Актив</th><th>Импульс</th><th>Полочка</th><th>Касания / ступени</th><th>Откат</th><th>От минимума 240д</th><th>Фаза 1H / положение</th><th>Тип пампа / оценка</th></tr></thead>
-          <tbody id="pumpHistoryBody"><tr><td colspan="8" class="volume-empty">Сканер запускается после загрузки списка пар.</td></tr></tbody>
+          <thead><tr><th>Актив</th><th>Импульс</th><th>Полочка</th><th>Касания / ступени</th><th>Откат</th><th>От минимума 240д</th><th>Локальная фаза 5m / положение</th><th>Глобальный контекст 1H</th><th>Тип пампа / оценка</th></tr></thead>
+          <tbody id="pumpHistoryBody"><tr><td colspan="9" class="volume-empty">Сканер запускается после загрузки списка пар.</td></tr></tbody>
         </table>
       </div>
-      <p class="volume-footnote">Первая версия: исторические импульсы вверх и последующие удерживаемые диапазоны на 5m. Это поиск структур для дальнейшей проверки, а не сигнал на вход. Фаза BTC не является фильтром.</p>
+      <p class="volume-footnote">Локальная фаза определяется по 5m, глобальный контекст — отдельно по 1H. Это поиск структур для дальнейшей проверки, а не сигнал на вход. Фаза BTC не является фильтром.</p>
     </section>
 
     <section id="entriesWorkspace" class="entries-workspace hidden">
@@ -440,7 +440,7 @@
   </div>
 
   <script src="app.js"></script>
-  <script src="formations.js?v=entry-layout-3"></script>
-  <script src="pump-scanner.js?v=first-pass-1"></script>
+  <script src="formations.js?v=entry-quality-1"></script>
+  <script src="pump-scanner.js?v=lesson17-5"></script>
 </body>
 </html>
