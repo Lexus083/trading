@@ -739,44 +739,57 @@ function levelStrengthText(strength,source){
 function assessLesson18Structure(source,livePriceNow){
  const bars=(source||[]).filter(x=>x.closed);
  if(bars.length<24)return {impulse:false,impulsePassed:false,consolidation:false,label:"Недостаточно закрытых 5m свечей",detail:"Для оценки импульса и проторговки пока недостаточно истории."};
- const recent=bars.slice(-3),prior=bars.slice(-9,-3),last=recent[2];
- const rising=recent[0].c<recent[1].c&&recent[1].c<recent[2].c;
- const falling=recent[0].c>recent[1].c&&recent[1].c>recent[2].c;
- const direction=rising?"Вверх":falling?"Вниз":null;
- const priorRange=prior.length?Math.max(...prior.map(x=>x.h))-Math.min(...prior.map(x=>x.l)):0;
- const recentRange=Math.max(...recent.map(x=>x.h))-Math.min(...recent.map(x=>x.l));
- const levels1h=detectLectureLevels(aggregate(bars,3600000).filter(x=>x.closed),recent[0].c);
- const levels15m=detectLectureLevels(aggregate(bars,900000).filter(x=>x.closed),recent[0].c);
- const levels=[...levels1h.supports,...levels1h.resistances,...levels15m.supports,...levels15m.resistances];
- const crossed=levels.filter(level=>{
-  const before=recent[0].c,after=last.c;
-  return level.kind==="Поддержка"?before>=level.zoneLower&&after<level.zoneLower:before<=level.zoneUpper&&after>level.zoneUpper;
- });
- const brokeLevel=crossed.length>0,expanding=priorRange>0&&recentRange>priorRange;
- const impulse=!!direction&&brokeLevel&&expanding;
- const current=Number.isFinite(Number(livePriceNow))&&Number(livePriceNow)>0?Number(livePriceNow):last.c;
- const extension=impulse?(direction==="Вниз"?last.c-current:current-last.c):0;
- // Относительный критерий: цена ушла от закрытия импульсного участка дальше,
- // чем весь диапазон последних трёх импульсных свечей.
- const impulsePassed=impulse&&recentRange>0&&extension>=recentRange;
+ const current=Number.isFinite(Number(livePriceNow))&&Number(livePriceNow)>0?Number(livePriceNow):bars.at(-1).c;
+ const aggregateLevels=()=>{
+  const h=detectLectureLevels(aggregate(bars,3600000).filter(x=>x.closed),current);
+  const q=detectLectureLevels(aggregate(bars,900000).filter(x=>x.closed),current);
+  return [...h.supports,...h.resistances,...q.supports,...q.resistances];
+ };
+ const levels=aggregateLevels();
  const rangeOf=a=>Math.max(...a.map(x=>x.h))-Math.min(...a.map(x=>x.l));
+ // Ищем импульс не только в последних трёх свечах, а в недавней истории:
+ // иначе после первой паузы исходный импульс исчезает из диагностики.
+ let impulseEvent=null;
+ const scanFrom=Math.max(9,bars.length-18);
+ for(let end=bars.length-1;end>=scanFrom+2;end--){
+  const w=bars.slice(end-2,end+1),prior=bars.slice(end-8,end-2);
+  const up=w[0].c<w[1].c&&w[1].c<w[2].c;
+  const down=w[0].c>w[1].c&&w[1].c>w[2].c;
+  if(!up&&!down)continue;
+  const direction=up?"Вверх":"Вниз";
+  const priorRange=prior.length===6?rangeOf(prior):0,recentRange=rangeOf(w);
+  if(!priorRange||recentRange<=priorRange)continue;
+  const crossed=levels.filter(level=>direction==="Вниз"
+   ?level.kind==="Поддержка"&&w[0].c>=level.zoneLower&&w[2].c<level.zoneLower
+   :level.kind==="Сопротивление"&&w[0].c<=level.zoneUpper&&w[2].c>level.zoneUpper);
+  if(!crossed.length)continue;
+  impulseEvent={direction,bars:w,range:recentRange,crossed,endIndex:end};
+  break;
+ }
+ const impulse=!!impulseEvent&&impulseEvent.endIndex===bars.length-1;
+ const direction=impulseEvent?.direction||null;
+ const extension=impulseEvent?(direction==="Вниз"?impulseEvent.bars[2].c-current:current-impulseEvent.bars[2].c):0;
+ const impulsePassed=!!impulseEvent&&extension>=impulseEvent.range;
  const previous=bars.slice(-8,-4),consolidationBars=bars.slice(-4);
  const previousWidth=previous.length===4?rangeOf(previous):0;
  const currentWidth=consolidationBars.length===4?rangeOf(consolidationBars):Infinity;
  const overlaps=consolidationBars.slice(1).filter((bar,i)=>bar.l<=consolidationBars[i].h&&bar.h>=consolidationBars[i].l).length;
  const nearest=[...levels].sort((a,b)=>Math.abs(a.price-current)/current-Math.abs(b.price-current)/current)[0];
  const nearLevel=!!nearest&&consolidationBars.some(x=>x.h>=nearest.zoneLower&&x.l<=nearest.zoneUpper);
- const consolidation=!impulse&&previousWidth>0&&currentWidth<previousWidth&&overlaps>=2&&nearLevel;
- const moveText=direction?"Свечи 5m последовательно закрываются "+(direction==="Вверх"?"выше":"ниже")+" предыдущих. ":"";
- const levelText=crossed.length?"Пробита зона "+crossed.map(x=>x.kind.toLowerCase()+" "+price(x.price)).join(", ")+". ":"";
+ const consolidation=!impulseEvent&&previousWidth>0&&currentWidth<previousWidth&&overlaps>=2&&nearLevel;
+ const moveText=impulseEvent?"Три последовательные свечи 5m закрылись "+(direction==="Вниз"?"ниже":"выше")+" предыдущих. ":"";
+ const levelText=impulseEvent?"Пробита зона "+impulseEvent.crossed.map(x=>x.kind.toLowerCase()+" "+price(x.price)).join(", ")+". ":"";
  let label="Импульс не подтверждён; проторговка не определена";
- let detail="Нет достаточного сочетания последовательного движения, пробоя сильной зоны и расширения диапазона.";
+ let detail="В недавней истории не найдено сочетание последовательного движения, пробоя сильной зоны и расширения диапазона.";
  if(impulsePassed){
   label="Импульс уже прошёл · не догонять движение";
-  detail=moveText+levelText+"После закрытия импульсного участка цена прошла в его направлении расстояние, сопоставимое со всем диапазоном последних трёх свечей 5m. Текущая точка может быть запоздалой; ждать остановку, проторговку или ретест.";
+  detail=moveText+levelText+"После импульсного участка цена прошла дальше в его направлении расстояние, сопоставимое с диапазоном трёх импульсных свечей 5m. Исходный сценарий и актуальность новой точки входа оцениваются отдельно. Ждать остановку, проторговку или ретест.";
  }else if(impulse){
   label="Импульс формируется / продолжается "+direction.toLowerCase()+" · добор не рассматривать";
-  detail=moveText+levelText+"Диапазон последних трёх свечей 5m расширился относительно предыдущих шести. Следить за остановкой и новой структурой; не догонять движение.";
+  detail=moveText+levelText+"Импульсный участок находится в последних закрытых свечах. Следить за остановкой и новой структурой; не догонять движение.";
+ }else if(impulseEvent){
+  label="Импульс был ранее · движение замедлилось";
+  detail=moveText+levelText+"Импульс найден в недавней истории, но текущая цена ещё не прошла дополнительное расстояние, равное его диапазону. Проверить, сформировалась ли остановка или новая проторговка.";
  }else if(consolidation){
   label="Формируется проторговка возле "+nearest.kind.toLowerCase();
   detail="Последние четыре свечи 5m сжали диапазон и перекрываются возле зоны "+price(nearest.zoneLower)+"–"+price(nearest.zoneUpper)+". Направление выхода ещё не подтверждено.";
@@ -784,17 +797,18 @@ function assessLesson18Structure(source,livePriceNow){
   label="Цена возле "+nearest.kind.toLowerCase()+" · проторговка не подтверждена";
   detail="Цена находится рядом с зоной "+price(nearest.zoneLower)+"–"+price(nearest.zoneUpper)+", но сжатие диапазона и перекрытие свечей недостаточны.";
  }
- return {impulse,impulsePassed,consolidation,direction,label,detail,level:nearest?{kind:nearest.kind,price:nearest.price,lower:nearest.zoneLower,upper:nearest.zoneUpper}:null,rangeExpanding:expanding,extensionPercent:current>0?Math.abs(extension)/current*100:0};
+ return {impulse,impulsePassed,consolidation,direction,label,detail,level:nearest?{kind:nearest.kind,price:nearest.price,lower:nearest.zoneLower,upper:nearest.zoneUpper}:null,rangeExpanding:!!impulseEvent,extensionPercent:current>0?Math.abs(extension)/current*100:0,impulseTime:impulseEvent?impulseEvent.bars[2].t:null};
 }
 function assessLesson18Pair(assetBars,btcBars,assetLivePrice,btcLivePrice){
  const asset=assessLesson18Structure(assetBars,assetLivePrice),btc=assessLesson18Structure(btcBars,btcLivePrice);
  let summary="Остановка BTC и актива одновременно не подтверждена.";
- if(asset.impulsePassed&&btc.impulsePassed)summary="Импульсные движения BTC и актива уже прошли значительную часть хода: не догонять цену, ждать новую структуру.";
- else if(asset.impulsePassed)summary="Импульс на активе уже прошёл значительную часть хода: не догонять цену, ждать остановку или ретест.";
- else if(btc.impulsePassed)summary="Импульс BTC уже прошёл значительную часть хода: не догонять движение и осторожно оценивать новые сигналы актива.";
+ if(asset.impulsePassed&&btc.impulsePassed)summary="Импульсы BTC и актива уже прошли значительную часть хода. Не догонять цену; исходный сценарий оценивается отдельно от новой точки входа.";
+ else if(asset.impulsePassed)summary="Импульс актива уже прошёл значительную часть хода. Не догонять цену; это не означает автоматическую отмену исходного сценария.";
+ else if(btc.impulsePassed)summary="Импульс BTC уже прошёл значительную часть хода. Осторожно с новыми входами по активу; статус исходного сценария оценивается отдельно.";
  else if(asset.impulse&&btc.impulse)summary="BTC и актив продолжают импульсное движение: не искать отбой или добор до остановки.";
  else if(asset.impulse)summary="На активе продолжается импульс; локальный добор не подтверждён.";
  else if(btc.impulse)summary="BTC продолжает импульс: осторожно с сигналами актива против движения BTC.";
+ else if(asset.impulseTime&&!asset.consolidation)summary="На активе ранее был импульс, но новая проторговка пока не подтверждена.";
  else if(asset.consolidation&&btc.consolidation)summary="BTC и актив одновременно формируют проторговку возле своих зон; направление выхода ещё не подтверждено.";
  else if(asset.consolidation)summary="Актив формирует проторговку, но BTC пока не показывает сопоставимую остановку.";
  else if(btc.consolidation)summary="BTC формирует проторговку, но на активе сопоставимая остановка пока не подтверждена.";
