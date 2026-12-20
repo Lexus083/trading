@@ -1684,8 +1684,8 @@ function analyzeDailyMarketContext(source) {
       }
     }else if(localDirection==="Восходящий"||localDirection==="Нисходящий"){
       state="local_only";
-      label="Локальное движение "+localDirection.toLowerCase()+"; основная структура не определена";
-      detail="Локальная структура D: "+localDirection.toLowerCase()+". Для определения основного направления недостаточно swing-подтверждений.";
+      label="Локальная структура D: "+localDirection.toLowerCase()+"; основная D не определена";
+      detail="Это направление последних дневных swing-точек, а не текущего движения на 5m/15m. Для определения основной структуры D недостаточно swing-подтверждений.";
     }
     return {state,label,detail,primaryDirection,localDirection,high:null,low:null,upperState:"—",lowerState:"—",upperApproaches:0,upperReactions:0,lowerApproaches:0,lowerReactions:0,markers:[]};
   }
