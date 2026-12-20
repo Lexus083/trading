@@ -736,6 +736,54 @@ function levelStrengthText(strength,source){
  if(!strength||strength==="Не определён"||strength==="Не подтверждён"||strength==="Не определена")return "";
  return strength==="Глобальный"?"Уровень подтверждается старшим контекстом ("+source+")":"Локальный уровень ("+source+")";
 }
+function assessLesson18Structure(source){
+ const bars=(source||[]).filter(x=>x.closed);
+ if(bars.length<24)return {impulse:false,consolidation:false,label:"Недостаточно закрытых 5m свечей",detail:"Для оценки импульса и проторговки пока недостаточно истории."};
+ const recent=bars.slice(-3),prior=bars.slice(-9,-3),last=recent[2];
+ const rising=recent[0].c<recent[1].c&&recent[1].c<recent[2].c;
+ const falling=recent[0].c>recent[1].c&&recent[1].c>recent[2].c;
+ const direction=rising?"Вверх":falling?"Вниз":null;
+ const priorRange=prior.length?Math.max(...prior.map(x=>x.h))-Math.min(...prior.map(x=>x.l)):0;
+ const recentRange=Math.max(...recent.map(x=>x.h))-Math.min(...recent.map(x=>x.l));
+ const hourly=aggregate(bars,3600000).filter(x=>x.closed);
+ const quarter=aggregate(bars,900000).filter(x=>x.closed);
+ const current=last.c;
+ const levels1h=detectLectureLevels(hourly,current),levels15m=detectLectureLevels(quarter,current);
+ const levels=[...levels1h.supports,...levels1h.resistances,...levels15m.supports,...levels15m.resistances];
+ const crossed=levels.filter(level=>{
+  const before=recent[0].c,after=last.c;
+  return level.kind==="Поддержка"?before>=level.zoneLower&&after<level.zoneLower:before<=level.zoneUpper&&after>level.zoneUpper;
+ });
+ const brokeLevel=crossed.length>0,expanding=priorRange>0&&recentRange>priorRange;
+ const impulse=!!direction&&brokeLevel&&expanding;
+ const rangeOf=a=>Math.max(...a.map(x=>x.h))-Math.min(...a.map(x=>x.l));
+ const previous=bars.slice(-8,-4),consolidationBars=bars.slice(-4);
+ const previousWidth=previous.length===4?rangeOf(previous):0;
+ const currentWidth=consolidationBars.length===4?rangeOf(consolidationBars):Infinity;
+ const overlaps=consolidationBars.slice(1).filter((bar,i)=>bar.l<=consolidationBars[i].h&&bar.h>=consolidationBars[i].l).length;
+ const nearest=levels.sort((a,b)=>Math.abs(a.price-current)/current-Math.abs(b.price-current)/current)[0];
+ const nearLevel=!!nearest&&Math.abs(nearest.price-current)/current<=.015&&consolidationBars.some(x=>x.h>=nearest.zoneLower&&x.l<=nearest.zoneUpper);
+ const consolidation=!impulse&&previousWidth>0&&currentWidth<previousWidth&&overlaps>=2&&nearLevel;
+ const moveText=direction?"Свечи 5m последовательно закрываются "+(direction==="Вверх"?"выше":"ниже")+" предыдущих. ":"";
+ const levelText=crossed.length?"Пробита зона "+crossed.map(x=>x.kind.toLowerCase()+" "+price(x.price)).join(", ")+". ":"";
+ let label="Импульс не подтверждён; проторговка не определена";
+ let detail="Нет достаточного сочетания последовательного движения, пробоя сильной зоны и расширения диапазона.";
+ if(impulse){label="Продолжающийся импульс "+direction.toLowerCase()+" · добор не рассматривать";detail=moveText+levelText+"Диапазон последних трёх свечей 5m расширился относительно предыдущих шести. Нужна остановка и новая оценка структуры.";}
+ else if(consolidation){label="Формируется проторговка возле "+nearest.kind.toLowerCase();detail="Последние четыре свечи 5m сжали диапазон и перекрываются возле зоны "+price(nearest.zoneLower)+"–"+price(nearest.zoneUpper)+". Направление выхода ещё не подтверждено.";}
+ else if(nearLevel){label="Цена возле "+nearest.kind.toLowerCase()+" · проторговка не подтверждена";detail="Цена находится рядом с зоной "+price(nearest.zoneLower)+"–"+price(nearest.zoneUpper)+", но сжатие диапазона и перекрытие свечей недостаточны.";}
+ return {impulse,consolidation,direction,label,detail,level:nearest?{kind:nearest.kind,price:nearest.price,lower:nearest.zoneLower,upper:nearest.zoneUpper}:null,rangeExpanding:expanding};
+}
+function assessLesson18Pair(assetBars,btcBars){
+ const asset=assessLesson18Structure(assetBars),btc=assessLesson18Structure(btcBars);
+ let summary="Остановка BTC и актива одновременно не подтверждена.";
+ if(asset.impulse&&btc.impulse)summary="BTC и актив продолжают импульсное движение: не искать отбой или добор до остановки.";
+ else if(asset.impulse)summary="На активе продолжается импульс; локальный добор не подтверждён.";
+ else if(btc.impulse)summary="BTC продолжает импульс: осторожно с сигналами актива против движения BTC.";
+ else if(asset.consolidation&&btc.consolidation)summary="BTC и актив одновременно формируют проторговку возле своих зон; направление выхода ещё не подтверждено.";
+ else if(asset.consolidation)summary="Актив формирует проторговку, но BTC пока не показывает сопоставимую остановку.";
+ else if(btc.consolidation)summary="BTC формирует проторговку, но на активе сопоставимая остановка пока не подтверждена.";
+ return {asset,btc,summary};
+}
 function describeCurrentPhase(setup,hourly,quarter){
  const closed15m=quarter.filter(x=>x.closed);
  const closed1h=hourly.filter(x=>x.closed);
@@ -1506,6 +1554,17 @@ function renderEntrySetups(){
   const btcValue=document.createElement("div");btcValue.className="entry-field-value";btcValue.textContent=s.btcCorrelation?.label||"Нет данных BTC";
   btc.title=s.btcCorrelation?.detail||"Корреляция по изменениям закрытых свечей 15m.";
   btc.append(btcLabel,btcValue);main.appendChild(btc);
+  const lesson18=s.lesson18;
+  if(lesson18){
+   const lessonBox=document.createElement("div");lessonBox.className="entry-explanation";
+   const lessonTitle=document.createElement("div");lessonTitle.className="entry-field-label";lessonTitle.textContent="Урок 18 · импульс и проторговка";lessonBox.appendChild(lessonTitle);
+   const pairSummary=document.createElement("div");pairSummary.className="entry-explanation-phase";pairSummary.textContent=lesson18.summary;lessonBox.appendChild(pairSummary);
+   for(const [name,info] of [[s.symbol,lesson18.asset],["BTCUSDT",lesson18.btc]]){
+    const line=document.createElement("div");line.className="entry-explanation-phase";
+    line.textContent=name+": "+info.label+". "+info.detail;lessonBox.appendChild(line);
+   }
+   extraContent.appendChild(lessonBox);
+  }
   const controls=s.controlPoints;
   if(controls){
    const controlBox=document.createElement("div");controlBox.className="entry-explanation";
@@ -1905,6 +1964,7 @@ function analyze(symbol,force=false){
   const btcPhase=describeCurrentPhase({hourlyDirection:""},btcHourly,btc15m);
   tracked.controlAssessment=describeStructureAlignment(tracked,assetPhase,btcPhase);
   tracked.controlPhases={asset:assetPhase,btc:btcPhase};
+  tracked.lesson18=assessLesson18Pair(base,btcBars);
   tracked.explanation=tracked.explanation||{positives:[],conflicts:[],watch:[]};
   const positives=tracked.explanation.positives||(tracked.explanation.positives=[]);
   const conflicts=tracked.explanation.conflicts||(tracked.explanation.conflicts=[]);
