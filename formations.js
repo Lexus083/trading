@@ -1682,16 +1682,27 @@ function renderEntrySetups(){
   const renderLocalObstacles=detectLocal15mObstacles(
    aggregate(liveHistory,900000),s.side,s.entryPrice,currentReference
   );
-  const retainedDisplayObstacles=(s.obstaclePrices||[]).filter(x=>
-   !x.local15m&&!String(x.source||"").startsWith("15m · локальный")&&
-   !String(x.source||"").startsWith("15m · предварительный")
-  );
-  const mergedLocalObstacles=renderLocalObstacles
-   .filter(local=>!retainedDisplayObstacles.some(strong=>
-    Number.isFinite(strong.zoneLower)&&Number.isFinite(strong.zoneUpper)&&
-    Math.max(strong.zoneLower,local.zoneLower)<=Math.min(strong.zoneUpper,local.zoneUpper)
-   ))
-   .map(x=>({...x,local15m:true,touches1h:0,touchesD:0,hourlyZones:[],dailyZones:[]}));
+  const isLocal15mObstacle=x=>!!x.local15m||
+   String(x.source||"").startsWith("15m · локальный")||
+   String(x.source||"").startsWith("15m · предварительный");
+  // Keep local levels already saved with the signal as a fallback. The live
+  // history can be temporarily shorter/different after reload; it must not
+  // erase a valid obstacle that the card had already found.
+  const savedLocalObstacles=(s.obstaclePrices||[]).filter(isLocal15mObstacle)
+   .map(x=>({...x,local15m:true,touches1h:0,touchesD:0,
+    hourlyZones:x.hourlyZones||[],dailyZones:x.dailyZones||[]}));
+  const retainedDisplayObstacles=(s.obstaclePrices||[]).filter(x=>!isLocal15mObstacle(x));
+  const mergedLocalObstacles=[...savedLocalObstacles];
+  for(const local of renderLocalObstacles){
+   const overlaps=[...retainedDisplayObstacles,...mergedLocalObstacles].some(existing=>
+    Number.isFinite(existing.zoneLower)&&Number.isFinite(existing.zoneUpper)&&
+    Math.max(existing.zoneLower,local.zoneLower)<=Math.min(existing.zoneUpper,local.zoneUpper)
+   );
+   if(!overlaps)mergedLocalObstacles.push({
+    ...local,local15m:true,touches1h:0,touchesD:0,
+    hourlyZones:[],dailyZones:[]
+   });
+  }
   // Fallback directly to the raw 5m candles that compose the latest 15m bars.
   // This avoids depending on whether the current aggregate bucket is marked
   // closed/incomplete by the websocket seed at the exact render moment.
