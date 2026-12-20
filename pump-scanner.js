@@ -111,18 +111,28 @@ function detectPumpShelf(source,currentPrice,daily,hourly) {
       const currentVsShelf=currentPrice<lastShelf.low?"Ниже полочки":currentPrice>lastShelf.high?"Выше полочки":"В диапазоне полочки";
       const recentBars=bars.slice(Math.max(0,bars.length-12));
       const recentLowerLows=recentBars.slice(1).filter((x,i)=>x.l<recentBars[i].l*.995).length;
-      // A pump can resume after an older shelf. Do not make shelf age the
-      // only activity test: also look for a fresh extension and a higher base.
+      // Continuation is separate from the original impulse: look for a fresh
+      // extension, a rising base and preservation of the impulse's first shelf.
       const recentHigh=Math.max(...recentBars.map(x=>x.h));
       const priorHalfLow=Math.min(...recentBars.slice(0,6).map(x=>x.l));
       const latestHalfLow=Math.min(...recentBars.slice(6).map(x=>x.l));
       const freshContinuation=recentHigh>lastShelf.high*1.003;
       const higherBase=latestHalfLow>priorHalfLow*1.002;
-      const supportHeld=currentPrice>=lastShelf.low*.985&&latestHalfLow>=lastShelf.low*.985;
-      const active=(ageBars<=12||freshContinuation||higherBase)&&supportHeld&&recentLowerLows<4;
-      const weakening=ageBars<=36&&!active&&(currentPrice>=lastShelf.low*.985||recentLowerLows>=4);
-      const realization=recentLowerLows>=5||currentPrice<lastShelf.low*.985;
-      const phase=realization?"Реализация / срыв поддержки":active?"Участие":weakening?"Участие · ослабевает":"Исторический импульс";
+      const lastShelfBroken=currentPrice<lastShelf.low*.985;
+      const mainSupportBroken=currentPrice<firstShelf.low*.985;
+      const supportHeld=!lastShelfBroken&&latestHalfLow>=lastShelf.low*.985;
+      const active=!lastShelfBroken&&(ageBars<=12||freshContinuation||higherBase)&&supportHeld&&recentLowerLows<4;
+      const realization=mainSupportBroken||(lastShelfBroken&&recentLowerLows>=5);
+      const weakening=!realization&&!active&&(lastShelfBroken||recentLowerLows>=4||ageBars>12);
+      const phase=realization?"Реализация / срыв основной поддержки":active?"Участие":weakening?"Участие · ослабевает":"Исторический импульс";
+      const continuationStatus=mainSupportBroken?"Основная поддержка нарушена"
+       :lastShelfBroken?"Последняя полочка нарушена · старшая поддержка сохранена"
+       :freshContinuation&&higherBase?"Новый максимум · основание повышается"
+       :freshContinuation?"Продолжение · обновлён максимум"
+       :higherBase?"Продолжение · повышающийся минимум"
+       :ageBars<=12&&supportHeld?"Новая полочка удерживается"
+       :supportHeld?"Поддержка удерживается · нового импульса пока нет"
+       :"Структура требует проверки";
       const stairCount=Math.max(0,shelves.length-1);
       const cleanShelves=shelves.filter((s,i)=>!i||s.low>=shelves[i-1].low*.985).length;
       const wickBars=bars.slice(Math.max(0,start-3),Math.min(bars.length,lastShelf.end+1));
@@ -140,7 +150,7 @@ function detectPumpShelf(source,currentPrice,daily,hourly) {
       const type=recoveryAfterDump?"Восстановление после обвала":extremeWick?"Экстремальные хвосты · осторожно":broken>0||retracement>48?"Высокая волатильность":stairCount>=2&&retracement<=35?"Классический ступенчатый памп":"Памп · структура";
       const volumePoints=volumeRatio>=2?12:volumeRatio>=1.4?8:volumeRatio>=1.1?4:0;
       const score=Math.max(0,Math.min(99,Math.round(24+Math.min(24,rise*.45)+Math.min(18,stairCount*6)+Math.min(12,cleanShelves*3)+volumePoints-Math.min(25,retracement*.35)-broken*12-(extremeWick?15:0)-(realization?18:0)-(ageBars>24?Math.min(18,(ageBars-24)*.35):0))));
-      const item={pumpPercent:rise,shelfLow:lastShelf.low,shelfHigh:lastShelf.high,supportTests:shelves.reduce((n,s)=>n+s.supportTests,0),pullbackPercent:retracement,currentVsShelf,shelfTime:bars[lastShelf.end].t,impulseTime:bars[peakIndex].t,dailyDistancePercent:daily?.distancePercent??null,score,shelfBars:lastShelf.len,phase,localPhase:phase,globalContext:hourly.label,type,stairs:stairCount,freshContinuation,higherBase,supportHeld,hourlyTrendBars:hourly.trendBars,extremeWick,brokenShelves:broken,volumeRatio,ageBars,active,preImpulseDrop,recoveryAfterDump};
+      const item={pumpPercent:rise,shelfLow:lastShelf.low,shelfHigh:lastShelf.high,supportTests:shelves.reduce((n,s)=>n+s.supportTests,0),pullbackPercent:retracement,currentVsShelf,continuationStatus,shelfTime:bars[lastShelf.end].t,impulseTime:bars[peakIndex].t,dailyDistancePercent:daily?.distancePercent??null,score,shelfBars:lastShelf.len,phase,localPhase:phase,globalContext:hourly.label,type,stairs:stairCount,freshContinuation,higherBase,supportHeld,lastShelfBroken,mainSupportBroken,hourlyTrendBars:hourly.trendBars,extremeWick,brokenShelves:broken,volumeRatio,ageBars,active,preImpulseDrop,recoveryAfterDump};
       if(!best||(item.active&&!best.active)||(item.active===best.active&&item.score>best.score)||(item.active===best.active&&item.score===best.score&&item.shelfTime>best.shelfTime))best=item;
     }
   }
@@ -159,7 +169,7 @@ function render(){
   body.innerHTML="";
   if(!rows.length){
     const tr=document.createElement("tr"),td=document.createElement("td");
-    td.colSpan=9;td.className="volume-empty";
+    td.colSpan=10;td.className="volume-empty";
     td.textContent=scanning?"Сканирование продолжается...":"Подходящих конструкций пока не найдено.";
     tr.appendChild(td);body.appendChild(tr);
   }
@@ -167,7 +177,7 @@ function render(){
     const tr=document.createElement("tr");
     const values=[x.symbol,"+"+formatPercent(x.pumpPercent),formatPrice(x.shelfLow)+" – "+formatPrice(x.shelfHigh)+" · "+x.shelfBars+" свечей",
       x.supportTests+" · ступеней "+x.stairs,formatPercent(x.pullbackPercent),x.dailyDistancePercent==null?"Нет данных":formatPercent(x.dailyDistancePercent),
-      x.localPhase+" · "+x.currentVsShelf,x.globalContext,x.type+" · "+x.score+"/99"];
+      x.localPhase+" · "+x.currentVsShelf,x.continuationStatus+" · объём импульса "+x.volumeRatio.toFixed(1)+"×",x.globalContext,x.type+" · "+x.score+"/99"];
     values.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===0)td.style.fontWeight="700";if(i===6||i===7)td.className="pump-state";tr.appendChild(td);});
     tr.style.cursor="pointer";
     tr.title="Открыть актив на графике 5m";
