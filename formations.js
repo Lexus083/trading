@@ -778,6 +778,23 @@ function assessLesson18Structure(source,livePriceNow){
  const direction=impulseEvent?.direction||null;
  const extension=impulseEvent?(direction==="Вниз"?impulseEvent.bars[2].c-current:current-impulseEvent.bars[2].c):0;
  const impulsePassed=!!impulseEvent&&extension>=impulseEvent.range;
+ // Урок 20: после импульса отдельно проверяем полочку и её контрольную границу.
+ let shelf=null;
+ if(impulseEvent){
+  const after=bars.slice(impulseEvent.endIndex+1);
+  if(after.length>=3&&after.length<=10){
+   const shelfLow=Math.min(...after.map(x=>x.l)),shelfHigh=Math.max(...after.map(x=>x.h));
+   const recentShelf=after.slice(-Math.min(4,after.length));
+   const shelfOverlaps=recentShelf.slice(1).filter((bar,i)=>bar.l<=recentShelf[i].h&&bar.h>=recentShelf[i].l).length;
+   const compact=rangeOf(after)<impulseEvent.range;
+   const held=direction==="Вверх"?shelfLow>impulseEvent.bars[0].l:shelfHigh<impulseEvent.bars[0].h;
+   const priorShelf=after.slice(0,-1);
+   const priorLow=Math.min(...priorShelf.map(x=>x.l)),priorHigh=Math.max(...priorShelf.map(x=>x.h));
+   const broken=direction==="Вверх"?after.at(-1).c<priorLow:after.at(-1).c>priorHigh;
+   const breakout=direction==="Вверх"?after.at(-1).c>priorHigh:after.at(-1).c<priorLow;
+   shelf={direction,low:shelfLow,high:shelfHigh,held,broken,breakout,compact,overlaps:shelfOverlaps,bars:after.length};
+  }
+ }
  const previous=bars.slice(-8,-4),consolidationBars=bars.slice(-4);
  const previousWidth=previous.length===4?rangeOf(previous):0;
  const currentWidth=consolidationBars.length===4?rangeOf(consolidationBars):Infinity;
@@ -789,7 +806,16 @@ function assessLesson18Structure(source,livePriceNow){
  const levelText=impulseEvent?"Пробита зона "+impulseEvent.crossed.map(x=>x.kind.toLowerCase()+" "+price(x.price)).join(", ")+". ":"";
  let label="Импульс не подтверждён; проторговка не определена";
  let detail="В недавней истории не найдено сочетание последовательного движения, пробоя сильной зоны и расширения диапазона.";
- if(impulsePassed){
+ if(shelf?.broken){
+  label="Полочка после импульса сломана";
+  detail=moveText+levelText+"Закрытие вышло за противоположную границу полочки. Сценарий продолжения прежнего импульса требует пересмотра; отдельно проверь контрольную точку BTC и ближайший сильный уровень.";
+ }else if(shelf?.breakout){
+  label="Выход из полочки в направлении импульса";
+  detail=moveText+levelText+"Цена вышла за границу полочки в направлении импульса. Сам выход ещё не гарантирует продолжение: важно увидеть удержание пробитой границы.";
+ }else if(shelf?.held&&shelf.compact&&shelf.overlaps>=1){
+  label="Полочка после импульса удерживается";
+  detail=moveText+levelText+"Диапазон после импульса сжался, свечи перекрываются, исходная структура пока удерживается. Это поддерживает сценарий продолжения, но не является самостоятельным сигналом входа.";
+ }else if(impulsePassed){
   label="Импульс уже прошёл · не догонять движение";
   detail=moveText+levelText+"После импульсного участка цена прошла дальше в его направлении расстояние, сопоставимое с диапазоном трёх импульсных свечей 5m. Исходный сценарий и актуальность новой точки входа оцениваются отдельно. Ждать остановку, проторговку или ретест.";
  }else if(impulse){
@@ -805,7 +831,7 @@ function assessLesson18Structure(source,livePriceNow){
   label="Цена возле "+nearest.kind.toLowerCase()+" · проторговка не подтверждена";
   detail="Цена находится рядом с зоной "+price(nearest.zoneLower)+"–"+price(nearest.zoneUpper)+", но сжатие диапазона и перекрытие свечей недостаточны.";
  }
- return {impulse,impulsePassed,consolidation,direction,label,detail,level:nearest?{kind:nearest.kind,price:nearest.price,lower:nearest.zoneLower,upper:nearest.zoneUpper}:null,rangeExpanding:!!impulseEvent,extensionPercent:current>0?Math.abs(extension)/current*100:0,impulseTime:impulseEvent?impulseEvent.bars[2].t:null};
+ return {impulse,impulsePassed,consolidation,shelf,direction,label,detail,level:nearest?{kind:nearest.kind,price:nearest.price,lower:nearest.zoneLower,upper:nearest.zoneUpper}:null,rangeExpanding:!!impulseEvent,extensionPercent:current>0?Math.abs(extension)/current*100:0,impulseTime:impulseEvent?impulseEvent.bars[2].t:null};
 }
 function assessLesson18Pair(assetBars,btcBars,assetLivePrice,btcLivePrice){
  const asset=assessLesson18Structure(assetBars,assetLivePrice),btc=assessLesson18Structure(btcBars,btcLivePrice);
@@ -1639,7 +1665,7 @@ function renderEntrySetups(){
   const lesson18=s.lesson18;
   if(lesson18){
    const lessonBox=document.createElement("div");lessonBox.className="entry-explanation";
-   const lessonTitle=document.createElement("div");lessonTitle.className="entry-field-label";lessonTitle.textContent="Урок 18 · импульс и проторговка";lessonBox.appendChild(lessonTitle);
+   const lessonTitle=document.createElement("div");lessonTitle.className="entry-field-label";lessonTitle.textContent="Урок 20 · импульс, полочка и контрольная точка";lessonBox.appendChild(lessonTitle);
    const pairSummary=document.createElement("div");pairSummary.className="entry-explanation-phase";pairSummary.textContent=lesson18.summary;lessonBox.appendChild(pairSummary);
    for(const [name,info] of [[s.symbol,lesson18.asset],["BTCUSDT",lesson18.btc]]){
     const line=document.createElement("div");line.className="entry-explanation-phase";
