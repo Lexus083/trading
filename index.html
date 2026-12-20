@@ -66,6 +66,7 @@
       <button class="main-tab" data-main-tab="volume500" type="button">Рост объёма &gt;500%</button>
       <button class="main-tab" data-main-tab="formations" type="button">Формации</button>
       <button class="main-tab" data-main-tab="entries" type="button">Точки входа</button>
+      <button class="main-tab" data-main-tab="pumpHistory" type="button">Исторические пампы</button>
       <button class="main-tab" data-main-tab="statistics" type="button">Статистика</button>
     </nav>
 
@@ -238,6 +239,39 @@
       <p class="volume-footnote">Поиск по свечам Binance USDⓈ-M Futures. Историческая загрузка выполняется при запуске; текущие свечи обновляются через WebSocket. Первичное заполнение может занять несколько минут.</p>
     </section>
 
+    <section id="pumpHistoryWorkspace" class="formations-workspace hidden">
+      <div class="formations-heading">
+        <div>
+          <h2>Исторические пампы и полочки</h2>
+          <span id="pumpHistoryStatus">Ожидание списка фьючерсных пар...</span>
+        </div>
+        <button id="pumpHistoryRefresh" class="secondary-button" type="button">Пересканировать</button>
+      </div>
+      <div class="formations-summary">
+        <span id="pumpHistoryCount">Найдено конструкций: 0</span>
+        <span id="pumpHistoryUpdated">Поиск по закрытым свечам 5m</span>
+      </div>
+      <div class="formations-filters">
+        <label>Поиск актива
+          <input id="pumpHistorySearch" type="search" placeholder="Например BRUSDT" autocomplete="off">
+        </label>
+        <label>Сортировка
+          <select id="pumpHistorySort">
+            <option value="score">По качеству конструкции</option>
+            <option value="pump">По величине пампа</option>
+            <option value="recent">По времени</option>
+          </select>
+        </label>
+      </div>
+      <div class="entries-table-wrap">
+        <table class="entries-table">
+          <thead><tr><th>Актив</th><th>Памп</th><th>Полочка</th><th>Подходы к поддержке</th><th>Откат от вершины</th><th>Текущая цена относительно полочки</th><th>Оценка</th></tr></thead>
+          <tbody id="pumpHistoryBody"><tr><td colspan="7" class="volume-empty">Сканер запускается после загрузки списка пар.</td></tr></tbody>
+        </table>
+      </div>
+      <p class="volume-footnote">Первая версия: исторические импульсы вверх и последующие удерживаемые диапазоны на 5m. Это поиск структур для дальнейшей проверки, а не сигнал на вход. Фаза BTC не является фильтром.</p>
+    </section>
+
     <section id="entriesWorkspace" class="entries-workspace hidden">
       <div class="entries-heading">
         <div>
@@ -407,5 +441,6 @@
 
   <script src="app.js"></script>
   <script src="formations.js?v=entry-layout-3"></script>
+  <script src="pump-scanner.js?v=first-pass-1"></script>
 </body>
 </html>
