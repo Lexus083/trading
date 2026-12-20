@@ -132,7 +132,7 @@ function detectPumpShelf(source,currentPrice,daily,hourly) {
       const type=recoveryAfterDump?"Восстановление после обвала":extremeWick?"Экстремальные хвосты · осторожно":broken>0||retracement>48?"Высокая волатильность":stairCount>=2&&retracement<=35?"Классический ступенчатый памп":"Памп · структура";
       const volumePoints=volumeRatio>=2?12:volumeRatio>=1.4?8:volumeRatio>=1.1?4:0;
       const score=Math.max(0,Math.min(99,Math.round(24+Math.min(24,rise*.45)+Math.min(18,stairCount*6)+Math.min(12,cleanShelves*3)+volumePoints-Math.min(25,retracement*.35)-broken*12-(extremeWick?15:0)-(realization?18:0)-(ageBars>24?Math.min(18,(ageBars-24)*.35):0))));
-      const item={pumpPercent:rise,shelfLow:lastShelf.low,shelfHigh:lastShelf.high,supportTests:shelves.reduce((n,s)=>n+s.supportTests,0),pullbackPercent:retracement,currentVsShelf,shelfTime:bars[lastShelf.end].t,impulseTime:bars[peakIndex].t,dailyDistancePercent:daily?.distancePercent??null,score,shelfBars:lastShelf.len,phase,type,stairs:stairCount,hourlyTrendBars:hourly.trendBars,extremeWick,brokenShelves:broken,volumeRatio,ageBars,active,preImpulseDrop,recoveryAfterDump};
+      const item={pumpPercent:rise,shelfLow:lastShelf.low,shelfHigh:lastShelf.high,supportTests:shelves.reduce((n,s)=>n+s.supportTests,0),pullbackPercent:retracement,currentVsShelf,shelfTime:bars[lastShelf.end].t,impulseTime:bars[peakIndex].t,dailyDistancePercent:daily?.distancePercent??null,score,shelfBars:lastShelf.len,phase,localPhase:phase,globalContext:hourly.label,type,stairs:stairCount,hourlyTrendBars:hourly.trendBars,extremeWick,brokenShelves:broken,volumeRatio,ageBars,active,preImpulseDrop,recoveryAfterDump};
       if(!best||(item.active&&!best.active)||(item.active===best.active&&item.score>best.score)||(item.active===best.active&&item.score===best.score&&item.shelfTime>best.shelfTime))best=item;
     }
   }
@@ -151,7 +151,7 @@ function render(){
   body.innerHTML="";
   if(!rows.length){
     const tr=document.createElement("tr"),td=document.createElement("td");
-    td.colSpan=8;td.className="volume-empty";
+    td.colSpan=9;td.className="volume-empty";
     td.textContent=scanning?"Сканирование продолжается...":"Подходящих конструкций пока не найдено.";
     tr.appendChild(td);body.appendChild(tr);
   }
@@ -159,7 +159,7 @@ function render(){
     const tr=document.createElement("tr");
     const values=[x.symbol,"+"+formatPercent(x.pumpPercent),formatPrice(x.shelfLow)+" – "+formatPrice(x.shelfHigh)+" · "+x.shelfBars+" свечей",
       x.supportTests+" · ступеней "+x.stairs,formatPercent(x.pullbackPercent),x.dailyDistancePercent==null?"Нет данных":formatPercent(x.dailyDistancePercent),
-      x.phase+" · "+x.currentVsShelf,x.type+" · "+x.score+"/99"];
+      x.localPhase+" · "+x.currentVsShelf,x.globalContext,x.type+" · "+x.score+"/99"];
     values.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===0)td.style.fontWeight="700";if(i===6||i===7)td.className="pump-state";tr.appendChild(td);});
     tr.style.cursor="pointer";
     tr.title="Открыть актив на графике 5m";
