@@ -1664,14 +1664,30 @@ function renderEntrySetups(){
   btc.append(btcLabel,btcValue);main.appendChild(btc);
   const lesson18=s.lesson18;
   if(lesson18){
-   const lessonBox=document.createElement("div");lessonBox.className="entry-explanation";
-   const lessonTitle=document.createElement("div");lessonTitle.className="entry-field-label";lessonTitle.textContent="Урок 20 · импульс, полочка и контрольная точка";lessonBox.appendChild(lessonTitle);
-   const pairSummary=document.createElement("div");pairSummary.className="entry-explanation-phase";pairSummary.textContent=lesson18.summary;lessonBox.appendChild(pairSummary);
+   const lesson18Box=document.createElement("div");lesson18Box.className="entry-explanation";
+   const lesson18Title=document.createElement("div");lesson18Title.className="entry-field-label";lesson18Title.textContent="Урок 18 · импульс и проторговка";lesson18Box.appendChild(lesson18Title);
+   const lesson18Summary=document.createElement("div");lesson18Summary.className="entry-explanation-phase";
+   lesson18Summary.textContent=lesson18.summary;lesson18Box.appendChild(lesson18Summary);
    for(const [name,info] of [[s.symbol,lesson18.asset],["BTCUSDT",lesson18.btc]]){
     const line=document.createElement("div");line.className="entry-explanation-phase";
-    line.textContent=name+": "+info.label+". "+info.detail;lessonBox.appendChild(line);
+    const status=info.impulsePassed?"Импульс уже прошёл значительную часть хода":info.impulse?"Импульс продолжается":info.consolidation?"Формируется проторговка":info.impulseTime?"Ранее был импульс; новая проторговка не подтверждена":"Импульс не подтверждён; проторговка не определена";
+    line.textContent=name+": "+status+". "+(info.detail||"");lesson18Box.appendChild(line);
    }
-   extraContent.appendChild(lessonBox);
+   extraContent.appendChild(lesson18Box);
+
+   const lesson20Box=document.createElement("div");lesson20Box.className="entry-explanation";
+   const lesson20Title=document.createElement("div");lesson20Title.className="entry-field-label";lesson20Title.textContent="Урок 20 · полочка и контрольная точка";lesson20Box.appendChild(lesson20Title);
+   for(const [name,info] of [[s.symbol,lesson18.asset],["BTCUSDT",lesson18.btc]]){
+    const line=document.createElement("div");line.className="entry-explanation-phase";
+    const shelf=info.shelf;
+    let status="Полочка после импульса пока не выделена";
+    if(shelf?.broken)status="Полочка сломана — сценарий продолжения требует пересмотра";
+    else if(shelf?.breakout)status="Выход из полочки по направлению импульса; нужно проверить удержание границы";
+    else if(shelf?.held&&shelf.compact&&shelf.overlaps>=1)status="Полочка удерживается после импульса";
+    else if(shelf)status="После импульса есть диапазон, но признаки сформированной полочки недостаточны";
+    line.textContent=name+": "+status+".";lesson20Box.appendChild(line);
+   }
+   extraContent.appendChild(lesson20Box);
   }
   const controls=s.controlPoints;
   if(controls){
