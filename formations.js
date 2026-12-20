@@ -1676,13 +1676,30 @@ function renderEntrySetups(){
    :"";
   const reason=s.reason+(hasFreshness?" · Текущая цена: "+price(s.currentPrice)+" · Отклонение: "+s.entryDeviationPercent.toFixed(2)+"%":"")+(s.diagnosticText?" · "+s.diagnosticText:"")+progressText+" · Сигналу: "+ageMinutes+" мин.";
   const currentReference=Number.isFinite(s.currentPrice)?s.currentPrice:s.entryPrice;
+  // Rebuild the 15m obstacle overlay at render time as well. Persisted cards can
+  // keep an older obstaclePrices snapshot even though history has since advanced.
+  const liveHistory=history.get(s.symbol)||[];
+  const renderLocalObstacles=detectLocal15mObstacles(
+   aggregate(liveHistory,900000),s.side,s.entryPrice,currentReference
+  );
+  const retainedDisplayObstacles=(s.obstaclePrices||[]).filter(x=>
+   !x.local15m&&!String(x.source||"").startsWith("15m · локальный")&&
+   !String(x.source||"").startsWith("15m · предварительный")
+  );
+  const displayObstaclePrices=[...retainedDisplayObstacles,...renderLocalObstacles
+   .filter(local=>!retainedDisplayObstacles.some(strong=>
+    Number.isFinite(strong.zoneLower)&&Number.isFinite(strong.zoneUpper)&&
+    Math.max(strong.zoneLower,local.zoneLower)<=Math.min(strong.zoneUpper,local.zoneUpper)
+   ))
+   .map(x=>({...x,local15m:true,touches1h:0,touchesD:0,hourlyZones:[],dailyZones:[]}))]
+   .sort((a,b)=>(a.distancePercent??Infinity)-(b.distancePercent??Infinity));
   const classifyObstacle=x=>{
    if(!Number.isFinite(currentReference)||currentReference<=0)return "unknown";
    if(currentReference>=x.zoneLower&&currentReference<=x.zoneUpper)return "testing";
    if(s.side==="LONG")return x.zoneLower>currentReference?"ahead":"passed";
    return x.zoneUpper<currentReference?"ahead":"passed";
   };
-  const allObstacles=(s.obstaclePrices||[]).filter(x=>{
+  const allObstacles=displayObstaclePrices.filter(x=>{
    const boundary=s.side==="LONG"?x.zoneLower:x.zoneUpper;
    const fromCurrent=Number.isFinite(boundary)&&Number.isFinite(currentReference)&&currentReference>0
     ?Math.abs(boundary-currentReference)/currentReference*100:Infinity;
@@ -1723,7 +1740,7 @@ function renderEntrySetups(){
    const item=document.createElement("div");item.className="entry-field";
    if(i===1)item.classList.add(s.side==="LONG"?"entry-long":"entry-short");
    if(i===2)item.classList.add((s.entryStatus==="invalidated"||s.entryStatus==="against"||s.entryStatus==="moved")?"entry-stage-prep":"entry-stage-watch");
-   if(i===8){const details=(s.obstaclePrices||[]).map((x,n)=>{const parts=[(n+1)+". "+x.source+" ["+price(x.zoneLower)+"–"+price(x.zoneUpper)+"]","касания 1H: "+x.touches1h,"касания D: "+x.touchesD];for(const z of [...(x.hourlyZones||[]).map(y=>({...y,tf:"1H"})),...(x.dailyZones||[]).map(y=>({...y,tf:"D"}))])parts.push(z.tf+" "+price(z.lower)+"–"+price(z.upper)+" ("+z.touches+" кас.)");return parts.join(" · ");}).join("\\n");item.title="Состав уровней (подсказка):\\n"+(details||"Нет данных о составляющих зонах");}
+   if(i===8){const details=displayObstaclePrices.map((x,n)=>{const parts=[(n+1)+". "+x.source+" ["+price(x.zoneLower)+"–"+price(x.zoneUpper)+"]","касания 1H: "+x.touches1h,"касания D: "+x.touchesD];for(const z of [...(x.hourlyZones||[]).map(y=>({...y,tf:"1H"})),...(x.dailyZones||[]).map(y=>({...y,tf:"D"}))])parts.push(z.tf+" "+price(z.lower)+"–"+price(z.upper)+" ("+z.touches+" кас.)");return parts.join(" · ");}).join("\\n");item.title="Состав уровней (подсказка):\\n"+(details||"Нет данных о составляющих зонах");}
    if(i===10&&s.score>=75)item.classList.add("entry-score-high");
    if(i===11){item.title=confirmation.detail;if(confirmation.label.startsWith("Сильное"))item.classList.add("entry-score-high");else if(confirmation.label.startsWith("Слабое")||confirmation.label.startsWith("Не подтверждено"))item.classList.add("entry-stage-prep");}
    const label=document.createElement("div");label.className="entry-field-label";label.textContent=labels[i];
