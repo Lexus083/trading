@@ -762,7 +762,7 @@ function assessLesson18Structure(source){
  const currentWidth=consolidationBars.length===4?rangeOf(consolidationBars):Infinity;
  const overlaps=consolidationBars.slice(1).filter((bar,i)=>bar.l<=consolidationBars[i].h&&bar.h>=consolidationBars[i].l).length;
  const nearest=levels.sort((a,b)=>Math.abs(a.price-current)/current-Math.abs(b.price-current)/current)[0];
- const nearLevel=!!nearest&&Math.abs(nearest.price-current)/current<=.015&&consolidationBars.some(x=>x.h>=nearest.zoneLower&&x.l<=nearest.zoneUpper);
+ const nearLevel=!!nearest&&consolidationBars.some(x=>x.h>=nearest.zoneLower&&x.l<=nearest.zoneUpper);
  const consolidation=!impulse&&previousWidth>0&&currentWidth<previousWidth&&overlaps>=2&&nearLevel;
  const moveText=direction?"Свечи 5m последовательно закрываются "+(direction==="Вверх"?"выше":"ниже")+" предыдущих. ":"";
  const levelText=crossed.length?"Пробита зона "+crossed.map(x=>x.kind.toLowerCase()+" "+price(x.price)).join(", ")+". ":"";
