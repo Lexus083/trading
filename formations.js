@@ -747,8 +747,9 @@ function assessLesson18Structure(source,livePriceNow){
  };
  const levels=aggregateLevels();
  const rangeOf=a=>Math.max(...a.map(x=>x.h))-Math.min(...a.map(x=>x.l));
- // Ищем импульс не только в последних трёх свечах, а в недавней истории:
- // иначе после первой паузы исходный импульс исчезает из диагностики.
+ // Для поиска пробоя используем уровни, рассчитанные ДО импульса.
+ // Уже пробитые уровни намеренно исключаются из текущего списка detectLectureLevels,
+ // поэтому проверка только по актуальным уровням теряет сам факт исторического пробоя.
  let impulseEvent=null;
  const scanFrom=Math.max(9,bars.length-18);
  for(let end=bars.length-1;end>=scanFrom+2;end--){
@@ -759,7 +760,12 @@ function assessLesson18Structure(source,livePriceNow){
   const direction=up?"Вверх":"Вниз";
   const priorRange=prior.length===6?rangeOf(prior):0,recentRange=rangeOf(w);
   if(!priorRange||recentRange<=priorRange)continue;
-  const crossed=levels.filter(level=>direction==="Вниз"
+  const preImpulse=bars.slice(0,end-2);
+  if(preImpulse.length<24)continue;
+  const hourlyBefore=detectLectureLevels(aggregate(preImpulse,3600000).filter(x=>x.closed),w[0].c);
+  const quarterBefore=detectLectureLevels(aggregate(preImpulse,900000).filter(x=>x.closed),w[0].c);
+  const priorLevels=[...hourlyBefore.supports,...hourlyBefore.resistances,...quarterBefore.supports,...quarterBefore.resistances];
+  const crossed=priorLevels.filter(level=>direction==="Вниз"
    ?level.kind==="Поддержка"&&w[0].c>=level.zoneLower&&w[2].c<level.zoneLower
    :level.kind==="Сопротивление"&&w[0].c<=level.zoneUpper&&w[2].c>level.zoneUpper);
   if(!crossed.length)continue;
