@@ -119,10 +119,20 @@ function detectPumpShelf(source,currentPrice,daily,hourly) {
       const cleanShelves=shelves.filter((s,i)=>!i||s.low>=shelves[i-1].low*.985).length;
       const wickBars=bars.slice(Math.max(0,start-3),Math.min(bars.length,lastShelf.end+1));
       const extremeWick=wickBars.some(x=>(x.h-x.l)/Math.max(x.o,1e-12)*100>=30);
-      const type=extremeWick?"Экстремальные хвосты · осторожно":broken>0||retracement>48?"Высокая волатильность":stairCount>=2&&retracement<=35?"Классический ступенчатый памп":"Памп · структура";
+
+      // Do not confuse a new staircase with a classic pump when it follows
+      // a major sell-off. Compare the impulse base with the highest price
+      // in the preceding 24 hours (288 five-minute candles).
+      const contextStart=Math.max(0,start-288);
+      const priorBars=bars.slice(contextStart,start);
+      const priorHigh=priorBars.length?Math.max(...priorBars.map(x=>x.h)):base;
+      const preImpulseDrop=priorHigh>0?(priorHigh-base)/priorHigh*100:0;
+      const recoveryAfterDump=priorBars.length>=24&&preImpulseDrop>=20;
+
+      const type=recoveryAfterDump?"Восстановление после обвала":extremeWick?"Экстремальные хвосты · осторожно":broken>0||retracement>48?"Высокая волатильность":stairCount>=2&&retracement<=35?"Классический ступенчатый памп":"Памп · структура";
       const volumePoints=volumeRatio>=2?12:volumeRatio>=1.4?8:volumeRatio>=1.1?4:0;
       const score=Math.max(0,Math.min(99,Math.round(24+Math.min(24,rise*.45)+Math.min(18,stairCount*6)+Math.min(12,cleanShelves*3)+volumePoints-Math.min(25,retracement*.35)-broken*12-(extremeWick?15:0)-(realization?18:0)-(ageBars>24?Math.min(18,(ageBars-24)*.35):0))));
-      const item={pumpPercent:rise,shelfLow:lastShelf.low,shelfHigh:lastShelf.high,supportTests:shelves.reduce((n,s)=>n+s.supportTests,0),pullbackPercent:retracement,currentVsShelf,shelfTime:bars[lastShelf.end].t,impulseTime:bars[peakIndex].t,dailyDistancePercent:daily?.distancePercent??null,score,shelfBars:lastShelf.len,phase,type,stairs:stairCount,hourlyTrendBars:hourly.trendBars,extremeWick,brokenShelves:broken,volumeRatio,ageBars,active};
+      const item={pumpPercent:rise,shelfLow:lastShelf.low,shelfHigh:lastShelf.high,supportTests:shelves.reduce((n,s)=>n+s.supportTests,0),pullbackPercent:retracement,currentVsShelf,shelfTime:bars[lastShelf.end].t,impulseTime:bars[peakIndex].t,dailyDistancePercent:daily?.distancePercent??null,score,shelfBars:lastShelf.len,phase,type,stairs:stairCount,hourlyTrendBars:hourly.trendBars,extremeWick,brokenShelves:broken,volumeRatio,ageBars,active,preImpulseDrop,recoveryAfterDump};
       if(!best||(item.active&&!best.active)||(item.active===best.active&&item.score>best.score)||(item.active===best.active&&item.score===best.score&&item.shelfTime>best.shelfTime))best=item;
     }
   }
