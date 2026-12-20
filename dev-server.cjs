@@ -35,6 +35,7 @@ async function proxyBinance(req, res, requestUrl) {
   }
 
   let lastError;
+  let lastResponse = null;
   for (const host of BINANCE_HOSTS) {
     try {
       const upstream = await fetch(host + apiPath, {
@@ -43,6 +44,16 @@ async function proxyBinance(req, res, requestUrl) {
         signal: AbortSignal.timeout(15000)
       });
       const body = Buffer.from(await upstream.arrayBuffer());
+      const retryable = [418, 429, 500, 502, 503, 504].includes(upstream.status);
+      if (retryable) {
+        lastResponse = {
+          status: upstream.status,
+          contentType: upstream.headers.get("content-type") || "application/json",
+          body
+        };
+        console.warn("Binance proxy host returned HTTP", upstream.status, host, "— trying next host.");
+        continue;
+      }
       res.writeHead(upstream.status, {
         "Content-Type": upstream.headers.get("content-type") || "application/json",
         "Cache-Control": "no-store"
@@ -55,6 +66,14 @@ async function proxyBinance(req, res, requestUrl) {
     }
   }
 
+  if (lastResponse) {
+    res.writeHead(lastResponse.status, {
+      "Content-Type": lastResponse.contentType,
+      "Cache-Control": "no-store"
+    });
+    res.end(lastResponse.body);
+    return;
+  }
   res.writeHead(502, { "Content-Type": "application/json; charset=utf-8" });
   res.end(JSON.stringify({
     error: "All Binance Futures hosts failed",
