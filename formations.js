@@ -1511,6 +1511,28 @@ function updateEntryProgress(setup,closed15m){
   retestStatus
  };
 }
+function getEntryConfirmationQuality(setup){
+ const state=setup.falseBreak?.state;
+ const approaches=Number(setup.levelApproaches)||0;
+ const rejections=Number(setup.levelRejections)||0;
+ const strength=String(setup.levelStrength||"");
+ const retest=setup.progress?.retestStatus||"";
+ if(setup.invalidated||setup.entryStatus==="invalidated"||state==="false")
+  return {label:"Слабое · сценарий нарушен",detail:"Есть нарушение уровня или признаки ложного пробоя."};
+ if(state==="return_pending")
+  return {label:"Не подтверждено · возврат за уровень",detail:"После пробоя цена вернулась за границу; нужно повторное закрепление."};
+ if(state==="recovered")
+  return {label:"Среднее · пробой восстановлен",detail:"Цена вернулась в направление пробоя, но удержание за границей ещё нужно проверить."};
+ if(retest==="Ретест удержан"||state==="held"){
+  const strong=(approaches>=2&&rejections>=1)||/сильн/i.test(strength);
+  return {label:(strong?"Сильное":"Хорошее")+" · удержание подтверждено",detail:"Пробой удерживается"+(approaches?" · подходов к уровню: "+approaches:"")+(rejections?" · реакций от уровня: "+rejections:"")+"."};
+ }
+ if(approaches>=2&&rejections>=1)
+  return {label:"Среднее · реакции есть, удержание проверяется",detail:"Уровень уже давал реакцию, но подтверждённый ретест после пробоя ещё не зафиксирован."};
+ if(approaches>=2||rejections>=1)
+  return {label:"Предварительное · есть реакция уровня",detail:"Есть отдельные признаки реакции, но недостаточно данных для сильного подтверждения."};
+ return {label:"Предварительное · мало подтверждений",detail:"Недостаточно отдельных подходов и реакций; не считать направление подтверждённым только по факту движения."};
+}
 function renderEntrySetups(){
  const body=$("entriesBody");if(!body)return;
  const rows=[...entrySetups.values()].filter(x=>!x.invalidated&&x.entryStatus!=="invalidated"&&Date.now()-x.time<6*3600000).sort((a,b)=>b.score-a.score||b.time-a.time);
@@ -1577,16 +1599,18 @@ function renderEntrySetups(){
   const scoreText=Number.isFinite(s.scenarioScore)&&s.entryQualityPenalty>0
    ?s.score+"/100 · сценарий "+s.scenarioScore+"/100"
    :s.score+"/100";
-  const vals=[s.symbol,s.side,stageLabel,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.levelStrength+" ("+s.levelStrengthSource+")",room,risk,scoreText,reason];
-  const labels=["Актив","Направление","Стадия","Формация","Контекст D","Контекст 1H","Цена входа","Сила уровня","Запас хода","Риск до защиты","Оценка","Подтверждение"];
+  const confirmation=getEntryConfirmationQuality(s);
+  const vals=[s.symbol,s.side,stageLabel,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.levelStrength+" ("+s.levelStrengthSource+")",room,risk,scoreText,confirmation.label];
+  const labels=["Актив","Направление","Стадия","Формация","Контекст D","Контекст 1H","Цена входа","Сила уровня","Ближайшее препятствие и запас хода","Риск до защиты","Оценка","Качество подтверждения"];
   const main=document.createElement("td");main.className="entry-main";main.colSpan=12;
   const fields=document.createElement("div");fields.className="entry-main-grid";
-  vals.slice(0,11).forEach((v,i)=>{
+  vals.slice(0,12).forEach((v,i)=>{
    const item=document.createElement("div");item.className="entry-field";
    if(i===1)item.classList.add(s.side==="LONG"?"entry-long":"entry-short");
    if(i===2)item.classList.add((s.entryStatus==="invalidated"||s.entryStatus==="against"||s.entryStatus==="moved")?"entry-stage-prep":"entry-stage-watch");
    if(i===8){const details=(s.obstaclePrices||[]).map((x,n)=>{const parts=[(n+1)+". "+x.source+" ["+price(x.zoneLower)+"–"+price(x.zoneUpper)+"]","касания 1H: "+x.touches1h,"касания D: "+x.touchesD];for(const z of [...(x.hourlyZones||[]).map(y=>({...y,tf:"1H"})),...(x.dailyZones||[]).map(y=>({...y,tf:"D"}))])parts.push(z.tf+" "+price(z.lower)+"–"+price(z.upper)+" ("+z.touches+" кас.)");return parts.join(" · ");}).join("\\n");item.title="Состав уровней (подсказка):\\n"+(details||"Нет данных о составляющих зонах");}
    if(i===10&&s.score>=75)item.classList.add("entry-score-high");
+   if(i===11){item.title=confirmation.detail;if(confirmation.label.startsWith("Сильное")||confirmation.label.startsWith("Хорошее"))item.classList.add("entry-score-high");else if(confirmation.label.startsWith("Слабое")||confirmation.label.startsWith("Не подтверждено"))item.classList.add("entry-stage-prep");}
    const label=document.createElement("div");label.className="entry-field-label";label.textContent=labels[i];
    const value=document.createElement("div");value.className="entry-field-value";value.textContent=v;
    item.append(label,value);fields.appendChild(item);
