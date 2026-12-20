@@ -94,8 +94,10 @@ async function refreshLivePrices(){
    setup.adverseMovePercent=setup.side==="LONG"
     ?Math.max(0,(setup.entryPrice-quote.price)/setup.entryPrice*100)
     :Math.max(0,(quote.price-setup.entryPrice)/setup.entryPrice*100);
-   setup.entryStatus=setup.invalidated?"invalidated":"active";
-   setup.entryStatusLabel=setup.invalidated?"Сценарий нарушен по уровню":"Наблюдение продолжается";
+   const freshness=assessEntryFreshness(setup,quote.price);
+   setup.entryStatus=setup.invalidated?"invalidated":freshness.status;
+   setup.entryStatusLabel=setup.invalidated?"Сценарий нарушен по уровню":freshness.label;
+   setup.passedObstacleCount=freshness.passed.length;
    changed=true;
   }
   if(changed)scheduleEntrySetupsRender();
@@ -1362,6 +1364,22 @@ function evaluateEntrySetup(symbol,base){
  if(opposite){best.reason+=" · Есть конкурирующий сигнал "+opposite.side+" ("+opposite.formation+")";}
  return best;
 }
+function assessEntryFreshness(setup,currentPrice){
+ const entry=Number(setup?.entryPrice),current=Number(currentPrice);
+ if(!(entry>0&&current>0))return {status:"active",label:"Наблюдение продолжается",passed:[],testing:[]};
+ const isLong=setup.side==="LONG";
+ const movePercent=(isLong?current-entry:entry-current)/entry*100;
+ const zones=(setup.obstaclePrices||[]).filter(x=>Number.isFinite(x.zoneLower)&&Number.isFinite(x.zoneUpper));
+ const passed=zones.filter(x=>isLong?x.zoneUpper<current:x.zoneLower>current);
+ const testing=zones.filter(x=>current>=x.zoneLower&&current<=x.zoneUpper);
+ if(movePercent>0&&passed.length){
+  return {status:"moved",label:"Точка входа устарела · цена прошла сильную зону",passed,testing,movePercent};
+ }
+ if(movePercent>0&&testing.length){
+  return {status:"testing",label:"Цена тестирует ближайшую сильную зону",passed,testing,movePercent};
+ }
+ return {status:"active",label:movePercent<0?"Цена движется против сценария":"Наблюдение продолжается",passed,testing,movePercent};
+}
 function analyzeEntryManagement(setup){
  const entry=Number(setup.entryPrice),current=Number(setup.currentPrice);
  if(!(entry>0&&current>0))return {summary:"недостаточно данных о текущей цене",detail:"Сопровождение не рассчитывается без актуальной цены."};
@@ -1398,6 +1416,8 @@ function analyzeEntryManagement(setup){
   summary="цена подошла к ближайшему препятствию; оценить дальнейшую реакцию и план фиксации";
  }else if(move>0&&progress.mfePercent>0){
   summary="движение в сторону сценария сохраняется; сопровождать по новым подтверждённым структурам";
+ }else if(move>0&&passed.length){
+  summary="цена прошла "+passed.length+" сильн"+(passed.length===1?"ую зону":"ые зоны")+" в направлении сценария; исходная точка входа устарела, не догонять движение";
  }else if(move<0){
   summary="цена движется против сценария; проверить сохранность исходного уровня и подтверждение пробоя";
  }else{
@@ -1454,6 +1474,8 @@ function renderEntrySetups(){
   const fbState=s.falseBreak?.state;
   const returnedWithoutRecovery=!!s.falseBreak?.returnDetected&&!s.falseBreak?.recoveryDetected;
   const statusLabel=s.invalidated?"СЦЕНАРИЙ НАРУШЕН ПО УРОВНЮ"
+   :s.entryStatus==="moved"?"ТОЧКА ВХОДА УСТАРЕЛА · цена прошла сильную зону"
+   :s.entryStatus==="testing"?"Цена тестирует сильную зону · оценить реакцию"
    :(fbState==="return_pending"||returnedWithoutRecovery)?"Возврат за уровень · закрепление не подтверждено"
    :fbState==="false"?"ЛОЖНЫЙ ПРОБОЙ · сценарий пересмотреть"
    :fbState==="recovered"?"Пробой восстановлен · проверить удержание"
@@ -1979,8 +2001,13 @@ function analyze(symbol,force=false){
    if(tracked.invalidated||isInvalidated(tracked,latest15m)){
     tracked.invalidated=true;
     tracked.entryStatus="invalidated";
-   }else tracked.entryStatus="active";
-   tracked.entryStatusLabel=tracked.invalidated?"Сценарий нарушен по уровню":"Наблюдение продолжается";
+    tracked.entryStatusLabel="Сценарий нарушен по уровню";
+   }else{
+    const freshness=assessEntryFreshness(tracked,referencePrice);
+    tracked.entryStatus=freshness.status;
+    tracked.entryStatusLabel=freshness.label;
+    tracked.passedObstacleCount=freshness.passed.length;
+   }
    updateEntryProgress(tracked,closed15m);
    tracked.entryManagement=analyzeEntryManagement(tracked);
    entrySetups.set(symbol,tracked);
