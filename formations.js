@@ -1282,10 +1282,19 @@ function evaluateEntrySetup(symbol,base){
   // Use confirmed 15m swing points from the latest 24h. They are informational
   // obstacles and must remain distinguishable from stronger 1H/D zones.
   const recent=quarter.slice(-96);
-  const points=pivots(recent,isLong?"h":"l",isLong,2)
-   .filter(x=>Number.isFinite(x.v)&&x.v>0)
-   .filter(x=>isLong?x.v>entry*1.0015:x.v<entry*.9985)
-   .sort((a,b)=>a.v-b.v);
+  const points=[];
+  // A strict swing must stand out on both sides. Equal-price plateaus are
+  // not counted repeatedly as dozens of independent local obstacles.
+  for(let i=2;i<recent.length-2;i++){
+   const value=isLong?recent[i].h:recent[i].l;
+   if(!(Number.isFinite(value)&&value>0))continue;
+   const left=recent.slice(i-2,i),right=recent.slice(i+1,i+3);
+   const standsOut=isLong
+    ?left.every(x=>value>=x.h)&&right.every(x=>value>=x.h)&&left.some(x=>value>x.h)&&right.some(x=>value>x.h)
+    :left.every(x=>value<=x.l)&&right.every(x=>value<=x.l)&&left.some(x=>value<x.l)&&right.some(x=>value<x.l);
+   if(standsOut&&(isLong?value>entry*1.0015:value<entry*.9985))points.push({i,v:value});
+  }
+  points.sort((a,b)=>a.v-b.v);
   const groups=[];
   for(const point of points){
    const group=groups.find(g=>Math.abs(point.v-g.center)/g.center<=.004);
