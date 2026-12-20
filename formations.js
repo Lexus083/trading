@@ -1554,22 +1554,24 @@ function getEntryConfirmationQuality(setup){
  const state=setup.falseBreak?.state,progress=setup.progress||{},retest=progress.retestStatus||"";
  const approaches=Number(setup.levelApproaches)||0,rejections=Number(setup.levelRejections)||0,strength=String(setup.levelStrength||"");
  if(setup.invalidated||setup.entryStatus==="invalidated"||state==="false")
-  return {label:"Слабое · сценарий нарушен",detail:"Есть нарушение уровня или подтверждённый ложный пробой."};
+  return {code:"invalidated",label:"Слабое · сценарий нарушен",detail:"Есть нарушение уровня или подтверждённый ложный пробой."};
  if(state==="return_pending")
-  return {label:"Не подтверждено · возврат за уровень",detail:"После пробоя цена вернулась за границу; повторное закрепление пока не подтверждено."};
+  return {code:"return_pending",label:"Не подтверждено · возврат за уровень",detail:"После пробоя цена вернулась за границу; повторное закрепление пока не подтверждено."};
  if(retest==="Ретест удержан")
-  return {label:"Сильное · ретест удержан",detail:"После возврата к зоне последующая закрытая свеча сохранилась на стороне пробоя."};
+  return {code:"retest_held",label:"Сильное · ретест удержан",detail:"После возврата к зоне последующая закрытая свеча сохранилась на стороне пробоя."};
  if(state==="recovered")
-  return {label:"Среднее · пробой восстановлен",detail:"После возврата цена снова закрылась за границей. Нужно проверить дальнейшее удержание."};
- if(state==="held")
-  return {label:"Среднее · пробой удерживается, ретеста ещё нет",detail:"Закрытия остаются за границей зоны, но цена ещё не вернулась проверить уровень. Это первичное удержание, не подтверждённый ретест."};
+  return {code:"recovered",label:"Среднее · пробой восстановлен",detail:"После возврата цена снова закрылась за границей. Нужно проверить дальнейшее удержание."};
  if(retest==="Тест уровня")
-  return {label:"Предварительное · уровень тестируется",detail:"Цена вернулась к зоне, но закрытие после теста ещё не подтвердило удержание."};
+  return {code:"testing",label:"Предварительное · уровень тестируется",detail:"Цена вернулась к зоне, но закрытие после теста ещё не подтвердило удержание."};
+ if(setup.formation==="Ретест пробитого уровня"&&/Цена удержалась (выше|ниже) зоны и закрылась (вверх|вниз)/.test(String(setup.reason||"")))
+  return {code:"retest_held",label:"Сильное · ретест подтверждён",detail:"Формация сформирована после возврата к пробитой зоне: свеча протестировала её и закрылась обратно на стороне пробоя."};
+ if(state==="held")
+  return {code:"held_no_retest",label:"Среднее · пробой удерживается, ретеста ещё нет",detail:"Закрытия остаются за границей зоны, но цена ещё не вернулась проверить уровень. Это первичное удержание, не подтверждённый ретест."};
  if(approaches>=2&&rejections>=1)
-  return {label:"Среднее · уровень ранее давал реакции",detail:"Есть отдельные подходы и реакции, но текущий пробой/ретест ещё не подтверждён."};
+  return {code:"prior_reactions",label:"Среднее · уровень ранее давал реакции",detail:"Есть отдельные подходы и реакции, но текущий пробой/ретест ещё не подтверждён."};
  if(approaches>=2||rejections>=1||/сильн/i.test(strength))
-  return {label:"Предварительное · есть отдельные признаки",detail:"Часть признаков уровня присутствует, но подтверждения текущего пробоя недостаточно."};
- return {label:"Предварительное · мало подтверждений",detail:"Недостаточно отдельных подходов, реакций и подтверждённого ретеста."};
+  return {code:"preliminary",label:"Предварительное · есть отдельные признаки",detail:"Часть признаков уровня присутствует, но подтверждения текущего пробоя недостаточно."};
+ return {code:"preliminary",label:"Предварительное · мало подтверждений",detail:"Недостаточно отдельных подходов, реакций и подтверждённого ретеста."};
 }
 function renderEntrySetups(){
  const body=$("entriesBody");if(!body)return;
@@ -1583,12 +1585,14 @@ function renderEntrySetups(){
   const hasFreshness=Number.isFinite(s.currentPrice)&&Number.isFinite(s.entryDeviationPercent);
   const fbState=s.falseBreak?.state;
   const returnedWithoutRecovery=!!s.falseBreak?.returnDetected&&!s.falseBreak?.recoveryDetected;
+  const confirmation=getEntryConfirmationQuality(s);
   const statusLabel=s.invalidated?"СЦЕНАРИЙ НАРУШЕН ПО УРОВНЮ"
    :s.entryStatus==="moved"?"ТОЧКА ВХОДА УСТАРЕЛА · цена прошла сильную зону"
    :s.entryStatus==="testing"?"Цена тестирует сильную зону · оценить реакцию"
    :(fbState==="return_pending"||returnedWithoutRecovery)?"Возврат за уровень · закрепление не подтверждено"
    :fbState==="false"?"ЛОЖНЫЙ ПРОБОЙ · сценарий пересмотреть"
    :fbState==="recovered"?"Пробой восстановлен · проверить удержание"
+   :confirmation.code==="retest_held"?"Ретест подтверждён при формировании сигнала"
    :(s.progress?.retestStatus||"Ожидание ретеста");
   const stageLabel=s.stage+" · "+statusLabel;
   const ageMinutes=Math.max(0,Math.floor((Date.now()-s.time)/60000));
@@ -1637,7 +1641,6 @@ function renderEntrySetups(){
   const scoreText=Number.isFinite(s.scenarioScore)&&s.entryQualityPenalty>0
    ?s.score+"/100 · сценарий "+s.scenarioScore+"/100"
    :s.score+"/100";
-  const confirmation=getEntryConfirmationQuality(s);
   const vals=[s.symbol,s.side,stageLabel,s.formation,s.dailyDirection,s.hourlyDirection,s.entryPrice?price(s.entryPrice):"—",s.levelStrength+" ("+s.levelStrengthSource+")",room,risk,scoreText,confirmation.label];
   const labels=["Актив","Направление","Стадия","Формация","Контекст D","Контекст 1H","Цена входа","Сила уровня","Ближайшее препятствие и запас хода","Риск до защиты","Оценка","Качество подтверждения"];
   const main=document.createElement("td");main.className="entry-main";main.colSpan=12;
