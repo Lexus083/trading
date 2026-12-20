@@ -194,9 +194,48 @@ function detect(a){
   const nearH=Math.abs(c.c-hi)/hi<.015,nearL=Math.abs(c.c-lo)/lo<.015;
   if(ow>0&&cw/ow<.72&&(nearH||nearL))out.push({type:"Сжатие у уровня",dir:nearH?"Вверх":"Вниз",level:nearH?hi:lo,touches:2,contraction:1-cw/ow,v:c.v,volumeRatio:avg?c.v/avg:1});
  }
- if(c.c>hi*1.0015&&c.v>avg*1.4)out.push({type:"Пробой консолидации",dir:"Вверх",level:hi,touches:2,v:c.v,volumeRatio:avg?c.v/avg:1});
- if(c.c<lo*.9985&&c.v>avg*1.4)out.push({type:"Пробой консолидации",dir:"Вниз",level:lo,touches:2,v:c.v,volumeRatio:avg?c.v/avg:1});
+ // A close beyond the range is only an initial breakout.
+ // Emit a formation only after a later retest and a close holding the boundary.
+ const breakout=detectBreakoutRetest(a);
+ if(breakout)out.push(breakout);
  return out;
+}
+
+function detectBreakoutRetest(source){
+ const bars=source.filter(x=>x.closed),n=bars.length;
+ if(n<20)return null;
+ const last=bars[n-1],firstCandidate=Math.max(12,n-10);
+ const baseline=bars.slice(Math.max(0,n-36),n-12);
+ if(baseline.length<8)return null;
+ const averageVolume=baseline.reduce((sum,x)=>sum+x.v,0)/baseline.length;
+ for(let breakoutIndex=n-2;breakoutIndex>=firstCandidate;breakoutIndex--){
+  const breakout=bars[breakoutIndex];
+  const rangeBars=bars.slice(Math.max(0,breakoutIndex-24),breakoutIndex);
+  if(rangeBars.length<8)continue;
+  const high=Math.max(...rangeBars.map(x=>x.h)),low=Math.min(...rangeBars.map(x=>x.l));
+  if((high-low)/Math.max(high,1e-12)>.08)continue;
+  const direction=breakout.c>high*1.0015?"Вверх":breakout.c<low*.9985?"Вниз":null;
+  if(!direction)continue;
+  const volumeRatio=averageVolume>0?breakout.v/averageVolume:0;
+  if(volumeRatio<1.4)continue;
+  const boundary=direction==="Вверх"?high:low,after=bars.slice(breakoutIndex+1);
+  const retestIndex=after.findIndex(x=>direction==="Вверх"
+   ?x.l<=boundary*1.003&&x.c>boundary
+   :x.h>=boundary*.997&&x.c<boundary);
+  if(retestIndex<0)continue;
+  const retest=after[retestIndex];
+  const held=direction==="Вверх"?last.c>boundary:last.c<boundary;
+  if(!held)continue;
+  const failedAfterRetest=after.slice(retestIndex+1).some(x=>
+   direction==="Вверх"?x.c<boundary*.997:x.c>boundary*1.003
+  );
+  if(failedAfterRetest)continue;
+  return {type:"Пробой консолидации",dir:direction,level:boundary,low,high,
+   touches:2,v:breakout.v,volumeRatio,breakoutState:"retest_held",
+   breakoutTime:breakout.t,retestTime:retest.t,holdConfirmed:true,
+   candlesAfterBreakout:after.length};
+ }
+ return null;
 }
 
 function regressionLine(values){
@@ -1797,7 +1836,7 @@ function scoreSignal(p,tf,bars){
   const roundBonus=p.roundLevel?3:0;
   return Math.min(100,Math.round(base+approachBonus+rejectionBonus+consolidationBonus+roundBonus));
  }
- const base=p.type==="Импульсный хвост"?60:({"Пробой консолидации":55,"Повторный тест уровня":38,"Боковой диапазон":35,"Сжатие у уровня":43}[p.type]||30);
+ const base=p.type==="Импульсный хвост"?60:({"Пробой консолидации":p.breakoutState==="retest_held"?63:45,"Повторный тест уровня":38,"Боковой диапазон":35,"Сжатие у уровня":43}[p.type]||30);
  const touchBonus=Math.min(20,Math.max(0,(p.touches||0)-2)*5);
  const contractionBonus=Math.min(15,Math.max(0,p.contraction||0)*25);
  const volumeBonus=p.type==="Импульсный хвост"?Math.min(15,Math.max(0,((p.volumeRatio||1)-1)*8)):Math.min(15,Math.max(0,((p.volumeRatio||1)-1)*10));
@@ -1809,7 +1848,7 @@ function stageOf(p){
  if(p.type==="Лестничный тренд"||p.type==="Устойчивый тренд вдоль линии")return "Тренд формируется";
  if(p.type==="Импульсный хвост")return "Импульс обнаружен";
  if(p.type==="Излом тренда")return "Уровень найден";
- if(p.type==="Пробой консолидации")return "Пробой подтверждён";
+ if(p.type==="Пробой консолидации")return p.breakoutState==="retest_held"?"Пробой и ретест подтверждены":"Пробой · ожидание ретеста";
  if(p.type==="Сжатие у уровня")return "Готова к пробою";
  return "Формируется";
 }
