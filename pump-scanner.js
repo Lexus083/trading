@@ -69,7 +69,7 @@ function detectPumpShelf(source,currentPrice,daily,hourly) {
   if(bars.length<100) return null;
   let best=null;
   const first=Math.max(0,bars.length-850);
-  for(let start=first;start<bars.length-20;start++){
+  for(let start=first;start<bars.length-12;start++){
     const base=bars[start].l;
     if(!(base>0)) continue;
     let peak=base, peakIndex=-1;
@@ -77,53 +77,76 @@ function detectPumpShelf(source,currentPrice,daily,hourly) {
       if(bars[end].h>peak){peak=bars[end].h;peakIndex=end;}
       const rise=pct(peak,base);
       if(rise<8 || peakIndex<0) continue;
-      // A shelf forms after the impulse: compact overlapping candles that hold support.
-      for(let len=4;len<=18 && peakIndex+len<bars.length;len++){
-        const shelf=bars.slice(peakIndex+1,peakIndex+1+len);
-        if(shelf.length!==len) continue;
-        const low=Math.min(...shelf.map(x=>x.l)), high=Math.max(...shelf.map(x=>x.h));
-        const width=pct(high,low), pullback=(peak-low)/(peak-base);
-        if(width>Math.max(1.2,rise*.48) || pullback>.58 || pullback<-.08) continue;
-        const tolerance=Math.max((high-low)*.18,low*.0015);
-        const tests=shelf.filter(x=>Math.abs(x.l-low)<=tolerance || (x.l<=low+tolerance && x.c>low)).length;
-        const overlaps=shelf.slice(1).filter((x,i)=>x.l<=shelf[i].h && x.h>=shelf[i].l).length;
-        if(tests<2 || overlaps<Math.max(1,Math.floor(len*.25))) continue;
-
-        const after=bars.slice(peakIndex+1,Math.min(bars.length,peakIndex+1+len));
-        const broken=after.filter(x=>x.c<low*(1-.012)).length;
-        const deepest=pct(Math.min(...after.map(x=>x.l)),peak)*-1;
-        const wickBars=bars.slice(Math.max(0,peakIndex-12),Math.min(bars.length,peakIndex+len+1));
-        const extremeWick=wickBars.some(x=>(x.h-x.l)/Math.max(x.o,1e-12)*100>=30);
-        const shelfCount=countStairs(bars,start,peakIndex);
-        const currentState=currentPrice<low?"Ниже полочки":currentPrice>high?"Выше полочки":"В диапазоне полочки";
-        const classic=broken===0 && pullback<=.35 && shelfCount>=1;
-        const type=extremeWick?"Экстремальные хвосты · осторожно":broken>=2 || pullback>.45?"Высокая волатильность":classic?"Классический ступенчатый памп":"Памп · полочка";
-        const phase=broken>=2?"Реализация / срыв поддержки":currentPrice<low?"Полочка пробита":hourly.label;
-        // Score rewards a clean stair-step impulse, repeated support tests and overlap;
-        // it penalizes deep retracement, shelf breaks and extreme wicks to avoid score saturation.
-        const score=Math.max(0,Math.min(99,Math.round(28+Math.min(24,rise*.55)+Math.min(16,tests*4)+Math.min(12,overlaps*1.5)+Math.min(10,shelfCount*3)-pullback*25-broken*9-(extremeWick?18:0))));
-        const item={pumpPercent:rise,shelfLow:low,shelfHigh:high,supportTests:tests,pullbackPercent:pullback*100,
-          currentVsShelf:currentState,shelfTime:shelf[shelf.length-1].t,impulseTime:bars[peakIndex].t,
-          dailyDistancePercent:daily?.distancePercent??null,score,shelfBars:len,phase,type,stairs:shelfCount,
-          hourlyTrendBars:hourly.trendBars,extremeWick,brokenShelves:broken};
-        if(!best || item.score>best.score || (item.score===best.score && item.shelfTime>best.shelfTime)) best=item;
+      const impulse=bars.slice(start,peakIndex+1);
+      const preBase=bars.slice(Math.max(0,start-24),start);
+      const baseVolume=avg(preBase.map(x=>x.q));
+      const impulseVolume=avg(impulse.map(x=>x.q));
+      const volumeRatio=baseVolume>0?impulseVolume/baseVolume:0;
+      const breakout=preBase.length>=8?peak>Math.max(...preBase.map(x=>x.h))*1.001:true;
+      if(!breakout) continue;
+      let cursor=peakIndex+1,shelves=[],broken=0,lastHigh=peak;
+      while(cursor<bars.length-3 && shelves.length<8){
+        let candidate=null;
+        for(let len=3;len<=12 && cursor+len<=bars.length;len++){
+          const part=bars.slice(cursor,cursor+len);
+          const low=Math.min(...part.map(x=>x.l)),high=Math.max(...part.map(x=>x.h));
+          const width=pct(high,low),retrace=(lastHigh-low)/(lastHigh-base);
+          const overlaps=part.slice(1).filter((x,i)=>x.l<=part[i].h&&x.h>=part[i].l).length;
+          const supportTests=part.filter(x=>x.l<=low*1.003&&x.c>low).length;
+          if(width<=Math.max(1.4,rise*.22)&&retrace>=0&&retrace<=.48&&overlaps>=Math.max(1,Math.floor(len*.25))){
+            candidate={start:cursor,end:cursor+len-1,low,high,len,overlaps,supportTests};break;
+          }
+        }
+        if(!candidate) break;
+        const prior=shelves[shelves.length-1];
+        if(prior&&candidate.low<prior.low*.985){broken++;break;}
+        shelves.push(candidate);lastHigh=Math.max(lastHigh,candidate.high);cursor=candidate.end+1;
+        while(cursor<bars.length-3&&bars[cursor].h>lastHigh*1.003){lastHigh=Math.max(lastHigh,bars[cursor].h);cursor++;}
       }
+      const firstShelf=shelves[0];if(!firstShelf)continue;
+      const recentLow=Math.min(...bars.slice(firstShelf.start).map(x=>x.l));
+      const maxAfter=Math.max(...bars.slice(peakIndex).map(x=>x.h));
+      const retracement=(maxAfter-recentLow)/Math.max(maxAfter-base,1e-12)*100;
+      const lastShelf=shelves[shelves.length-1],ageBars=bars.length-1-lastShelf.end;
+      const currentVsShelf=currentPrice<lastShelf.low?"Ниже полочки":currentPrice>lastShelf.high?"Выше полочки":"В диапазоне полочки";
+      const recentBars=bars.slice(Math.max(0,bars.length-12));
+      const recentLowerLows=recentBars.slice(1).filter((x,i)=>x.l<recentBars[i].l*.995).length;
+      // A pump can resume after an older shelf. Do not make shelf age the
+      // only activity test: also look for a fresh extension and a higher base.
+      const recentHigh=Math.max(...recentBars.map(x=>x.h));
+      const priorHalfLow=Math.min(...recentBars.slice(0,6).map(x=>x.l));
+      const latestHalfLow=Math.min(...recentBars.slice(6).map(x=>x.l));
+      const freshContinuation=recentHigh>lastShelf.high*1.003;
+      const higherBase=latestHalfLow>priorHalfLow*1.002;
+      const supportHeld=currentPrice>=lastShelf.low*.985&&latestHalfLow>=lastShelf.low*.985;
+      const active=(ageBars<=12||freshContinuation||higherBase)&&supportHeld&&recentLowerLows<4;
+      const weakening=ageBars<=36&&!active&&(currentPrice>=lastShelf.low*.985||recentLowerLows>=4);
+      const realization=recentLowerLows>=5||currentPrice<lastShelf.low*.985;
+      const phase=realization?"Реализация / срыв поддержки":active?"Участие":weakening?"Участие · ослабевает":"Исторический импульс";
+      const stairCount=Math.max(0,shelves.length-1);
+      const cleanShelves=shelves.filter((s,i)=>!i||s.low>=shelves[i-1].low*.985).length;
+      const wickBars=bars.slice(Math.max(0,start-3),Math.min(bars.length,lastShelf.end+1));
+      const extremeWick=wickBars.some(x=>(x.h-x.l)/Math.max(x.o,1e-12)*100>=30);
+
+      // Do not confuse a new staircase with a classic pump when it follows
+      // a major sell-off. Compare the impulse base with the highest price
+      // in the preceding 24 hours (288 five-minute candles).
+      const contextStart=Math.max(0,start-288);
+      const priorBars=bars.slice(contextStart,start);
+      const priorHigh=priorBars.length?Math.max(...priorBars.map(x=>x.h)):base;
+      const preImpulseDrop=priorHigh>0?(priorHigh-base)/priorHigh*100:0;
+      const recoveryAfterDump=priorBars.length>=24&&preImpulseDrop>=20;
+
+      const type=recoveryAfterDump?"Восстановление после обвала":extremeWick?"Экстремальные хвосты · осторожно":broken>0||retracement>48?"Высокая волатильность":stairCount>=2&&retracement<=35?"Классический ступенчатый памп":"Памп · структура";
+      const volumePoints=volumeRatio>=2?12:volumeRatio>=1.4?8:volumeRatio>=1.1?4:0;
+      const score=Math.max(0,Math.min(99,Math.round(24+Math.min(24,rise*.45)+Math.min(18,stairCount*6)+Math.min(12,cleanShelves*3)+volumePoints-Math.min(25,retracement*.35)-broken*12-(extremeWick?15:0)-(realization?18:0)-(ageBars>24?Math.min(18,(ageBars-24)*.35):0))));
+      const item={pumpPercent:rise,shelfLow:lastShelf.low,shelfHigh:lastShelf.high,supportTests:shelves.reduce((n,s)=>n+s.supportTests,0),pullbackPercent:retracement,currentVsShelf,shelfTime:bars[lastShelf.end].t,impulseTime:bars[peakIndex].t,dailyDistancePercent:daily?.distancePercent??null,score,shelfBars:lastShelf.len,phase,localPhase:phase,globalContext:hourly.label,type,stairs:stairCount,freshContinuation,higherBase,supportHeld,hourlyTrendBars:hourly.trendBars,extremeWick,brokenShelves:broken,volumeRatio,ageBars,active,preImpulseDrop,recoveryAfterDump};
+      if(!best||(item.active&&!best.active)||(item.active===best.active&&item.score>best.score)||(item.active===best.active&&item.score===best.score&&item.shelfTime>best.shelfTime))best=item;
     }
   }
   return best;
 }
 
-function countStairs(bars,start,end){
-  // Count successive rising swing legs separated by pauses; no indicator is used.
-  let count=0, legLow=bars[start].l, legHigh=bars[start].h, paused=false;
-  for(let i=start+1;i<=end;i++){
-    const x=bars[i];
-    if(x.h>legHigh){if(paused) count++;legHigh=x.h;paused=false;}
-    if(x.c<legHigh*.995) paused=true;
-    if(x.l<legLow) legLow=x.l;
-  }
-  return count;
-}
 function formatPrice(v){return Number(v).toLocaleString("ru-RU",{maximumFractionDigits:v>=1000?2:v>=1?5:8});}
 function formatPercent(v){return Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2})+"%";}
 
@@ -136,7 +159,7 @@ function render(){
   body.innerHTML="";
   if(!rows.length){
     const tr=document.createElement("tr"),td=document.createElement("td");
-    td.colSpan=8;td.className="volume-empty";
+    td.colSpan=9;td.className="volume-empty";
     td.textContent=scanning?"Сканирование продолжается...":"Подходящих конструкций пока не найдено.";
     tr.appendChild(td);body.appendChild(tr);
   }
@@ -144,8 +167,11 @@ function render(){
     const tr=document.createElement("tr");
     const values=[x.symbol,"+"+formatPercent(x.pumpPercent),formatPrice(x.shelfLow)+" – "+formatPrice(x.shelfHigh)+" · "+x.shelfBars+" свечей",
       x.supportTests+" · ступеней "+x.stairs,formatPercent(x.pullbackPercent),x.dailyDistancePercent==null?"Нет данных":formatPercent(x.dailyDistancePercent),
-      x.phase+" · "+x.currentVsShelf,x.type+" · "+x.score+"/99"];
+      x.localPhase+" · "+x.currentVsShelf,x.globalContext,x.type+" · "+x.score+"/99"];
     values.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===0)td.style.fontWeight="700";if(i===6||i===7)td.className="pump-state";tr.appendChild(td);});
+    tr.style.cursor="pointer";
+    tr.title="Открыть актив на графике 5m";
+    tr.addEventListener("click",()=>window.openFormationOnChart?.({symbol:x.symbol,tf:"5m"}));
     body.appendChild(tr);
   }
   const count=$("pumpHistoryCount");if(count)count.textContent="Найдено конструкций: "+rows.length+" · из "+latestResults.length;
