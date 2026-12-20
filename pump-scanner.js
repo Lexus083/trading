@@ -122,7 +122,9 @@ function detectPumpShelf(source,currentPrice,daily,hourly) {
       const mainSupportBroken=currentPrice<firstShelf.low*.985;
       const supportHeld=!lastShelfBroken&&latestHalfLow>=lastShelf.low*.985;
       const active=!lastShelfBroken&&(ageBars<=12||freshContinuation||higherBase)&&supportHeld&&recentLowerLows<4;
-      const realization=mainSupportBroken||(lastShelfBroken&&recentLowerLows>=5);
+      // Losing the latest shelf is a local warning, not automatically a
+      // full realization while the first/main support of the pump survives.
+      const realization=mainSupportBroken;
       const weakening=!realization&&!active&&(lastShelfBroken||recentLowerLows>=4||ageBars>12);
       const phase=realization?"Реализация / срыв основной поддержки":active?"Участие":weakening?"Участие · ослабевает":"Исторический импульс";
       const continuationStatus=mainSupportBroken?"Основная поддержка нарушена"
