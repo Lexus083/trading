@@ -136,6 +136,7 @@ function render() {
       formatPrice(item.shelfLow) + " – " + formatPrice(item.shelfHigh) + " · " + item.shelfBars + " свечей",
       String(item.supportTests),
       formatPercent(item.pullbackPercent),
+      item.dailyDistancePercent == null ? "Нет данных" : formatPercent(item.dailyDistancePercent),
       item.currentVsShelf,
       String(item.score) + " / 100"
     ];
