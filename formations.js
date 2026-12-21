@@ -1856,6 +1856,7 @@ function renderEntrySetups(){
   const details=document.createElement("div");details.className="entry-details";
   const detailsLabel=document.createElement("div");detailsLabel.className="entry-field-label";detailsLabel.textContent="Подтверждение и детали";
   const detailsText=document.createElement("div");detailsText.className="entry-details-text";detailsText.textContent=reason;
+  if(s.methodologyText)detailsText.textContent += " · "+s.methodologyText;
   const methodology=s.methodology||s.explanation?.methodology;
   if(methodology){
    const methodologyBox=document.createElement("div");methodologyBox.className="entry-methodology";
