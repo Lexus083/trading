@@ -2322,7 +2322,7 @@ async function seed(){
   }
   // Для точек входа анализируем весь переданный список контрактов.
   // Ликвидность остаётся справочной метрикой и не исключает пары из покрытия.
-  seedSymbols=symbols.filter(symbol=>(history.get(symbol)||[]).filter(x=>x.closed).length<120);
+  seedSymbols=symbols.filter(symbol=>liquid.has(symbol)&&(history.get(symbol)||[]).filter(x=>x.closed).length<120);
   if(symbols.includes("BTCUSDT"))seedSymbols=["BTCUSDT",...seedSymbols.filter(symbol=>symbol!=="BTCUSDT")];
   status("История: подготовлено "+seedSymbols.length+" из "+symbols.length+" пар. Загрузка выполняется последовательно с учётом лимитов Binance.");
  }catch(error){
