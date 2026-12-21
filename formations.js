@@ -1857,37 +1857,6 @@ function renderEntrySetups(){
   const detailsLabel=document.createElement("div");detailsLabel.className="entry-field-label";detailsLabel.textContent="Подтверждение и детали";
   const detailsText=document.createElement("div");detailsText.className="entry-details-text";detailsText.textContent=reason;
   if(s.methodologyText)detailsText.textContent += " · "+s.methodologyText;
-  const methodology=s.methodology||s.explanation?.methodology;
-  if(methodology){
-   const methodologyBox=document.createElement("div");methodologyBox.className="entry-methodology";
-   methodologyBox.style.marginTop="8px";
-   methodologyBox.style.padding="8px";
-   methodologyBox.style.border="1px solid var(--border-color, #444)";
-   methodologyBox.style.borderRadius="6px";
-   const methodologyTitle=document.createElement("strong");
-   methodologyTitle.textContent="Методика точки входа: "+methodology.state+" · Фаза: "+methodology.phase+" · "+methodology.quality+"/100";
-   methodologyBox.appendChild(methodologyTitle);
-   const addMethodologyList=(title,items)=>{
-    if(!Array.isArray(items)||!items.length)return;
-    const heading=document.createElement("div");heading.style.marginTop="6px";heading.style.fontWeight="600";heading.textContent=title;methodologyBox.appendChild(heading);
-    const list=document.createElement("ul");list.style.margin="3px 0 0 18px";
-    for(const entry of items){const li=document.createElement("li");li.textContent=entry;list.appendChild(li);}
-    methodologyBox.appendChild(list);
-   };
-   addMethodologyList("Что поддерживает сценарий",methodology.reasons);
-   addMethodologyList("Что противоречит / требует внимания",methodology.contradictions);
-   if(methodology.nearestObstacle){
-    const obstacle=document.createElement("div");obstacle.style.marginTop="6px";
-    obstacle.textContent="Ближайшее препятствие: "+methodology.nearestObstacle.kind+" "+price(methodology.nearestObstacle.price)+(Number.isFinite(methodology.roomPercent)?" · запас хода "+methodology.roomPercent.toFixed(2)+"%":"");
-    methodologyBox.appendChild(obstacle);
-   }
-   if(methodology.falseBreak&&methodology.falseBreak.state!=="none"){
-    const fb=document.createElement("div");fb.style.marginTop="6px";
-    fb.textContent="Проверка ложного пробоя: "+methodology.falseBreak.state+" · уровень "+(Number.isFinite(methodology.falseBreak.level)?price(methodology.falseBreak.level):"—");
-    methodologyBox.appendChild(fb);
-   }
-   details.appendChild(methodologyBox);
-  }
   details.append(detailsLabel,detailsText);main.appendChild(details);
   const extraDetails=document.createElement("div");extraDetails.className="entry-extra-details";
   const extraKey=[s.symbol,s.side].join("|");
