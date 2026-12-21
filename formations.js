@@ -1083,14 +1083,18 @@ function buildEntryLevelContext(hourlySource,dailySource){
    approaches:out.approaches+x.activity1h.approaches,
    rejections:out.rejections+x.activity1h.rejections,
    touches:out.touches+x.activity1h.touches,
+   lastApproachBarsAgo:out.lastApproachBarsAgo==null?x.activity1h.lastApproachBarsAgo:
+    x.activity1h.lastApproachBarsAgo==null?out.lastApproachBarsAgo:Math.min(out.lastApproachBarsAgo,x.activity1h.lastApproachBarsAgo),
    invalidated:out.invalidated||x.activity1h.invalidated
-  }),{approaches:0,rejections:0,touches:0,invalidated:false});
+  }),{approaches:0,rejections:0,touches:0,lastApproachBarsAgo:null,invalidated:false});
   const activityD=dailyGroup.reduce((out,x)=>({
    approaches:out.approaches+x.activityD.approaches,
    rejections:out.rejections+x.activityD.rejections,
    touches:out.touches+x.activityD.touches,
+   lastApproachBarsAgo:out.lastApproachBarsAgo==null?x.activityD.lastApproachBarsAgo:
+    x.activityD.lastApproachBarsAgo==null?out.lastApproachBarsAgo:Math.min(out.lastApproachBarsAgo,x.activityD.lastApproachBarsAgo),
    invalidated:out.invalidated||x.activityD.invalidated
-  }),{approaches:0,rejections:0,touches:0,invalidated:false});
+  }),{approaches:0,rejections:0,touches:0,lastApproachBarsAgo:null,invalidated:false});
   strengthLevels.push({
    ...group[0],zoneLower,zoneUpper,price:(zoneLower+zoneUpper)/2,
    source:hourlyGroup.length&&dailyGroup.length?"1H + D":hourlyGroup.length?"1H":"D",
@@ -1098,6 +1102,10 @@ function buildEntryLevelContext(hourlySource,dailySource){
    approaches:activity1h.approaches+activityD.approaches,
    rejections:activity1h.rejections+activityD.rejections,
    activity1h,activityD,
+   lastApproachHoursAgo:Math.min(
+    activity1h.lastApproachBarsAgo==null?Infinity:activity1h.lastApproachBarsAgo,
+    activityD.lastApproachBarsAgo==null?Infinity:activityD.lastApproachBarsAgo*24
+   ),
    invalidated:activity1h.invalidated||activityD.invalidated,
    hourlyZones:hourlyGroup.flatMap(x=>x.hourlyZones),
    dailyZones:dailyGroup.flatMap(x=>x.dailyZones)
@@ -1121,6 +1129,7 @@ function buildEntryLevelContext(hourlySource,dailySource){
     b.rejections-a.rejections||
     b.approaches-a.approaches||
     (b.source==="1H + D"?1:0)-(a.source==="1H + D"?1:0)||
+    a.lastApproachHoursAgo-b.lastApproachHoursAgo||
     b.touches-a.touches||
     a.distancePercent-b.distancePercent
    );
@@ -1130,6 +1139,7 @@ function buildEntryLevelContext(hourlySource,dailySource){
    price:level.boundary,distancePercent:level.distancePercent,
    source:level.source,touches:level.touches,touches1h:level.touches1h,touchesD:level.touchesD,
    approaches:level.approaches,rejections:level.rejections,
+   lastApproachHoursAgo:Number.isFinite(level.lastApproachHoursAgo)?level.lastApproachHoursAgo:null,
    quality:level.source==="1H + D"?"Подтверждён на 1H и D":level.rejections>0?"Есть подтверждённые реакции":"Касания без подтверждённого отбоя",
    zoneLower:level.zoneLower,zoneUpper:level.zoneUpper
   };
@@ -1670,8 +1680,12 @@ function renderEntrySetups(){
   const roomRisk=ahead.length&&s.protectionRiskPercent>0
    ?(" · "+(Math.min(...ahead.map(x=>Math.abs((s.side==="LONG"?x.zoneLower:x.zoneUpper)-s.entryPrice)/s.entryPrice*100))/s.protectionRiskPercent>=2?"Запас хода ≥ 2× риска":Math.min(...ahead.map(x=>Math.abs((s.side==="LONG"?x.zoneLower:x.zoneUpper)-s.entryPrice)/s.entryPrice*100))/s.protectionRiskPercent>=1?"Запас хода покрывает риск":"Ближайшее препятствие раньше защитного риска")+" · ход/риск "+(Math.min(...ahead.map(x=>Math.abs((s.side==="LONG"?x.zoneLower:x.zoneUpper)-s.entryPrice)/s.entryPrice*100))/s.protectionRiskPercent).toFixed(2)+"×")
    :"";
+  const protectionQuality=s.protection
+   ?" · "+(s.protection.quality||"Качество зоны не определено")+" · подходы "+(s.protection.approaches||0)+", реакции "+(s.protection.rejections||0)
+   +(Number.isFinite(s.protection.lastApproachHoursAgo)?" · последний подход "+s.protection.lastApproachHoursAgo+" ч. назад":"")
+   :"";
   const risk=s.protectionRiskPercent==null?"Защитный уровень не найден"
-   :s.protectionRiskPercent.toFixed(2)+"% · "+price(s.protection.price)+" ("+s.protection.source+") · "+s.protectionDistanceStatus+roomRisk;
+   :s.protectionRiskPercent.toFixed(2)+"% · "+price(s.protection.price)+" ("+s.protection.source+") · "+s.protectionDistanceStatus+protectionQuality+roomRisk;
   const scoreText=Number.isFinite(s.scenarioScore)&&s.entryQualityPenalty>0
    ?s.score+"/100 · сценарий "+s.scenarioScore+"/100"
    :s.score+"/100";
