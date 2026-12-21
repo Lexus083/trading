@@ -479,7 +479,17 @@ async function persistEntryProtectionUpdate(setup){
 }
 async function persistEntryScenarioInvalidation(setup,candle){
  const client=window.cryptoChartSupabase;
- if(!client||!setup||!candle)return;
+ if(!client||!setup||!candle){
+  console.error("[CryptoChart] Entry invalidation persistence was not started:",{
+   symbol:setup?.symbol||null,clientReady:!!client,setupReady:!!setup,candleReady:!!candle
+  });
+  return false;
+ }
+ console.info("[CryptoChart] Entry invalidation persistence started:",{
+  symbol:setup.symbol,side:setup.side,formation:setup.formation,
+  signalTime:setup.time,level:setup.invalidationLevel??setup.validityLevel??null,
+  close:candle.c
+ });
  try{
   if(!entryUserId){
    const {data:{user},error}=await client.auth.getUser();
@@ -518,8 +528,10 @@ async function persistEntryScenarioInvalidation(setup,candle){
    signalTime:data.signal_time,status:data.scenario_status,
    invalidationPrice:priceNow,resultPercent
   });
+  return true;
  }catch(error){
   console.error("[CryptoChart] Entry scenario status save failed:",setup.symbol,error);
+  return false;
  }
 }
 function detectLectureLevels(hourly,currentPrice){
@@ -2159,6 +2171,10 @@ function analyze(symbol,force=false){
   previousSetup.invalidatedAt=reversal.bar.t+3600000;
   previousSetup.entryStatus="invalidated";
   previousSetup.entryStatusLabel=reversal.reason;
+  console.warn("[CryptoChart] Hourly invalidation detected; saving scenario:",{
+   symbol,side:previousSetup.side,level:reversal.level,
+   close:reversal.bar.c,barTime:reversal.bar.t
+  });
   persistEntryScenarioInvalidation(previousSetup,reversal.bar);
   entrySetups.delete(symbol);
  }
