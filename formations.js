@@ -375,6 +375,33 @@ async function restoreActiveEntrySetups(){
  })();
  return entryRestorePromise;
 }
+function detectHourlyTrendReversal(setup,hourlyBars){
+ const bars=(hourlyBars||[]).filter(x=>x.closed);
+ if(!setup||!Number.isFinite(setup.time)||bars.length<8)return null;
+ const highs=pivots(bars,"h",true,Math.max(2,bars.length-180));
+ const lows=pivots(bars,"l",false,Math.max(2,bars.length-180));
+ if(highs.length<2||lows.length<2)return null;
+ const latestHigh=highs.at(-1),previousHigh=highs.at(-2);
+ const latestLow=lows.at(-1),previousLow=lows.at(-2);
+ // Оба новых экстремума должны сформироваться уже после сигнала.
+ if(bars[latestHigh.i].t<setup.time||bars[latestLow.i].t<setup.time)return null;
+ const tolerance=0.001;
+ if(setup.side==="LONG"){
+  // Сначала более низкий минимум, затем более низкий максимум.
+  if(latestLow.i>=latestHigh.i)return null;
+  if(latestLow.v>=previousLow.v*(1-tolerance))return null;
+  if(latestHigh.v>=previousHigh.v*(1-tolerance))return null;
+  return {reason:"Смена тренда по часовому графику",direction:"Вниз",bar:bars.at(-1)};
+ }
+ if(setup.side==="SHORT"){
+  // Сначала более высокий максимум, затем более высокий минимум.
+  if(latestHigh.i>=latestLow.i)return null;
+  if(latestHigh.v<=previousHigh.v*(1+tolerance))return null;
+  if(latestLow.v<=previousLow.v*(1+tolerance))return null;
+  return {reason:"Смена тренда по часовому графику",direction:"Вверх",bar:bars.at(-1)};
+ }
+ return null;
+}
 async function persistEntryScenarioInvalidation(setup,candle){
  const client=window.cryptoChartSupabase;
  if(!client||!setup||!candle)return;
@@ -387,11 +414,15 @@ async function persistEntryScenarioInvalidation(setup,candle){
   }
   const entry=Number(setup.entryPrice),priceNow=Number(candle.c);
   const resultPercent=entry>0?(setup.side==="LONG"?(priceNow-entry)/entry:(entry-priceNow)/entry)*100:null;
+  const completionReason=setup.completionReason||"Смена тренда по часовому графику";
+  const snapshot={...(setup.entrySnapshot||{}),...setup,completionReason};
   const {error}=await client.from("entry_signal_events").update({
    scenario_status:"invalidated",
-   scenario_invalidated_at:new Date(candle.t+900000).toISOString(),
+   scenario_invalidated_at:new Date(candle.t+3600000).toISOString(),
    scenario_invalidation_price:priceNow,
-   scenario_result_percent:resultPercent
+   scenario_result_percent:resultPercent,
+   reason:(setup.reason||"")+" · Завершение: "+completionReason,
+   entry_snapshot:snapshot
   }).eq("user_id",entryUserId)
     .eq("symbol",setup.symbol)
     .eq("side",setup.side)
@@ -1943,6 +1974,8 @@ function analyze(symbol,force=false){
  const previousSetup=entrySetups.get(symbol);
  const closed15m=aggregate(base,900000).filter(x=>x.closed);
  const latest15m=closed15m[closed15m.length-1];
+ const closedHourly=aggregate(base,3600000).filter(x=>x.closed);
+ const latestHourly=closedHourly.at(-1);
  const previousIsStair=previousSetup?.formation==="Ступенчатое продолжение тренда"&&
   previousSetup.validityLevel!=null&&previousSetup.validityDirection&&
   now-previousSetup.time<6*3600000;
@@ -1954,20 +1987,19 @@ function analyze(symbol,force=false){
  }
  const latestClosed5m=base.filter(x=>x.closed).at(-1);
  const candidate=setup||(previousIsStair&&previousStairValid?previousSetup:null);
- const isInvalidated=(item,candle)=>{
-  if(!item||!candle)return false;
-  const level=Number(item.invalidationLevel??item.validityLevel);
-  if(!Number.isFinite(level))return false;
-  return item.side==="LONG"?candle.c<level:candle.c>level;
- };
- if(previousSetup&&isInvalidated(previousSetup,latest15m)){
-  const newlyInvalidated=!previousSetup.invalidated;
+ const reversal=previousSetup&&!previousSetup.invalidated
+  ?detectHourlyTrendReversal(previousSetup,closedHourly):null;
+ if(reversal){
   previousSetup.invalidated=true;
-  previousSetup.invalidatedAt=latest15m.t+900000;
+  previousSetup.completionReason=reversal.reason;
+  previousSetup.completionDirection=reversal.direction;
+  previousSetup.invalidatedAt=reversal.bar.t+3600000;
   previousSetup.entryStatus="invalidated";
-  if(newlyInvalidated)persistEntryScenarioInvalidation(previousSetup,latest15m);
+  previousSetup.entryStatusLabel=reversal.reason;
+  persistEntryScenarioInvalidation(previousSetup,reversal.bar);
+  entrySetups.delete(symbol);
  }
- let tracked=candidate||previousSetup;
+ let tracked=previousSetup?.invalidated?null:(candidate||previousSetup);
  // Older persisted entry snapshots may predate falseBreak diagnostics.
  // Rebuild the panel state from the latest closed 15m candles after restore.
  if(tracked&&!tracked.falseBreak){
@@ -2004,7 +2036,7 @@ function analyze(symbol,force=false){
   tracked.falseBreak=fb;
   tracked.falseBreakAssessment=fb.label+": "+fb.detail;
  }
- if(candidate&&!isInvalidated(candidate,latest15m)){
+ if(candidate&&!(previousSetup?.invalidated)){
   candidate.invalidated=false;
   const sameSignal=previousSetup&&previousSetup.side===candidate.side&&previousSetup.formation===candidate.formation&&
    (Number.isFinite(previousSetup.level)&&Number.isFinite(candidate.level)
