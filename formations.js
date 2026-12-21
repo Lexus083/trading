@@ -2094,7 +2094,7 @@ function analyze(symbol,force=false){
    tracked.priceUpdatedAt=live?.time??latestClosed5m?.t??now;
    tracked.entryDeviationPercent=deviation;
    tracked.adverseMovePercent=adverse;
-   if(tracked.invalidated||isInvalidated(tracked,latest15m)){
+   if(tracked.invalidated){
     tracked.invalidated=true;
     tracked.entryStatus="invalidated";
     tracked.entryStatusLabel="Сценарий нарушен по уровню";
