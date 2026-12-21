@@ -3,7 +3,7 @@
 const TFS=[["5m",300000],["15m",900000],["30m",1800000],["1h",3600000],["2h",7200000],["4h",14400000]];
 const LIMIT=1000, BASE=300000, history=new Map(), signals=[], lastRun=new Map(), emitted=new Map(), sockets=[];
 const quoteVolumes=new Map(), dailyHistory=new Map(), livePrices=new Map();
-const expandedEntryDetails=new Set();
+const expandedEntryDetails=new Set(), entryDiagnosticsBySymbol=new Map();
 let livePriceRefreshBusy=false, livePriceTimer=null,restPausedUntil=0;
 let binanceQueue=Promise.resolve(),lastBinanceRequestAt=0;
 let symbols=[], started=false, seeding=false, generation=0, reconnectTimer=null, volumeRefreshBusy=false, entryRenderTimer=null, entryRefreshBusy=false, formationRenderTimer=null, restPaused=false, streamHealthTimer=null, streamRecoveryBusy=false, lastStreamRecoveryAt=0;
@@ -945,15 +945,19 @@ function detectManipulatedEntry(side,levels,hourly,currentPrice){
 }
 function evaluateEntrySetup(symbol,base){
  const closed=base.filter(x=>x.closed);
- if(closed.length<120)return null;
+ const diagnostic={symbol,closed5m:closed.length,hourly:0,quarter:0,supportZones:0,resistanceZones:0,nearSupport:false,nearResistance:false,supportConsolidation:false,resistanceConsolidation:false,volumeRatio:null,candidates:0,formations:[],reason:""};
+ const skip=reason=>{diagnostic.reason=reason;entryDiagnosticsBySymbol.set(symbol,diagnostic);return null;};
+ if(closed.length<120)return skip("Недостаточно истории 5m");
  const hourly=aggregate(closed,3600000).filter(x=>x.closed);
  const quarter=aggregate(closed,900000).filter(x=>x.closed);
- if(hourly.length<40||quarter.length<24)return null;
+ diagnostic.hourly=hourly.length;diagnostic.quarter=quarter.length;
+ if(hourly.length<40||quarter.length<24)return skip("Недостаточно закрытых свечей 1H / 15m");
  const last=quarter[quarter.length-1],prev=quarter[quarter.length-2],prev2=quarter[quarter.length-3];
  const daily=dailyHistory.get(symbol)||[];
  const dailyDirection=detectDailyDirection(daily);
  const structure=detectLectureLevels(hourly,hourly[hourly.length-1].c);
  const supports=structure.supports,resistances=structure.resistances;
+ diagnostic.supportZones=supports.length;diagnostic.resistanceZones=resistances.length;
  const trendBars=hourly.slice(-24);
  const trendMove=(trendBars[trendBars.length-1].c-trendBars[0].c)/trendBars[0].c;
  const hourlyDirection=trendMove>.004?"Восходящий":trendMove<-.004?"Нисходящий":"Боковой / нейтральный";
@@ -961,10 +965,13 @@ function evaluateEntrySetup(symbol,base){
  const impulseZones=detectHourlyImpulseContext(hourly);
  const avgVol=quarter.slice(-21,-1).reduce((s,x)=>s+x.v,0)/20;
  const volumeRatio=avgVol>0?last.v/avgVol:1;
+ diagnostic.volumeRatio=Number(volumeRatio.toFixed(2));
  const near=(items)=>items.map(x=>({...x,distance:Math.abs(last.c-x.price)/x.price})).sort((a,b)=>a.distance-b.distance)[0]||null;
  const support=near(supports),resistance=near(resistances);
  const nearSupport=support&&support.distance<=.018?support:null;
  const nearResistance=resistance&&resistance.distance<=.018?resistance:null;
+ diagnostic.nearSupport=!!nearSupport;diagnostic.nearResistance=!!nearResistance;
+ diagnostic.supportConsolidation=!!nearSupport?.consolidation;diagnostic.resistanceConsolidation=!!nearResistance?.consolidation;
  const candleRange=Math.max(last.h-last.l,1e-12);
  const body=Math.abs(last.c-last.o);
  const bullish=last.c>last.o,bearish=last.c<last.o;
@@ -1406,6 +1413,14 @@ function evaluateEntrySetup(symbol,base){
   };
 
  }
+ diagnostic.candidates=candidates.length;
+ diagnostic.formations=candidates.map(x=>x.formation+" "+x.side);
+ diagnostic.reason=candidates.length?"Есть кандидат на вход"
+  :!nearSupport&&!nearResistance?"Нет сильной зоны в пределах 1,8%"
+  :!nearSupport?.consolidation&&!nearResistance?.consolidation?"У ближайшей зоны нет подтверждённой проторговки"
+  :volumeRatio<1.2?"Объём ниже 1,2× среднего; часть сценариев не проходит фильтр"
+  :"Уровень найден, но подтверждение входа ещё не сформировалось";
+ entryDiagnosticsBySymbol.set(symbol,diagnostic);
  if(!candidates.length)return null;
  candidates.sort((a,b)=>b.score-a.score);
  const best=candidates[0];
@@ -1511,8 +1526,30 @@ function updateEntryProgress(setup,closed15m){
   retestStatus
  };
 }
+function renderEntryDiagnostics(){
+ const node=$("entriesDiagnostics");if(!node)return;
+ const rows=[...entryDiagnosticsBySymbol.values()];
+ const counts={history:0,noZone:0,noConsolidation:0,volume:0,confirmation:0,signals:0};
+ for(const d of rows){
+  if(d.reason==="Недостаточно истории 5m"||d.reason==="Недостаточно закрытых свечей 1H / 15m")counts.history++;
+  else if(d.candidates)counts.signals++;
+  else if(d.reason.startsWith("Нет сильной зоны"))counts.noZone++;
+  else if(d.reason.startsWith("У ближайшей зоне"))counts.noConsolidation++;
+  else if(d.reason.startsWith("Объём ниже"))counts.volume++;
+  else counts.confirmation++;
+ }
+ const checked=rows.length,total=symbols.length;
+ const latest=rows.filter(x=>x.candidates>0).slice(0,5).map(x=>x.symbol+" ("+x.formations.join(", ")+")");
+ node.textContent="Диагностика: проверено "+checked+" / "+total+" пар · кандидаты: "+counts.signals+
+  " · нет сильной зоны: "+counts.noZone+" · нет проторговки у зоны: "+counts.noConsolidation+
+  " · объём ниже порога: "+counts.volume+" · ожидают подтверждения: "+counts.confirmation+
+  (counts.history?" · недостаточно истории: "+counts.history:"")+
+  (latest.length?" · найдено: "+latest.join("; "):"");
+ window.cryptoChartEntryDiagnostics={updatedAt:Date.now(),checked,total,counts,details:rows};
+}
 function renderEntrySetups(){
  const body=$("entriesBody");if(!body)return;
+ renderEntryDiagnostics();
  const rows=[...entrySetups.values()].filter(x=>!x.invalidated&&x.entryStatus!=="invalidated"&&Date.now()-x.time<6*3600000).sort((a,b)=>b.score-a.score||b.time-a.time);
  $("entriesCount").textContent="Точек: "+rows.length+" · LONG: "+rows.filter(x=>x.side==="LONG").length+" · SHORT: "+rows.filter(x=>x.side==="SHORT").length;
  $("entriesStatus").textContent="Пересчёт по закрытым свечам · "+new Date().toLocaleTimeString("ru-RU");
