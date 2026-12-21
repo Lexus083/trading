@@ -409,7 +409,9 @@ async function persistEntryProtectionUpdate(setup){
  const signature=JSON.stringify({
   price:protection?.price??null,source:protection?.source??null,
   risk:setup.protectionRiskPercent??null,room:setup.roomMinPercent??null,
-  obstacles:(setup.obstaclePrices||[]).map(x=>[x.zoneLower,x.zoneUpper,x.source,x.touches,x.rejections])
+  quality:protection?.quality??null,approaches:protection?.approaches??0,
+  rejections:protection?.rejections??0,lastApproachHoursAgo:protection?.lastApproachHoursAgo??null,
+  obstacles:(setup.obstaclePrices||[]).map(x=>[x.zoneLower,x.zoneUpper,x.source,x.touches,x.approaches,x.rejections])
  });
  if(setup._protectionPersistKey===signature)return;
  setup._protectionPersistKey=signature;
@@ -1377,6 +1379,7 @@ function evaluateEntrySetup(symbol,base){
    price:x.zoneLower===x.zoneUpper?x.price:c.side==="LONG"?x.zoneLower:x.zoneUpper,
    zoneLower:x.zoneLower,zoneUpper:x.zoneUpper,
    source:x.source,touches:x.touches,touches1h:x.touches1h,touchesD:x.touchesD,
+   approaches:x.approaches,rejections:x.rejections,
    distancePercent:x.distancePercent,
    hourlyZones:x.hourlyZones||[],dailyZones:x.dailyZones||[]
   }));
@@ -2222,8 +2225,10 @@ function analyze(symbol,force=false){
   tracked.obstacleCount=nearestObstacles.length;
   const protectionSignature=JSON.stringify({
    price:tracked.protection?.price??null,source:tracked.protection?.source??null,
+   quality:tracked.protection?.quality??null,approaches:tracked.protection?.approaches??0,
+   rejections:tracked.protection?.rejections??0,lastApproachHoursAgo:tracked.protection?.lastApproachHoursAgo??null,
    risk:tracked.protectionRiskPercent??null,room:tracked.roomMinPercent??null,
-   obstacles:tracked.obstaclePrices.map(x=>[x.zoneLower,x.zoneUpper,x.source,x.touches,x.rejections])
+   obstacles:tracked.obstaclePrices.map(x=>[x.zoneLower,x.zoneUpper,x.source,x.touches,x.approaches,x.rejections])
   });
   if(tracked._protectionPersistKey!==protectionSignature)persistEntryProtectionUpdate(tracked);
 
