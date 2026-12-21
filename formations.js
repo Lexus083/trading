@@ -6,6 +6,7 @@ const quoteVolumes=new Map(), dailyHistory=new Map(), livePrices=new Map();
 const expandedEntryDetails=new Set(), entryDiagnosticsBySymbol=new Map();
 let entryScanUniverse=new Set();
 let livePriceRefreshBusy=false, livePriceTimer=null,restPausedUntil=0;
+let entryRefreshRequested=false,lastEntryFullPassAt=null,lastEntryFullPassDurationMs=null,lastEntryPassChecked=0,lastEntryPassErrors=0;
 let binanceQueue=Promise.resolve(),lastBinanceRequestAt=0;
 let symbols=[], started=false, seeding=false, generation=0, reconnectTimer=null, volumeRefreshBusy=false, entryRenderTimer=null, entryRefreshBusy=false, formationRenderTimer=null, restPaused=false, streamHealthTimer=null, streamRecoveryBusy=false, lastStreamRecoveryAt=0;
 const $=id=>document.getElementById(id), wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -1546,7 +1547,10 @@ function renderEntryDiagnostics(){
   " · объём ниже порога: "+counts.volume+" · ожидают подтверждения: "+counts.confirmation+
   (counts.history?" · недостаточно истории: "+counts.history:"")+
   (latest.length?" · найдено: "+latest.join("; "):"");
- window.cryptoChartEntryDiagnostics={updatedAt:Date.now(),checked,total,counts,details:rows};
+ window.cryptoChartEntryDiagnostics={updatedAt:Date.now(),checked,total,counts,details:rows,
+  lastFullPassAt:lastEntryFullPassAt,lastFullPassDurationMs:lastEntryFullPassDurationMs,
+  scanRunning:entryRefreshBusy,scanQueued:entryRefreshRequested,seedRunning:seeding,
+  lastPassChecked:lastEntryPassChecked,lastPassErrors:lastEntryPassErrors};
 }
 function renderEntrySetups(){
  const body=$("entriesBody");if(!body)return;
@@ -2330,7 +2334,8 @@ async function seed(){
  }catch(error){
   console.warn("Liquidity filter unavailable; initial history seed stopped:",error);
   seeding=false;
-  status("Не удалось получить список ликвидных пар. Историческая загрузка остановлена; WebSocket продолжает работу.");
+  status("Не удалось получить список ликвидных пар. Повторная попытка через 30 секунд; WebSocket продолжает работу.");
+  setTimeout(()=>{if(!seeding)seed();},30000);
   return;
  }
  for(const symbol of seedSymbols){
@@ -2366,33 +2371,62 @@ async function seed(){
  if(!restPaused){
   status("Сканирование активно · "+(done-failed)+" ликвидных пар · WebSocket обновляет 5m свечи");
  }
+ if(entryRefreshRequested)setTimeout(refreshAllEntrySetups,250);
 }
 function refreshAllEntrySetups(){
- if(entryRefreshBusy||seeding||!symbols.length)return;
+ if(!symbols.length)return;
+ // Не теряем плановый проход, если история ещё загружается или предыдущий проход не завершён.
+ if(entryRefreshBusy||seeding){
+  entryRefreshRequested=true;
+  return;
+ }
+ const universe=entryScanUniverse.size?[...entryScanUniverse]:[...symbols];
+ const scanSymbols=universe.filter(symbol=>(history.get(symbol)||[]).length>=30);
+ if(!scanSymbols.length){
+  entryRefreshRequested=true;
+  status("Пересчёт точек входа ожидает историю ликвидных пар.");
+  return;
+ }
  entryRefreshBusy=true;
+ entryRefreshRequested=false;
+ const startedAt=Date.now();
  let index=0,failed=0;
- status("Автообновление точек входа: 0 / "+symbols.length);
+ status("Автообновление точек входа: 0 / "+scanSymbols.length);
  const finish=()=>{
   entryRefreshBusy=false;
+  lastEntryFullPassAt=Date.now();
+  lastEntryFullPassDurationMs=lastEntryFullPassAt-startedAt;
+  lastEntryPassChecked=index;
+  lastEntryPassErrors=failed;
   renderEntrySetups();
-  status("Точки входа обновлены · "+(symbols.length-failed)+" пар"+(failed?" · ошибок анализа: "+failed:"")+".");
+  status("Полный пересчёт точек входа завершён · "+index+" пар"+(failed?" · ошибок анализа: "+failed:"")+".");
+  console.info("Entry scan full pass completed:",{
+   checked:index,total:scanSymbols.length,failed,
+   durationMs:lastEntryFullPassDurationMs,completedAt:new Date(lastEntryFullPassAt).toISOString()
+  });
+  if(entryRefreshRequested){
+   entryRefreshRequested=false;
+   setTimeout(refreshAllEntrySetups,250);
+  }
  };
  const runChunk=()=>{
   try{
-   const end=Math.min(index+12,symbols.length);
+   const end=Math.min(index+12,scanSymbols.length);
    for(;index<end;index++){
-    try{analyze(symbols[index],true);}
+    const symbol=scanSymbols[index];
+    try{analyze(symbol,true);}
     catch(error){
      failed++;
-     console.warn("Entry setup refresh failed:",symbols[index],error);
+     console.warn("Entry setup refresh failed:",symbol,error);
     }
    }
-   if(index<symbols.length){
-    status("Автообновление точек входа: "+index+" / "+symbols.length+(failed?" · ошибок: "+failed:""));
+   if(index<scanSymbols.length){
+    status("Автообновление точек входа: "+index+" / "+scanSymbols.length+(failed?" · ошибок: "+failed:""));
     setTimeout(runChunk,50);
    }else finish();
   }catch(error){
    console.error("Entry setup refresh batch failed:",error);
+   failed++;
    finish();
   }
  };
