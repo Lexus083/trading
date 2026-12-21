@@ -1528,6 +1528,44 @@ function updateEntryProgress(setup,closed15m){
   retestStatus
  };
 }
+function assessScenarioReview(setup,closed15m,currentPrice){
+ const lower=Number.isFinite(setup.levelLower)?setup.levelLower:Number(setup.level);
+ const upper=Number.isFinite(setup.levelUpper)?setup.levelUpper:Number(setup.level);
+ if(!(lower>0&&upper>=lower))return {state:"unavailable",label:"Недостаточно данных для переоценки зоны",detail:"У исходного сигнала не сохранены границы рабочей зоны."};
+ const bars=closed15m.filter(x=>x.t+900000>setup.time).slice(-6);
+ if(!bars.length)return {state:"monitoring",label:"Ожидание новых закрытых 15m",detail:"Переоценка выполняется по закрытым 15m-свечам."};
+ const adverseClose=bar=>setup.side==="SHORT"?bar.c>upper*1.0015:bar.c<lower*.9985;
+ const alignedClose=bar=>setup.side==="SHORT"?bar.c<lower:bar.c>upper;
+ let consecutive=0;
+ for(let i=bars.length-1;i>=0&&adverseClose(bars[i]);i--)consecutive++;
+ const previous=setup.scenarioReview?.state;
+ const current=Number(currentPrice);
+ const priceOutside=Number.isFinite(current)&&(setup.side==="SHORT"?current>upper:current<lower);
+ if(consecutive>=2){
+  return {state:"counter_breakout",label:"Сценарий под угрозой · зона пробита против сигнала",
+   detail:"Две последние закрытые 15m-свечи закрепились за границей исходной зоны в противоположную сторону. Первоначальное направление больше нельзя считать актуальным без новой оценки.",
+   consecutiveCloses:consecutive,zoneLower:lower,zoneUpper:upper,lastClose:bars.at(-1).c};
+ }
+ if(consecutive===1){
+  return {state:"counter_move",label:"Предупреждение · закрытие 15m за зоной против сигнала",
+   detail:"Последняя закрытая 15m-свеча вышла за границу исходной зоны против направления сигнала. Нужно дождаться следующего закрытия; это ещё не автоматическая смена направления.",
+   consecutiveCloses:1,zoneLower:lower,zoneUpper:upper,lastClose:bars.at(-1).c};
+ }
+ if((previous==="counter_breakout"||previous==="counter_move")&&alignedClose(bars.at(-1))){
+  return {state:"returned",label:"Цена вернулась за исходную зону · требуется переоценка",
+   detail:"Цена снова закрылась на исходной стороне зоны, но это само по себе не восстанавливает прежний сигнал. Нужна новая структурная проверка.",
+   consecutiveCloses:0,zoneLower:lower,zoneUpper:upper,lastClose:bars.at(-1).c};
+ }
+ if(priceOutside){
+  return {state:"price_outside",label:"Цена вышла за зону против сигнала · ждём закрытия 15m",
+   detail:"Текущая цена находится за исходной зоной, но закрытие 15m ещё не подтвердило пробой. Состояние пока предварительное.",
+   consecutiveCloses:0,zoneLower:lower,zoneUpper:upper,lastPrice:current};
+ }
+ return {state:"monitoring",label:"Исходная зона пока не пробита против сигнала",
+  detail:"Последние закрытые 15m-свечи не подтвердили пробой исходной зоны в противоположную сторону.",
+  consecutiveCloses:0,zoneLower:lower,zoneUpper:upper,lastClose:bars.at(-1).c};
+}
+
 function renderEntryDiagnostics(){
  const node=$("entriesDiagnostics");if(!node)return;
  const rows=[...entryDiagnosticsBySymbol.values()].filter(x=>!entryScanUniverse.size||entryScanUniverse.has(x.symbol));
@@ -1566,6 +1604,7 @@ function renderEntrySetups(){
   const fbState=s.falseBreak?.state;
   const returnedWithoutRecovery=!!s.falseBreak?.returnDetected&&!s.falseBreak?.recoveryDetected;
   const statusLabel=s.invalidated?"СЦЕНАРИЙ НАРУШЕН ПО УРОВНЮ"
+   :s.scenarioReview?.state==="counter_breakout"||s.scenarioReview?.state==="counter_move"||s.scenarioReview?.state==="price_outside"||s.scenarioReview?.state==="returned"?s.scenarioReview.label
    :s.entryStatus==="moved"?"ТОЧКА ВХОДА УСТАРЕЛА · цена прошла сильную зону"
    :s.entryStatus==="testing"?"Цена тестирует сильную зону · оценить реакцию"
    :(fbState==="return_pending"||returnedWithoutRecovery)?"Возврат за уровень · закрепление не подтверждено"
@@ -1578,7 +1617,7 @@ function renderEntrySetups(){
   const progressText=progress
    ?" · Наблюдение: "+progress.bars+" закрытых 15m · MAE "+progress.maePercent.toFixed(2)+"% · MFE "+progress.mfePercent.toFixed(2)+"%"+(progress.minutesToRetest!=null?" · до ретеста "+progress.minutesToRetest+" мин.":"")
    :"";
-  const reason=s.reason+(hasFreshness?" · Текущая цена: "+price(s.currentPrice)+" · Отклонение: "+s.entryDeviationPercent.toFixed(2)+"%":"")+(s.diagnosticText?" · "+s.diagnosticText:"")+progressText+" · Сигналу: "+ageMinutes+" мин.";
+  const reason=s.reason+(hasFreshness?" · Текущая цена: "+price(s.currentPrice)+" · Отклонение: "+s.entryDeviationPercent.toFixed(2)+"%":"")+(s.diagnosticText?" · "+s.diagnosticText:"")+(s.scenarioReview?.detail?" · Актуальность сценария: "+s.scenarioReview.detail:"")+progressText+" · Сигналу: "+ageMinutes+" мин.";
   const currentReference=Number.isFinite(s.currentPrice)?s.currentPrice:s.entryPrice;
   const classifyObstacle=x=>{
    if(!Number.isFinite(currentReference)||currentReference<=0)return "unknown";
@@ -1626,7 +1665,7 @@ function renderEntrySetups(){
   vals.slice(0,11).forEach((v,i)=>{
    const item=document.createElement("div");item.className="entry-field";
    if(i===1)item.classList.add(s.side==="LONG"?"entry-long":"entry-short");
-   if(i===2)item.classList.add((s.entryStatus==="invalidated"||s.entryStatus==="against"||s.entryStatus==="moved")?"entry-stage-prep":"entry-stage-watch");
+   if(i===2)item.classList.add((s.entryStatus==="invalidated"||s.entryStatus==="against"||s.entryStatus==="moved"||["counter_breakout","counter_move","price_outside","returned"].includes(s.scenarioReview?.state))?"entry-stage-prep":"entry-stage-watch");
    if(i===8){const details=(s.obstaclePrices||[]).map((x,n)=>{const parts=[(n+1)+". "+x.source+" ["+price(x.zoneLower)+"–"+price(x.zoneUpper)+"]","касания 1H: "+x.touches1h,"касания D: "+x.touchesD];for(const z of [...(x.hourlyZones||[]).map(y=>({...y,tf:"1H"})),...(x.dailyZones||[]).map(y=>({...y,tf:"D"}))])parts.push(z.tf+" "+price(z.lower)+"–"+price(z.upper)+" ("+z.touches+" кас.)");return parts.join(" · ");}).join("\\n");item.title="Состав уровней (подсказка):\\n"+(details||"Нет данных о составляющих зонах");}
    if(i===10&&s.score>=75)item.classList.add("entry-score-high");
    const label=document.createElement("div");label.className="entry-field-label";label.textContent=labels[i];
@@ -2014,7 +2053,7 @@ function analyze(symbol,force=false){
  let tracked=candidate||previousSetup;
  // Older persisted entry snapshots may predate falseBreak diagnostics.
  // Rebuild the panel state from the latest closed 15m candles after restore.
- if(tracked&&!tracked.falseBreak){
+ if(tracked){
   const zoneLower=Number.isFinite(tracked.levelLower)?tracked.levelLower:tracked.level;
   const zoneUpper=Number.isFinite(tracked.levelUpper)?tracked.levelUpper:tracked.level;
   const bars=closed15m.slice(-8);
@@ -2117,6 +2156,7 @@ function analyze(symbol,force=false){
     tracked.passedObstacleCount=freshness.passed.length;
    }
    updateEntryProgress(tracked,closed15m);
+   tracked.scenarioReview=assessScenarioReview(tracked,closed15m,referencePrice);
    tracked.entryManagement=analyzeEntryManagement(tracked);
    entrySetups.set(symbol,tracked);
   }
