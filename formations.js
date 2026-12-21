@@ -1575,7 +1575,16 @@ function evaluateEntrySetup(symbol,base){
    watch.push("Классификация силы уровня не подтверждена: нет совпадения с рассчитанной зоной 1H / D");
   if(c.entryQualityPenalty>0)conflicts.push("Качество текущей точки снижено: "+c.entryQualityReason);
   if(c.entryManipulation?.state==="candidate")watch.push("Возможна манипуляция точкой входа: цена остановилась до сильной зоны; проверить BTC и реакцию на проторговку");
-  c.explanation={
+   c.methodology=analyzeFormationMethodology({
+   hourly,quarter,dailyDirection,hourlyDirection,side:c.side,
+   entryPrice:c.entryPrice,
+   levels:[...supports.map(x=>({...x,kind:"Поддержка"})),...resistances.map(x=>({...x,kind:"Сопротивление"}))],
+   trendlines
+  });
+  positives.push(...(c.methodology.reasons||[]));
+  conflicts.push(...(c.methodology.contradictions||[]));
+  c.methodologyText="Методика: "+c.methodology.state+" · Фаза: "+c.methodology.phase+" · Оценка контекста: "+c.methodology.quality+"/100";
+ c.explanation={
    positives,conflicts,watch,
    manipulation:c.entryManipulation,
    phase:describeCurrentPhase(c,hourly,quarter),
