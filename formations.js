@@ -491,7 +491,8 @@ async function persistEntryScenarioInvalidation(setup,candle){
   const resultPercent=entry>0?(setup.side==="LONG"?(priceNow-entry)/entry:(entry-priceNow)/entry)*100:null;
   const completionReason=setup.completionReason||"Смена тренда по часовому графику";
   const snapshot={...(setup.entrySnapshot||{}),...setup,completionReason};
-  const {error}=await client.from("entry_signal_events").update({
+  const signalTime=new Date(setup.time).toISOString();
+  const {data,error}=await client.from("entry_signal_events").update({
    scenario_status:"invalidated",
    scenario_invalidated_at:new Date(candle.t+3600000).toISOString(),
    scenario_invalidation_price:priceNow,
@@ -502,10 +503,23 @@ async function persistEntryScenarioInvalidation(setup,candle){
     .eq("symbol",setup.symbol)
     .eq("side",setup.side)
     .eq("formation",setup.formation)
-    .eq("signal_time",new Date(setup.time).toISOString());
+    .eq("signal_time",signalTime)
+    .eq("scenario_status","active")
+    .select("symbol,side,formation,signal_time,scenario_status")
+    .maybeSingle();
   if(error)throw error;
+  if(!data){
+   throw new Error("Supabase не обновил запись: активная строка не найдена по ключу "+[
+    setup.symbol,setup.side,setup.formation,signalTime
+   ].join(" | "));
+  }
+  console.info("[CryptoChart] Entry scenario invalidation saved:",{
+   symbol:data.symbol,side:data.side,formation:data.formation,
+   signalTime:data.signal_time,status:data.scenario_status,
+   invalidationPrice:priceNow,resultPercent
+  });
  }catch(error){
-  console.warn("Entry scenario status save failed:",setup.symbol,error);
+  console.error("[CryptoChart] Entry scenario status save failed:",setup.symbol,error);
  }
 }
 function detectLectureLevels(hourly,currentPrice){
