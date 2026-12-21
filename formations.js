@@ -1554,6 +1554,10 @@ function evaluateEntrySetup(symbol,base){
   // Объяснение сигнала: отдельно фиксируем аргументы за и против, не скрывая конфликт контекстов.
   c.btcCorrelation=calculateBtcCorrelation(symbol,base);
   const positives=[],conflicts=[],watch=[];
+  c.methodology=analyzeFormationMethodology({
+   hourly,quarter,dailyDirection,hourlyDirection,side:c.side,entryPrice:c.entryPrice,
+   levels:[...supports.map(x=>({...x,kind:"Поддержка"})),...resistances.map(x=>({...x,kind:"Сопротивление"}))],trendlines
+  });
   if(c.levelApproaches>=2)positives.push("Многократный подход к уровню: "+c.levelApproaches);
   if(c.levelRejections>0)positives.push("Есть реакции от уровня: "+c.levelRejections);
   if(levelStrengthText(c.levelStrength,c.levelStrengthSource))positives.push(levelStrengthText(c.levelStrength,c.levelStrengthSource));
