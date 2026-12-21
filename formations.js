@@ -322,20 +322,18 @@ async function restoreActiveEntrySetups(){
    if(userError)throw userError;
    if(!user)return;
    entryUserId=user.id;
-   const cutoff=new Date(Date.now()-6*3600000).toISOString();
-   const {data,error}=await client.from("entry_signal_events")
+      const {data,error}=await client.from("entry_signal_events")
     .select("symbol,side,signal_type,formation,entry_price,score,daily_direction,hourly_direction,reason,signal_time,level,level_lower,level_upper,invalidation_level,room_min_percent,protection_risk_percent,scenario_status,entry_snapshot")
     .eq("user_id",user.id)
     .eq("scenario_status","active")
-    .gte("signal_time",cutoff)
-    .order("signal_time",{ascending:false})
+        .order("signal_time",{ascending:false})
     .limit(500);
    if(error)throw error;
    let restored=0;
    for(const row of data||[]){
     if(!row.symbol||entrySetups.has(row.symbol))continue;
     const time=Date.parse(row.signal_time);
-    if(!Number.isFinite(time)||Date.now()-time>=6*3600000)continue;
+    if(!Number.isFinite(time))continue;
     const snapshot=row.entry_snapshot&&typeof row.entry_snapshot==="object"?row.entry_snapshot:{};
     const setup={
      ...snapshot,
@@ -1513,7 +1511,7 @@ function updateEntryProgress(setup,closed15m){
 }
 function renderEntrySetups(){
  const body=$("entriesBody");if(!body)return;
- const rows=[...entrySetups.values()].filter(x=>!x.invalidated&&x.entryStatus!=="invalidated"&&Date.now()-x.time<6*3600000).sort((a,b)=>b.score-a.score||b.time-a.time);
+ const rows=[...entrySetups.values()].filter(x=>!x.invalidated&&x.entryStatus!=="invalidated").sort((a,b)=>b.score-a.score||b.time-a.time);
  $("entriesCount").textContent="Точек: "+rows.length+" · LONG: "+rows.filter(x=>x.side==="LONG").length+" · SHORT: "+rows.filter(x=>x.side==="SHORT").length;
  $("entriesStatus").textContent="Пересчёт по закрытым свечам · "+new Date().toLocaleTimeString("ru-RU");
  body.innerHTML="";
@@ -2115,7 +2113,7 @@ function analyze(symbol,force=false){
   }
   entrySetups.set(symbol,tracked);
  }
- if(previousSetup&&now-previousSetup.time>=6*3600000)entrySetups.delete(symbol);
+ // Активный сценарий не удаляется только из-за возраста; он остаётся до объективной отмены по защитному уровню.
  scheduleEntrySetupsRender();
  for(const [tf,ms] of TFS){
   const bars=aggregate(base,ms);
