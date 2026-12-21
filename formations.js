@@ -2106,6 +2106,24 @@ function analyze(symbol,force=false){
  const latest15m=closed15m[closed15m.length-1];
  const closedHourly=aggregate(base,3600000).filter(x=>x.closed);
  const latestHourly=closedHourly.at(-1);
+ if(symbol==="BANKUSDT"&&previousSetup&&!previousSetup.invalidated){
+  const level=Number(previousSetup.invalidationLevel??previousSetup.validityLevel);
+  const reversalProbe=detectHourlyTrendReversal(previousSetup,closedHourly);
+  const diag={
+   symbol,side:previousSetup.side,signalTime:previousSetup.time,
+   entryPrice:previousSetup.entryPrice,
+   invalidationLevel:Number.isFinite(level)?level:null,
+   sourceBars:base.length,hourlyBars:closedHourly.length,
+   firstIndex:closedHourly.findIndex(bar=>bar.t+3600000>previousSetup.time),
+   latestClosed1h:latestHourly?{time:latestHourly.t,close:latestHourly.c}:null,
+   reversalDetected:!!reversalProbe,reversal:reversalProbe
+  };
+  const signature=JSON.stringify(diag);
+  if(previousSetup._loadedHistoryDiagSignature!==signature){
+   previousSetup._loadedHistoryDiagSignature=signature;
+   console.warn("[CryptoChart][BANKUSDT LOADED HISTORY CHECK]",diag);
+  }
+ }
  const previousIsStair=previousSetup?.formation==="Ступенчатое продолжение тренда"&&
   previousSetup.validityLevel!=null&&previousSetup.validityDirection&&
   now-previousSetup.time<6*3600000;
