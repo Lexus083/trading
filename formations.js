@@ -363,6 +363,19 @@ async function restoreActiveEntrySetups(){
     };
     if(!Number.isFinite(setup.entryPrice)||setup.entryPrice<=0)continue;
     entrySetups.set(row.symbol,setup);
+    if(row.symbol==="BANKUSDT"){
+     const sourceBars=history.get(row.symbol)||[];
+     const hourlyBars=aggregate(sourceBars,3600000).filter(x=>x.closed);
+     const latestHourly=hourlyBars.at(-1)||null;
+     const reversalCheck=detectHourlyTrendReversal(setup,hourlyBars);
+     console.warn("[CryptoChart][BANKUSDT RESTORE CHECK]",{
+      side:setup.side,signalTime:setup.time,entryPrice:setup.entryPrice,
+      level:setup.invalidationLevel,validityLevel:setup.validityLevel,
+      sourceBars:sourceBars.length,hourlyBars:hourlyBars.length,
+      latestClosed1h:latestHourly?{time:latestHourly.t,close:latestHourly.c}:null,
+      reversalDetected:!!reversalCheck,reversal:reversalCheck
+     });
+    }
     const key=[row.symbol,row.side,row.formation,new Date(time).toISOString()].join("|");
     publishedEntrySignals.add(key);
     restored++;
