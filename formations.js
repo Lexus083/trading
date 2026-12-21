@@ -1860,6 +1860,21 @@ function renderEntrySetups(){
   const details=document.createElement("div");details.className="entry-details";
   const detailsLabel=document.createElement("div");detailsLabel.className="entry-field-label";detailsLabel.textContent="Подтверждение и детали";
   const detailsText=document.createElement("div");detailsText.className="entry-details-text";detailsText.textContent=reason;
+  const methodology=s.explanation?.methodology||s.methodology;
+  if(methodology){
+   const meta=document.createElement("div");meta.className="entry-field-label";
+   meta.textContent="Методика: "+methodology.state+" · Фаза: "+methodology.phase+" · "+methodology.quality+"/100";
+   details.appendChild(meta);
+   for(const [headingText,items] of [["Поддерживает",methodology.reasons],["Требует внимания",methodology.contradictions]]){
+    if(!Array.isArray(items)||!items.length)continue;
+    const heading=document.createElement("div");heading.className="entry-field-label";heading.style.marginTop="5px";heading.textContent=headingText;details.appendChild(heading);
+    const list=document.createElement("ul");list.style.margin="2px 0 4px 18px";
+    for(const itemText of items){const li=document.createElement("li");li.textContent=itemText;list.appendChild(li);}
+    details.appendChild(list);
+   }
+   if(methodology.nearestObstacle){const obstacle=document.createElement("div");obstacle.textContent="Ближайшее препятствие: "+methodology.nearestObstacle.kind+" "+price(methodology.nearestObstacle.price)+(Number.isFinite(methodology.roomPercent)?" · запас хода "+methodology.roomPercent.toFixed(2)+"%":"");details.appendChild(obstacle);}
+   if(methodology.falseBreak&&methodology.falseBreak.state!=="none"){const fb=document.createElement("div");fb.textContent="Проверка пробоя: "+methodology.falseBreak.state+" · "+(Number.isFinite(methodology.falseBreak.level)?price(methodology.falseBreak.level):"—");details.appendChild(fb);}
+  }
   if(s.methodologyText)detailsText.textContent += " · "+s.methodologyText;
 
   details.append(detailsLabel,detailsText);main.appendChild(details);
