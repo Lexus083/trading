@@ -1590,6 +1590,7 @@ function evaluateEntrySetup(symbol,base){
   c.methodologyText="Методика: "+c.methodology.state+" · Фаза: "+c.methodology.phase+" · Оценка контекста: "+c.methodology.quality+"/100";
  c.explanation={
    positives,conflicts,watch,
+   methodology:c.methodology,
    manipulation:c.entryManipulation,
    phase:describeCurrentPhase(c,hourly,quarter),
    btc:c.btcCorrelation,
