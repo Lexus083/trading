@@ -2320,9 +2320,11 @@ async function seed(){
    const value=Number(item.quoteVolume);
    if(item.symbol&&Number.isFinite(value))quoteVolumes.set(item.symbol,value);
   }
-  seedSymbols=symbols.filter(symbol=>liquid.has(symbol)&&(history.get(symbol)||[]).filter(x=>x.closed).length<120);
-  if(liquid.has("BTCUSDT"))seedSymbols=["BTCUSDT",...seedSymbols.filter(symbol=>symbol!=="BTCUSDT")];
-  status("История: отобрано "+seedSymbols.length+" из "+symbols.length+" пар по обороту ≥10 млн USDT. Запросы выполняются последовательно.");
+  // Для точек входа анализируем весь переданный список контрактов.
+  // Ликвидность остаётся справочной метрикой и не исключает пары из покрытия.
+  seedSymbols=symbols.filter(symbol=>(history.get(symbol)||[]).filter(x=>x.closed).length<120);
+  if(symbols.includes("BTCUSDT"))seedSymbols=["BTCUSDT",...seedSymbols.filter(symbol=>symbol!=="BTCUSDT")];
+  status("История: подготовлено "+seedSymbols.length+" из "+symbols.length+" пар. Загрузка выполняется последовательно с учётом лимитов Binance.");
  }catch(error){
   console.warn("Liquidity filter unavailable; initial history seed stopped:",error);
   seeding=false;
