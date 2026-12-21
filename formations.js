@@ -2500,7 +2500,16 @@ async function seed(){
    const value=Number(item.quoteVolume);
    if(item.symbol&&Number.isFinite(value))quoteVolumes.set(item.symbol,value);
   }
-  seedSymbols=symbols.filter(symbol=>liquid.has(symbol)&&(history.get(symbol)||[]).filter(x=>x.closed).length<120);
+  // Активные карточки обязательно получают собственную историю 5m,
+  // даже если WebSocket уже успел накопить 120+ свечей или символ не попал
+  // в обычный список первичного сканирования. Иначе восстановленный сигнал
+  // остаётся без данных для проверки часового уровня отмены.
+  const activeEntrySymbols=[...entrySetups.keys()];
+  const seedPool=[...new Set([...symbols,...activeEntrySymbols])];
+  seedSymbols=seedPool.filter(symbol=>liquid.has(symbol)&&(
+   activeEntrySymbols.includes(symbol)||
+   (history.get(symbol)||[]).filter(x=>x.closed).length<120
+  ));
   if(liquid.has("BTCUSDT"))seedSymbols=["BTCUSDT",...seedSymbols.filter(symbol=>symbol!=="BTCUSDT")];
   status("История: отобрано "+seedSymbols.length+" из "+symbols.length+" пар по обороту ≥10 млн USDT. Запросы выполняются последовательно.");
  }catch(error){
