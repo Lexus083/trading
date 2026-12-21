@@ -418,7 +418,7 @@ async function persistEntryProtectionUpdate(setup){
  try{
   const snapshot=JSON.parse(JSON.stringify(setup));
   const {error}=await client.from("entry_signal_events").update({
-   invalidation_level:protection?.price??null,
+   invalidation_level:setup.invalidationLevel??setup.validityLevel??null,
    protection_risk_percent:setup.protectionRiskPercent??null,
    room_min_percent:setup.roomMinPercent??null,
    entry_snapshot:snapshot
@@ -2205,7 +2205,7 @@ function analyze(symbol,force=false){
    .filter(x=>x.distancePercent<=100);
   const nearestObstacles=updatedObstacles.slice(0,3);
   tracked.protection=updatedProtection;
-  tracked.invalidationLevel=updatedProtection?.price??null;
+
   tracked.protectionRiskPercent=updatedProtection?.distancePercent??null;
   tracked.protectionDistanceStatus=tracked.protectionRiskPercent==null?"Не найден"
    :tracked.protectionRiskPercent<=5?"Близкий"
