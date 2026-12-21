@@ -1687,8 +1687,9 @@ function renderEntrySetups(){
    ?" · "+(s.protection.quality||"Качество зоны не определено")+" · подходы "+(s.protection.approaches||0)+", реакции "+(s.protection.rejections||0)
    +(Number.isFinite(s.protection.lastApproachHoursAgo)?" · последний подход "+s.protection.lastApproachHoursAgo+" ч. назад":"")
    :"";
-  const risk=s.protectionRiskPercent==null?"Защитный уровень не найден"
-   :s.protectionRiskPercent.toFixed(2)+"% · "+price(s.protection.price)+" ("+s.protection.source+") · "+s.protectionDistanceStatus+protectionQuality+roomRisk;
+  const risk=s.protection&&Number.isFinite(s.protection.price)&&Number.isFinite(s.protectionRiskPercent)
+   ?s.protectionRiskPercent.toFixed(2)+"% · "+price(s.protection.price)+" ("+s.protection.source+") · "+s.protectionDistanceStatus+protectionQuality+roomRisk
+   :"Защитный уровень пока не рассчитан";
   const scoreText=Number.isFinite(s.scenarioScore)&&s.entryQualityPenalty>0
    ?s.score+"/100 · сценарий "+s.scenarioScore+"/100"
    :s.score+"/100";
