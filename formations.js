@@ -381,9 +381,9 @@ function detectHourlyTrendReversal(setup,hourlyBars){
  if(!setup||!Number.isFinite(setup.time)||!Number.isFinite(level)||level<=0||bars.length<2)return null;
  // Отмена привязана к исходной зелёной линии invalidationLevel,
  // а не к динамически пересчитываемой зоне защиты.
- const afterSignal=bars.filter(bar=>bar.t>=setup.time);
- if(afterSignal.length<1)return null;
- const firstIndex=bars.findIndex(bar=>bar.t>=setup.time);
+ // Учитываем часовую свечу, которая закрылась уже после времени сигнала,
+ // даже если её время открытия было раньше самого сигнала.
+ const firstIndex=bars.findIndex(bar=>bar.t+3600000>setup.time);
  if(firstIndex<=0)return null;
  for(let i=firstIndex;i<bars.length;i++){
   const previous=bars[i-1],bar=bars[i];
