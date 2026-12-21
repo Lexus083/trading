@@ -972,6 +972,141 @@ function detectManipulatedEntry(side,levels,hourly,currentPrice){
    ". Отдельно проверить поведение BTC, активность/объём актива и реакцию на границы диапазона. Не является сигналом на вход."
  };
 }
+function buildEntryLevelContext(hourlySource,dailySource){
+ const toChartBars=bars=>(bars||[]).filter(x=>x.closed).map(x=>({
+  time:Math.floor(x.t/1000),high:x.h,low:x.l,close:x.c
+ }));
+ const hourly=toChartBars(hourlySource),daily=toChartBars(dailySource);
+ const calculate=bars=>window.calculateCryptoChartSupportResistance&&bars.length>=20
+  ?window.calculateCryptoChartSupportResistance(bars,bars.at(-1).close,{allZones:true})
+  :{supports:[],resistances:[]};
+ const normalize=(zones,source)=>[
+  ...zones.supports.map(x=>({...x,price:x.center,zoneLower:x.lower,zoneUpper:x.upper,kind:"Поддержка",source})),
+  ...zones.resistances.map(x=>({...x,price:x.center,zoneLower:x.lower,zoneUpper:x.upper,kind:"Сопротивление",source}))
+ ];
+ const activity=(zone,bars)=>{
+  const hits=[];
+  for(let i=0;i<bars.length;i++){
+   const bar=bars[i];
+   if(bar.high>=zone.zoneLower&&bar.low<=zone.zoneUpper)hits.push(i);
+  }
+  const episodes=[];
+  for(const index of hits){
+   const previous=episodes.at(-1);
+   if(previous&&index-previous.end<=2){previous.end=index;previous.bars++;}
+   else episodes.push({start:index,end:index,bars:1});
+  }
+  let approaches=0,rejections=0,lastApproachIndex=-1;
+  for(const episode of episodes){
+   const before=bars[episode.start-1];
+   if(!before)continue;
+   const fromExpectedSide=zone.kind==="Поддержка"
+    ?before.close>zone.zoneUpper:before.close<zone.zoneLower;
+   if(!fromExpectedSide)continue;
+   approaches++;
+   lastApproachIndex=episode.end;
+   const after=bars.slice(episode.end+1,Math.min(bars.length,episode.end+7));
+   const rejected=after.some(bar=>zone.kind==="Поддержка"
+    ?bar.close>zone.zoneUpper:bar.close<zone.zoneLower);
+   if(rejected)rejections++;
+  }
+  const latest=bars.at(-1);
+  const invalidated=!!latest&&(zone.kind==="Поддержка"
+   ?latest.close<zone.zoneLower:latest.close>zone.zoneUpper);
+  return {approaches,rejections,touches:hits.length,episodes:episodes.length,
+   lastApproachBarsAgo:lastApproachIndex<0?null:bars.length-1-lastApproachIndex,invalidated};
+ };
+ const hourlyZones=normalize(calculate(hourly),"1H").map(x=>({
+  ...x,touches1h:x.touches,touchesD:0,
+  hourlyZones:[{lower:x.zoneLower,upper:x.zoneUpper,touches:x.touches,price:x.price}],
+  dailyZones:[],activity1h:activity(x,hourly),activityD:{approaches:0,rejections:0,touches:0,episodes:0,lastApproachBarsAgo:null,invalidated:false}
+ }));
+ const dailyZones=normalize(calculate(daily),"D").map(x=>({
+  ...x,touches1h:0,touchesD:x.touches,
+  hourlyZones:[],dailyZones:[{lower:x.zoneLower,upper:x.zoneUpper,touches:x.touches,price:x.price}],
+  activity1h:{approaches:0,rejections:0,touches:0,episodes:0,lastApproachBarsAgo:null,invalidated:false},
+  activityD:activity(x,daily)
+ }));
+ const pending=[...hourlyZones,...dailyZones];
+ const strengthLevels=[];
+ while(pending.length){
+  const group=[pending.shift()];
+  let expanded=true;
+  while(expanded){
+   expanded=false;
+   for(let i=pending.length-1;i>=0;i--){
+    const candidate=pending[i];
+    const connected=group.some(member=>{
+     if(member.kind!==candidate.kind||member.source===candidate.source)return false;
+     const gap=Math.max(0,Math.max(member.zoneLower,candidate.zoneLower)-Math.min(member.zoneUpper,candidate.zoneUpper));
+     const center=(member.price+candidate.price)/2;
+     return center>0&&gap/center<=.0025;
+    });
+    if(connected){group.push(candidate);pending.splice(i,1);expanded=true;}
+   }
+  }
+  const hourlyGroup=group.filter(x=>x.source==="1H"),dailyGroup=group.filter(x=>x.source==="D");
+  const zoneLower=Math.min(...group.map(x=>x.zoneLower)),zoneUpper=Math.max(...group.map(x=>x.zoneUpper));
+  const touches1h=hourlyGroup.length?Math.max(...hourlyGroup.map(x=>x.touches)):0;
+  const touchesD=dailyGroup.length?Math.max(...dailyGroup.map(x=>x.touches)):0;
+  const activity1h=hourlyGroup.reduce((out,x)=>({
+   approaches:out.approaches+x.activity1h.approaches,
+   rejections:out.rejections+x.activity1h.rejections,
+   touches:out.touches+x.activity1h.touches,
+   invalidated:out.invalidated||x.activity1h.invalidated
+  }),{approaches:0,rejections:0,touches:0,invalidated:false});
+  const activityD=dailyGroup.reduce((out,x)=>({
+   approaches:out.approaches+x.activityD.approaches,
+   rejections:out.rejections+x.activityD.rejections,
+   touches:out.touches+x.activityD.touches,
+   invalidated:out.invalidated||x.activityD.invalidated
+  }),{approaches:0,rejections:0,touches:0,invalidated:false});
+  strengthLevels.push({
+   ...group[0],zoneLower,zoneUpper,price:(zoneLower+zoneUpper)/2,
+   source:hourlyGroup.length&&dailyGroup.length?"1H + D":hourlyGroup.length?"1H":"D",
+   touches1h,touchesD,touches:Math.max(touches1h,touchesD),
+   approaches:activity1h.approaches+activityD.approaches,
+   rejections:activity1h.rejections+activityD.rejections,
+   activity1h,activityD,
+   invalidated:activity1h.invalidated||activityD.invalidated,
+   hourlyZones:hourlyGroup.flatMap(x=>x.hourlyZones),
+   dailyZones:dailyGroup.flatMap(x=>x.dailyZones)
+  });
+ }
+ const nearestZones=(side,entry)=>{
+  const kind=side==="LONG"?"Сопротивление":"Поддержка";
+  return strengthLevels.filter(x=>x.kind===kind&&!x.invalidated&&Number.isFinite(x.zoneLower)&&Number.isFinite(x.zoneUpper)&&
+   (side==="LONG"?x.zoneLower>entry:x.zoneUpper<entry))
+   .map(x=>({...x,distancePercent:(side==="LONG"?x.zoneLower-entry:entry-x.zoneUpper)/entry*100}))
+   .filter(x=>Number.isFinite(x.distancePercent)&&x.distancePercent>=0)
+   .sort((a,b)=>a.distancePercent-b.distancePercent);
+ };
+ const protectionFor=(side,entry)=>{
+  const kind=side==="LONG"?"Поддержка":"Сопротивление";
+  const behind=strengthLevels.filter(x=>x.kind===kind&&!x.invalidated&&
+   (side==="LONG"?x.zoneUpper<entry:x.zoneLower>entry))
+   .map(x=>({...x,boundary:side==="LONG"?x.zoneUpper:x.zoneLower,
+    distancePercent:Math.abs(entry-(side==="LONG"?x.zoneUpper:x.zoneLower))/entry*100}))
+   .sort((a,b)=>
+    b.rejections-a.rejections||
+    b.approaches-a.approaches||
+    (b.source==="1H + D"?1:0)-(a.source==="1H + D"?1:0)||
+    b.touches-a.touches||
+    a.distancePercent-b.distancePercent
+   );
+  if(!behind.length)return null;
+  const level=behind[0];
+  return {
+   price:level.boundary,distancePercent:level.distancePercent,
+   source:level.source,touches:level.touches,touches1h:level.touches1h,touchesD:level.touchesD,
+   approaches:level.approaches,rejections:level.rejections,
+   quality:level.source==="1H + D"?"Подтверждён на 1H и D":level.rejections>0?"Есть подтверждённые реакции":"Касания без подтверждённого отбоя",
+   zoneLower:level.zoneLower,zoneUpper:level.zoneUpper
+  };
+ };
+ return {strengthLevels,nearestZones,protectionFor};
+}
+
 function evaluateEntrySetup(symbol,base){
  const closed=base.filter(x=>x.closed);
  if(closed.length<120)return null;
@@ -1177,105 +1312,9 @@ function evaluateEntrySetup(symbol,base){
    c.score=Math.min(100,c.score+5);c.reason+=" · Совпадение с направлением D";
   }
  }
- // Оценки по методике урока 9.
- // Строим зоны из подтверждённых swing-точек по тому же принципу,
- // что и уровни графика: pivot 2/2, кластер 0,25%, минимум 2 касания.
- // Используем общий калькулятор уровней основного графика app.js.
- // Данные сканера приводим к формату свечей графика.
- const toChartBars=bars=>bars.filter(x=>x.closed).map(x=>({
-  time:Math.floor(x.t/1000),high:x.h,low:x.l,close:x.c
- }));
- // Для сканера запрашиваем полный набор зон без обрезки относительно текущей цены:
- // уровни затем отбираются относительно цены входа конкретного сигнала.
- const hourlyZones=window.calculateCryptoChartSupportResistance
-  ?window.calculateCryptoChartSupportResistance(toChartBars(hourly),last.c,{allZones:true})
-  :{supports:[],resistances:[]};
- const dailyZones=window.calculateCryptoChartSupportResistance
-  ?window.calculateCryptoChartSupportResistance(toChartBars(daily),last.c,{allZones:true})
-  :{supports:[],resistances:[]};
-
- const normalizeZones=zones=>[
-  ...zones.supports.map(x=>({...x,price:x.center,zoneLower:x.lower,zoneUpper:x.upper,kind:"Поддержка"})),
-  ...zones.resistances.map(x=>({...x,price:x.center,zoneLower:x.lower,zoneUpper:x.upper,kind:"Сопротивление"}))
- ];
- const hourlyNormalized=normalizeZones(hourlyZones).map(x=>({
-  ...x,source:"1H",touches1h:x.touches,touchesD:0,
-  hourlyZones:[{lower:x.zoneLower,upper:x.zoneUpper,touches:x.touches,price:x.price}],
-  dailyZones:[]
- }));
- const dailyNormalized=normalizeZones(dailyZones).map(x=>({
-  ...x,source:"D",touches1h:0,touchesD:x.touches,
-  hourlyZones:[],
-  dailyZones:[{lower:x.zoneLower,upper:x.zoneUpper,touches:x.touches,price:x.price}]
- }));
-
- // Строим компоненты пересекающихся зон разных таймфреймов.
- // Одна дневная зона может объединить несколько часовых; проверяем все пересечения,
- // включая транзитивные связи. Зоны одного таймфрейма сами по себе не склеиваем.
- const pending=[...hourlyNormalized,...dailyNormalized].map(x=>({...x}));
- const strengthLevels=[];
- while(pending.length){
-  const group=[pending.shift()];
-  let expanded=true;
-  while(expanded){
-   expanded=false;
-   for(let i=pending.length-1;i>=0;i--){
-    const candidate=pending[i];
-    const overlapsOtherTimeframe=group.some(member=>
-     member.kind===candidate.kind&&member.source!==candidate.source&&
-     Math.max(member.zoneLower,candidate.zoneLower)<=Math.min(member.zoneUpper,candidate.zoneUpper)
-    );
-    if(overlapsOtherTimeframe){
-     group.push(candidate);
-     pending.splice(i,1);
-     expanded=true;
-    }
-   }
-  }
-  const hourly=group.filter(x=>x.source==="1H");
-  const daily=group.filter(x=>x.source==="D");
-  const zoneLower=Math.min(...group.map(x=>x.zoneLower));
-  const zoneUpper=Math.max(...group.map(x=>x.zoneUpper));
-  const touches1h=hourly.length?Math.max(...hourly.map(x=>x.touches)):0;
-  const touchesD=daily.length?Math.max(...daily.map(x=>x.touches)):0;
-  const source=hourly.length&&daily.length?"1H + D":hourly.length?"1H":"D";
-  strengthLevels.push({
-   ...group[0],
-   zoneLower,zoneUpper,price:(zoneLower+zoneUpper)/2,
-   source,touches1h,touchesD,
-   // Не складываем касания: одинаковые движения могут присутствовать на обоих ТФ.
-   touches:Math.max(touches1h,touchesD),
-   hourlyZones:hourly.flatMap(x=>x.hourlyZones),
-   dailyZones:daily.flatMap(x=>x.dailyZones)
-  });
- }
- const nearestZones=(side,entry)=>{
-  const kind=side==="LONG"?"Сопротивление":"Поддержка";
-  const candidates=strengthLevels.filter(x=>x.kind===kind&&Number.isFinite(x.zoneLower)&&Number.isFinite(x.zoneUpper)&&
-   (side==="LONG"?x.zoneLower>entry:x.zoneUpper<entry))
-   .map(x=>({...x,distancePercent:(side==="LONG"?x.zoneLower-entry:entry-x.zoneUpper)/entry*100}))
-   .filter(x=>Number.isFinite(x.distancePercent)&&x.distancePercent>=0)
-   .sort((a,b)=>a.distancePercent-b.distancePercent);
-  const unique=[];
-  for(const zone of candidates){
-   const duplicate=unique.find(x=>Math.max(x.zoneLower,zone.zoneLower)<=Math.min(x.zoneUpper,zone.zoneUpper));
-   if(!duplicate)unique.push(zone);
-   else if(zone.touchesD>duplicate.touchesD||
-     (zone.touchesD===duplicate.touchesD&&zone.touches1h>duplicate.touches1h)){
-    unique[unique.indexOf(duplicate)]=zone;
-   }
-  }
-  return unique.sort((a,b)=>a.distancePercent-b.distancePercent);
- };
- const protectionFor=(side,entry)=>{
-  const kind=side==="LONG"?"Поддержка":"Сопротивление";
-  const behind=strengthLevels.filter(x=>x.kind===kind&&(side==="LONG"?x.zoneUpper<entry:x.zoneLower>entry))
-   .map(x=>({...x,boundary:side==="LONG"?x.zoneUpper:x.zoneLower}))
-   .sort((a,b)=>Math.abs(entry-a.boundary)-Math.abs(entry-b.boundary));
-  if(!behind.length)return null;
-  const level=behind[0];
-  return {price:level.boundary,distancePercent:Math.abs(entry-level.boundary)/entry*100,source:level.source,touches:level.touches,touches1h:level.touches1h,touchesD:level.touchesD};
- };
+ // Единый расчёт зон для новых и уже активных карточек.
+ const levelContext=buildEntryLevelContext(hourly,daily);
+ const {strengthLevels,nearestZones,protectionFor}=levelContext;
  for(const c of candidates){
   const referenceLevel=Number.isFinite(c.level)?c.level:null;
   const matching=referenceLevel==null?null:strengthLevels
