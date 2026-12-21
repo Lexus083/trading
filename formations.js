@@ -1861,19 +1861,7 @@ function renderEntrySetups(){
   const detailsLabel=document.createElement("div");detailsLabel.className="entry-field-label";detailsLabel.textContent="Подтверждение и детали";
   const detailsText=document.createElement("div");detailsText.className="entry-details-text";detailsText.textContent=reason;
   if(s.methodologyText)detailsText.textContent += " · "+s.methodologyText;
-  if(s.methodologyText)detailsText.textContent += " · "+s.methodologyText;
-  const methodology=s.explanation?.methodology||s.methodology;
-  if(methodology){
-   const title=document.createElement("div");title.className="entry-field-label";
-   title.textContent="Методика: "+methodology.state+" · Фаза: "+methodology.phase+" · "+methodology.quality+"/100";
-   details.appendChild(title);
-   const addList=(headingText,items)=>{if(!Array.isArray(items)||!items.length)return;const heading=document.createElement("div");heading.className="entry-field-label";heading.style.marginTop="6px";heading.textContent=headingText;const ul=document.createElement("ul");ul.style.margin="3px 0 0 18px";for(const value of items){const li=document.createElement("li");li.textContent=value;ul.appendChild(li);}details.append(heading,ul);};
-   addList("Что поддерживает сценарий",methodology.reasons);
-   addList("Что противоречит / требует внимания",methodology.contradictions);
-   if(methodology.nearestObstacle){const obstacle=document.createElement("div");obstacle.textContent="Ближайшее препятствие: "+methodology.nearestObstacle.kind+" "+price(methodology.nearestObstacle.price)+(Number.isFinite(methodology.roomPercent)?" · запас хода "+methodology.roomPercent.toFixed(2)+"%":"");details.appendChild(obstacle);}
-   if(methodology.falseBreak&&methodology.falseBreak.state!=="none"){const fb=document.createElement("div");fb.textContent="Проверка ложного пробоя: "+methodology.falseBreak.state+" · уровень "+(Number.isFinite(methodology.falseBreak.level)?price(methodology.falseBreak.level):"—");details.appendChild(fb);}
-  }
-  if(s.methodologyText)detailsText.textContent += " · "+s.methodologyText;
+
   details.append(detailsLabel,detailsText);main.appendChild(details);
   const extraDetails=document.createElement("div");extraDetails.className="entry-extra-details";
   const extraKey=[s.symbol,s.side].join("|");
