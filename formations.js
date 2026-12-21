@@ -1594,6 +1594,72 @@ function evaluateEntrySetup(symbol,base){
  if(opposite){best.reason+=" · Есть конкурирующий сигнал "+opposite.side+" ("+opposite.formation+")";}
  return best;
 }
+
+/*
+ * Методический диагностический слой CryptoChart.
+ * Не создаёт торговый сигнал и не меняет действующие условия evaluateEntrySetup().
+ * Рассматривает только закрытые свечи и не использует будущие данные.
+ */
+function analyzeFormationMethodology({hourly,quarter,dailyDirection,hourlyDirection,side,entryPrice,levels,trendlines}){
+ const h=(hourly||[]).filter(x=>x.closed),q=(quarter||[]).filter(x=>x.closed);
+ const latest=q.at(-1),previous=q.at(-2);
+ if(h.length<12||q.length<8||!latest)return {state:"Недостаточно данных",confirmed:false,quality:0,reasons:[],contradictions:["Недостаточно закрытых свечей для методической оценки."],phase:"Не определена",falseBreak:{state:"none"}};
+ const isLong=side==="LONG",direction=isLong?1:-1,reference=Number(entryPrice)||latest.c;
+ const nearest=(levels||[]).filter(x=>Number.isFinite(x.price)&&x.price>0&&((isLong&&x.price>reference)||(!isLong&&x.price<reference)))
+  .sort((a,b)=>Math.abs(a.price-reference)-Math.abs(b.price-reference))[0]||null;
+ const opposing= (levels||[]).filter(x=>Number.isFinite(x.price)&&x.price>0&&((isLong&&x.price<reference)||(!isLong&&x.price>reference)));
+ const roomPercent=nearest?Math.abs(nearest.price-reference)/reference*100:null;
+ const zone=(levels||[]).filter(x=>Number.isFinite(x.zoneLower)&&Number.isFinite(x.zoneUpper)&&reference>=x.zoneLower&&reference<=x.zoneUpper);
+ const trendAligned=(trendlines||[]).some(x=>x.type===(isLong?"Восходящая":"Нисходящая")&&x.near);
+ const trendOpposed=(trendlines||[]).some(x=>x.type===(isLong?"Нисходящая":"Восходящая")&&x.near);
+ const sameHourly=hourlyDirection===(isLong?"Восходящий":"Нисходящий");
+ const sameDaily=dailyDirection===(isLong?"Восходящий":"Нисходящий");
+ const reasons=[],contradictions=[];
+ if(zone.length)reasons.push("Цена находится в рабочей зоне уровня.");
+ if(trendAligned)reasons.push("Есть близкая трендовая 15m по направлению сценария.");
+ if(sameHourly)reasons.push("Часовая структура направлена в сторону сценария.");
+ if(sameDaily)reasons.push("Дневной контекст совпадает с направлением сценария.");
+ if(nearest)reasons.push("Ближайшее препятствие: "+nearest.kind+" "+price(nearest.price)+" ("+roomPercent.toFixed(2)+"%).");
+ else reasons.push("Ближайшее препятствие по доступным уровням не определено.");
+ if(trendOpposed)contradictions.push("Ближайшая трендовая 15m направлена против сценария.");
+ if(hourlyDirection===(isLong?"Нисходящий":"Восходящий"))contradictions.push("Часовой контекст направлен против сценария.");
+ if(dailyDirection===(isLong?"Нисходящий":"Восходящий"))contradictions.push("Дневной контекст направлен против сценария (контекст, не самостоятельный запрет).");
+ if(nearest&&roomPercent<1)contradictions.push("До ближайшего сильного препятствия менее 1% — ограниченный запас хода.");
+ // Ложный пробой: выход за уровень закрытием и возврат на исходную сторону.
+ const boundary=opposing.sort((a,b)=>Math.abs(a.price-reference)-Math.abs(b.price-reference))[0]||null;
+ let falseBreak={state:"none",level:boundary?.price??null,direction:isLong?"up":"down",barsOutside:0};
+ if(boundary&&q.length>=3){
+  const level=boundary.price,lookback=q.slice(-8);
+  let outsideStart=-1,outsideCount=0,returned=false;
+  for(let i=0;i<lookback.length;i++){
+   const outside=isLong?lookback[i].c>level:lookback[i].c<level;
+   const back=isLong?lookback[i].c<=level:lookback[i].c>=level;
+   if(outside){if(outsideStart<0)outsideStart=i;outsideCount++;}
+   else if(outsideStart>=0&&back){returned=true;break;}
+  }
+  if(outsideStart>=0&&returned)falseBreak={state:outsideCount>1?"complex_false_break":"simple_false_break",level,direction:isLong?"up":"down",barsOutside:outsideCount};
+  else if(outsideStart>=0)falseBreak={state:"breakout_wait",level,direction:isLong?"up":"down",barsOutside:outsideCount};
+ }
+ // Приоритетная оценка фазы: импульс, последующая полочка, диапазон, трендовое движение.
+ const recent=q.slice(-8),ranges=recent.map(x=>x.h-x.l),avgRange=ranges.slice(0,-1).reduce((s,x)=>s+x,0)/Math.max(1,ranges.length-1);
+ const lastRange=latest.h-latest.l;
+ let phase="Переход / не определена";
+ if(avgRange>0&&lastRange>=avgRange*2.2)phase="Импульс";
+ else if(recent.length>=5){
+  const window=recent.slice(-5),width=(Math.max(...window.map(x=>x.h))-Math.min(...window.map(x=>x.l)))/Math.max(reference,1e-12);
+  const drift=Math.abs(window.at(-1).c-window[0].o)/Math.max(reference,1e-12);
+  if(width<=.025&&drift<=.012)phase="Проторговка / возможная полочка";
+  else if(window.at(-1).c>window[0].o&&window.at(-1).c>window[1].c)phase="Восходящее движение";
+  else if(window.at(-1).c<window[0].o&&window.at(-1).c<window[1].c)phase="Нисходящее движение";
+ }
+ if(falseBreak.state==="simple_false_break"||falseBreak.state==="complex_false_break")contradictions.push("Обнаружен возврат за границу после пробоя: "+(falseBreak.state==="simple_false_break"?"простой":"сложный")+" ложный пробой.");
+ if(falseBreak.state==="breakout_wait")contradictions.push("Выход за уровень есть, но возврат/повторное закрепление ещё не разрешили ситуацию.");
+ const alignment=(sameHourly?1:0)+(sameDaily?1:0)+(trendAligned?1:0);
+ const quality=Math.max(0,Math.min(100,35+alignment*12+(zone.length?10:0)+(nearest&&roomPercent>=2?8:0)-(trendOpposed?10:0)-(falseBreak.state.includes("false_break")?25:0)));
+ const confirmed=falseBreak.state==="none"&&alignment>=2&&(!nearest||roomPercent>=1);
+ return {state:confirmed?"Методически согласованный контекст":falseBreak.state!=="none"?"Ожидание разрешения пробоя":"Наблюдение",confirmed,quality,reasons,contradictions,phase,falseBreak,roomPercent,nearestObstacle:nearest?{price:nearest.price,kind:nearest.kind}:null,updatedAt:latest.t+900000};
+}
+
 function assessEntryFreshness(setup,currentPrice){
  const entry=Number(setup?.entryPrice),current=Number(currentPrice);
  if(!(entry>0&&current>0))return {status:"active",label:"Наблюдение продолжается",passed:[],testing:[]};
