@@ -376,29 +376,23 @@ async function restoreActiveEntrySetups(){
  return entryRestorePromise;
 }
 function detectHourlyTrendReversal(setup,hourlyBars){
- const bars=(hourlyBars||[]).filter(x=>x.closed);
- if(!setup||!Number.isFinite(setup.time)||bars.length<8)return null;
- const highs=pivots(bars,"h",true,Math.max(2,bars.length-180));
- const lows=pivots(bars,"l",false,Math.max(2,bars.length-180));
- if(highs.length<2||lows.length<2)return null;
- const latestHigh=highs.at(-1),previousHigh=highs.at(-2);
- const latestLow=lows.at(-1),previousLow=lows.at(-2);
- // Оба новых экстремума должны сформироваться уже после сигнала.
- if(bars[latestHigh.i].t<setup.time||bars[latestLow.i].t<setup.time)return null;
- const tolerance=0.001;
- if(setup.side==="LONG"){
-  // Сначала более низкий минимум, затем более низкий максимум.
-  if(latestLow.i>=latestHigh.i)return null;
-  if(latestLow.v>=previousLow.v*(1-tolerance))return null;
-  if(latestHigh.v>=previousHigh.v*(1-tolerance))return null;
-  return {reason:"Смена тренда по часовому графику",direction:"Вниз",bar:bars.at(-1)};
- }
- if(setup.side==="SHORT"){
-  // Сначала более высокий максимум, затем более высокий минимум.
-  if(latestHigh.i>=latestLow.i)return null;
-  if(latestHigh.v<=previousHigh.v*(1+tolerance))return null;
-  if(latestLow.v<=previousLow.v*(1+tolerance))return null;
-  return {reason:"Смена тренда по часовому графику",direction:"Вверх",bar:bars.at(-1)};
+ const bars=(hourlyBars||[]).filter(x=>x.closed&&Number.isFinite(x.c)&&Number.isFinite(x.t));
+ const level=Number(setup?.invalidationLevel??setup?.validityLevel);
+ if(!setup||!Number.isFinite(setup.time)||!Number.isFinite(level)||level<=0||bars.length<2)return null;
+ // Отмена привязана к исходной зелёной линии invalidationLevel,
+ // а не к динамически пересчитываемой зоне защиты.
+ const afterSignal=bars.filter(bar=>bar.t>=setup.time);
+ if(afterSignal.length<1)return null;
+ const firstIndex=bars.findIndex(bar=>bar.t>=setup.time);
+ if(firstIndex<=0)return null;
+ for(let i=firstIndex;i<bars.length;i++){
+  const previous=bars[i-1],bar=bars[i];
+  if(setup.side==="LONG"&&previous.c>=level&&bar.c<level){
+   return {reason:"Смена тренда: часовая свеча закрылась ниже уровня отмены",direction:"Вниз",bar,level};
+  }
+  if(setup.side==="SHORT"&&previous.c<=level&&bar.c>level){
+   return {reason:"Смена тренда: часовая свеча закрылась выше уровня отмены",direction:"Вверх",bar,level};
+  }
  }
  return null;
 }
@@ -2080,13 +2074,18 @@ function analyze(symbol,force=false){
   previousSetup.invalidated=true;
   previousSetup.completionReason=reversal.reason;
   previousSetup.completionDirection=reversal.direction;
+  previousSetup.completionLevel=reversal.level;
   previousSetup.invalidatedAt=reversal.bar.t+3600000;
   previousSetup.entryStatus="invalidated";
   previousSetup.entryStatusLabel=reversal.reason;
   persistEntryScenarioInvalidation(previousSetup,reversal.bar);
   entrySetups.delete(symbol);
  }
- let tracked=previousSetup?.invalidated?null:(candidate||previousSetup);
+ // После отмены прежнего направления допускаем только новый противоположный сетап.
+ const nextCandidate=reversal
+  ?(setup&&setup.side!==previousSetup.side?setup:null)
+  :candidate;
+ let tracked=previousSetup?.invalidated&&!reversal?null:(nextCandidate||(!reversal?previousSetup:null));
  // Older persisted entry snapshots may predate falseBreak diagnostics.
  // Rebuild the panel state from the latest closed 15m candles after restore.
  if(tracked&&!tracked.falseBreak){
@@ -2123,19 +2122,19 @@ function analyze(symbol,force=false){
   tracked.falseBreak=fb;
   tracked.falseBreakAssessment=fb.label+": "+fb.detail;
  }
- if(candidate&&!(previousSetup?.invalidated)){
-  candidate.invalidated=false;
-  const sameSignal=previousSetup&&previousSetup.side===candidate.side&&previousSetup.formation===candidate.formation&&
-   (Number.isFinite(previousSetup.level)&&Number.isFinite(candidate.level)
-    ?Math.abs(previousSetup.level-candidate.level)/Math.max(previousSetup.level,1e-12)<=.006
-    :Math.abs(previousSetup.entryPrice-candidate.entryPrice)/Math.max(previousSetup.entryPrice,1e-12)<=.006);
+ if(nextCandidate&&(!previousSetup?.invalidated||reversal)){
+  nextCandidate.invalidated=false;
+  const sameSignal=previousSetup&&!reversal&&previousSetup.side===nextCandidate.side&&previousSetup.formation===nextCandidate.formation&&
+   (Number.isFinite(previousSetup.level)&&Number.isFinite(nextCandidate.level)
+    ?Math.abs(previousSetup.level-nextCandidate.level)/Math.max(previousSetup.level,1e-12)<=.006
+    :Math.abs(previousSetup.entryPrice-nextCandidate.entryPrice)/Math.max(previousSetup.entryPrice,1e-12)<=.006);
   if(sameSignal){
-   candidate.time=previousSetup.time;
-   candidate.entryPrice=previousSetup.entryPrice;
+   nextCandidate.time=previousSetup.time;
+   nextCandidate.entryPrice=previousSetup.entryPrice;
   }
-  entrySetups.set(symbol,candidate);
-  tracked=candidate;
-  publishEntrySignal(candidate);
+  entrySetups.set(symbol,nextCandidate);
+  tracked=nextCandidate;
+  publishEntrySignal(nextCandidate);
  }
  if(tracked){
   // Rehydrate older Supabase snapshots with the current diagnostic rules.
