@@ -402,6 +402,36 @@ function detectHourlyTrendReversal(setup,hourlyBars){
  }
  return null;
 }
+async function persistEntryProtectionUpdate(setup){
+ const client=window.cryptoChartSupabase;
+ if(!client||!setup||!entryUserId)return;
+ const protection=setup.protection||null;
+ const signature=JSON.stringify({
+  price:protection?.price??null,source:protection?.source??null,
+  risk:setup.protectionRiskPercent??null,room:setup.roomMinPercent??null,
+  obstacles:(setup.obstaclePrices||[]).map(x=>[x.zoneLower,x.zoneUpper,x.source,x.touches,x.rejections])
+ });
+ if(setup._protectionPersistKey===signature)return;
+ setup._protectionPersistKey=signature;
+ try{
+  const snapshot=JSON.parse(JSON.stringify(setup));
+  const {error}=await client.from("entry_signal_events").update({
+   invalidation_level:protection?.price??null,
+   protection_risk_percent:setup.protectionRiskPercent??null,
+   room_min_percent:setup.roomMinPercent??null,
+   entry_snapshot:snapshot
+  }).eq("user_id",entryUserId)
+   .eq("symbol",setup.symbol)
+   .eq("side",setup.side)
+   .eq("formation",setup.formation)
+   .eq("signal_time",new Date(setup.time).toISOString())
+   .eq("scenario_status","active");
+  if(error)throw error;
+ }catch(error){
+  setup._protectionPersistKey=null;
+  console.warn("Entry protection update failed:",setup.symbol,error);
+ }
+}
 async function persistEntryScenarioInvalidation(setup,candle){
  const client=window.cryptoChartSupabase;
  if(!client||!setup||!candle)return;
@@ -2151,6 +2181,38 @@ function analyze(symbol,force=false){
  if(tracked){
   tracked.btcCorrelation=calculateBtcCorrelation(symbol,base);
   const assetHourly=aggregate(base,3600000).filter(x=>x.closed),asset15m=aggregate(base,900000).filter(x=>x.closed);
+  // Пересчитываем защиту каждой активной карточки по актуальным закрытым 1H и D свечам.
+  const protectionContext=buildEntryLevelContext(assetHourly,dailyHistory.get(symbol)||[]);
+  const updatedProtection=protectionContext.protectionFor(tracked.side,tracked.entryPrice);
+  const updatedObstacles=protectionContext.nearestZones(tracked.side,tracked.entryPrice)
+   .filter(x=>x.distancePercent<=100);
+  const nearestObstacles=updatedObstacles.slice(0,3);
+  tracked.protection=updatedProtection;
+  tracked.invalidationLevel=updatedProtection?.price??null;
+  tracked.protectionRiskPercent=updatedProtection?.distancePercent??null;
+  tracked.protectionDistanceStatus=tracked.protectionRiskPercent==null?"Не найден"
+   :tracked.protectionRiskPercent<=5?"Близкий"
+   :tracked.protectionRiskPercent<=25?"Удалённый":"Слишком удалённый";
+  tracked.obstaclePrices=updatedObstacles.map(x=>({
+   price:tracked.side==="LONG"?x.zoneLower:x.zoneUpper,
+   zoneLower:x.zoneLower,zoneUpper:x.zoneUpper,source:x.source,
+   touches:x.touches,touches1h:x.touches1h,touchesD:x.touchesD,
+   approaches:x.approaches,rejections:x.rejections,
+   distancePercent:x.distancePercent,
+   hourlyZones:x.hourlyZones||[],dailyZones:x.dailyZones||[]
+  }));
+  tracked.roomMinPercent=nearestObstacles.length?nearestObstacles[0].distancePercent:null;
+  tracked.roomAvgPercent=nearestObstacles.length
+   ?nearestObstacles.reduce((sum,x)=>sum+x.distancePercent,0)/nearestObstacles.length:null;
+  tracked.roomMaxPercent=nearestObstacles.length?nearestObstacles[nearestObstacles.length-1].distancePercent:null;
+  tracked.obstacleCount=nearestObstacles.length;
+  const protectionSignature=JSON.stringify({
+   price:tracked.protection?.price??null,source:tracked.protection?.source??null,
+   risk:tracked.protectionRiskPercent??null,room:tracked.roomMinPercent??null,
+   obstacles:tracked.obstaclePrices.map(x=>[x.zoneLower,x.zoneUpper,x.source,x.touches,x.rejections])
+  });
+  if(tracked._protectionPersistKey!==protectionSignature)persistEntryProtectionUpdate(tracked);
+
   const assetReference=tracked.currentPrice??asset15m.at(-1)?.c;
   const btcBars=history.get("BTCUSDT")||[],btcHourly=aggregate(btcBars,3600000).filter(x=>x.closed),btc15m=aggregate(btcBars,900000).filter(x=>x.closed);
   const btcReference=btcBars.filter(x=>x.closed).at(-1)?.c;
