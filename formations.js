@@ -4,6 +4,7 @@ const TFS=[["5m",300000],["15m",900000],["30m",1800000],["1h",3600000],["2h",720
 const LIMIT=1000, BASE=300000, history=new Map(), signals=[], lastRun=new Map(), emitted=new Map(), sockets=[];
 const quoteVolumes=new Map(), dailyHistory=new Map(), livePrices=new Map();
 const expandedEntryDetails=new Set(), entryDiagnosticsBySymbol=new Map();
+let entryScanUniverse=new Set();
 let livePriceRefreshBusy=false, livePriceTimer=null,restPausedUntil=0;
 let binanceQueue=Promise.resolve(),lastBinanceRequestAt=0;
 let symbols=[], started=false, seeding=false, generation=0, reconnectTimer=null, volumeRefreshBusy=false, entryRenderTimer=null, entryRefreshBusy=false, formationRenderTimer=null, restPaused=false, streamHealthTimer=null, streamRecoveryBusy=false, lastStreamRecoveryAt=0;
@@ -1528,7 +1529,7 @@ function updateEntryProgress(setup,closed15m){
 }
 function renderEntryDiagnostics(){
  const node=$("entriesDiagnostics");if(!node)return;
- const rows=[...entryDiagnosticsBySymbol.values()];
+ const rows=[...entryDiagnosticsBySymbol.values()].filter(x=>!entryScanUniverse.size||entryScanUniverse.has(x.symbol));
  const counts={history:0,noZone:0,noConsolidation:0,volume:0,confirmation:0,signals:0};
  for(const d of rows){
   if(d.reason==="Недостаточно истории 5m"||d.reason==="Недостаточно закрытых свечей 1H / 15m")counts.history++;
@@ -1538,9 +1539,9 @@ function renderEntryDiagnostics(){
   else if(d.reason.startsWith("Объём ниже"))counts.volume++;
   else counts.confirmation++;
  }
- const checked=rows.length,total=symbols.length;
+ const checked=rows.length,total=entryScanUniverse.size||symbols.length,excluded=Math.max(0,symbols.length-total);
  const latest=rows.filter(x=>x.candidates>0).slice(0,5).map(x=>x.symbol+" ("+x.formations.join(", ")+")");
- node.textContent="Диагностика: проверено "+checked+" / "+total+" пар · кандидаты: "+counts.signals+
+ node.textContent="Диагностика: проверено "+checked+" / "+total+" ликвидных пар (из "+symbols.length+" · ниже 10 млн исключено: "+excluded+") · кандидаты: "+counts.signals+
   " · нет сильной зоны: "+counts.noZone+" · нет проторговки у зоны: "+counts.noConsolidation+
   " · объём ниже порога: "+counts.volume+" · ожидают подтверждения: "+counts.confirmation+
   (counts.history?" · недостаточно истории: "+counts.history:"")+
@@ -2320,9 +2321,10 @@ async function seed(){
    const value=Number(item.quoteVolume);
    if(item.symbol&&Number.isFinite(value))quoteVolumes.set(item.symbol,value);
   }
-  // Для точек входа анализируем весь переданный список контрактов.
-  // Ликвидность остаётся справочной метрикой и не исключает пары из покрытия.
-  seedSymbols=symbols.filter(symbol=>liquid.has(symbol)&&(history.get(symbol)||[]).filter(x=>x.closed).length<120);
+  // Точки входа анализируем только по контрактам с суточным оборотом от 10 млн USDT.
+  // BTCUSDT сохраняем в контексте независимо от оборота.
+  entryScanUniverse=new Set(symbols.filter(symbol=>liquid.has(symbol)||symbol==="BTCUSDT"));
+  seedSymbols=[...entryScanUniverse].filter(symbol=>(history.get(symbol)||[]).filter(x=>x.closed).length<120);
   if(symbols.includes("BTCUSDT"))seedSymbols=["BTCUSDT",...seedSymbols.filter(symbol=>symbol!=="BTCUSDT")];
   status("История: подготовлено "+seedSymbols.length+" из "+symbols.length+" пар. Загрузка выполняется последовательно с учётом лимитов Binance.");
  }catch(error){
