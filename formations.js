@@ -378,6 +378,28 @@ async function restoreActiveEntrySetups(){
 function detectHourlyTrendReversal(setup,hourlyBars){
  const bars=(hourlyBars||[]).filter(x=>x.closed&&Number.isFinite(x.c)&&Number.isFinite(x.t));
  const level=Number(setup?.invalidationLevel??setup?.validityLevel);
+ // Временная адресная диагностика BANKUSDT: покажет, какой именно параметр
+ // мешает отмене LONG, без повторения одинаковых сообщений на каждом пересчёте.
+ if(setup?.symbol==="BANKUSDT"){
+  const latest=bars.at(-1)||null,firstIndex=bars.findIndex(bar=>bar.t+3600000>setup.time);
+  const entry=Number(setup.entryPrice);
+  const diag={
+   symbol:setup.symbol,side:setup.side,signalTime:setup.time,
+   entryPrice:Number.isFinite(entry)?entry:null,
+   invalidationLevel:Number.isFinite(level)?level:null,
+   validityLevel:setup.validityLevel??null,
+   hourlyBarsCount:bars.length,firstIndex,
+   latestClosed1h:latest?{time:latest.t,close:latest.c}:null,
+   latestIsBelowInvalidation:Number.isFinite(level)&&latest?latest.c<level:null,
+   expectedLongInvalidation:setup.side==="LONG"&&Number.isFinite(entry)&&Number.isFinite(level)&&latest
+    ?{entryAtOrAboveLevel:entry>=level,closeBelowLevel:latest.c<level}:null
+  };
+  const signature=JSON.stringify(diag);
+  if(setup._invalidationDiagSignature!==signature){
+   setup._invalidationDiagSignature=signature;
+   console.warn("[CryptoChart][ENTRY INVALIDATION DIAGNOSTIC]",diag);
+  }
+ }
  if(!setup||!Number.isFinite(setup.time)||!Number.isFinite(level)||level<=0||bars.length<2)return null;
  // Отмена привязана к исходной зелёной линии invalidationLevel,
  // а не к динамически пересчитываемой зоне защиты.
