@@ -1565,7 +1565,7 @@ function renderEntrySetups(){
   const progressText=progress
    ?" · Наблюдение: "+progress.bars+" закрытых 15m · MAE "+progress.maePercent.toFixed(2)+"% · MFE "+progress.mfePercent.toFixed(2)+"%"+(progress.minutesToRetest!=null?" · до ретеста "+progress.minutesToRetest+" мин.":"")
    :"";
-  const reason=s.reason+(hasFreshness?" · Текущая цена: "+price(s.currentPrice)+" · Отклонение: "+s.entryDeviationPercent.toFixed(2)+"%":"")+(s.diagnosticText?" · "+s.diagnosticText:"")+progressText+" · Сигналу: "+ageMinutes+" мин.";
+  const reason=s.reason+(hasFreshness?" · Текущая цена: "+price(s.currentPrice)+" · Отклонение: "+s.entryDeviationPercent.toFixed(2)+"%":"")+(s.diagnosticText?" · "+s.diagnosticText:"")+" · Контроль завершения: смена тренда по часовому графику (1H)"+progressText+" · Сигналу: "+ageMinutes+" мин.";
   const currentReference=Number.isFinite(s.currentPrice)?s.currentPrice:s.entryPrice;
   const classifyObstacle=x=>{
    if(!Number.isFinite(currentReference)||currentReference<=0)return "unknown";
