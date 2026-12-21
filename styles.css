@@ -1111,6 +1111,7 @@ select:focus {
 .entries-heading h2 { margin: 0 0 5px; font-size: 17px; }
 .entries-heading span, .entries-summary { color: var(--muted); font-size: 12px; }
 .entries-summary { margin: 14px 0 10px; }
+.entries-diagnostics-summary { margin: 0 0 12px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2); color: var(--muted); font-size: 11px; line-height: 1.5; }
 .entries-table-wrap { width: 100%; overflow: visible; border: 0; }
 .entries-table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: separate; border-spacing: 0 10px; font-size: 12px; }
 .entries-table thead { display: none; }
