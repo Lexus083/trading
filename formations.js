@@ -381,10 +381,24 @@ function detectHourlyTrendReversal(setup,hourlyBars){
  if(!setup||!Number.isFinite(setup.time)||!Number.isFinite(level)||level<=0||bars.length<2)return null;
  // Отмена привязана к исходной зелёной линии invalidationLevel,
  // а не к динамически пересчитываемой зоне защиты.
- // Учитываем часовую свечу, которая закрылась уже после времени сигнала,
- // даже если её время открытия было раньше самого сигнала.
+ // Если сигнал старше доступной истории (например, сигналу 101 час,
+ // а в памяти только последние 1000 свечей 5m = около 83 часов),
+ // переходную свечу после сигнала уже невозможно восстановить.
+ // В таком случае используем исходную сторону входа и последнюю закрытую 1H:
+ // LONG был выше уровня, SHORT — ниже. Закрытие по другую сторону означает,
+ // что уровень отмены уже пройден, даже если сама свеча пересечения вне истории.
  const firstIndex=bars.findIndex(bar=>bar.t+3600000>setup.time);
- if(firstIndex<=0)return null;
+ if(firstIndex===0){
+  const latest=bars.at(-1),entry=Number(setup.entryPrice);
+  if(setup.side==="LONG"&&Number.isFinite(entry)&&entry>=level&&latest.c<level){
+   return {reason:"Смена тренда: последняя закрытая часовая свеча ниже уровня отмены (свеча пересечения вне загруженной истории)",direction:"Вниз",bar:latest,level};
+  }
+  if(setup.side==="SHORT"&&Number.isFinite(entry)&&entry<=level&&latest.c>level){
+   return {reason:"Смена тренда: последняя закрытая часовая свеча выше уровня отмены (свеча пересечения вне загруженной истории)",direction:"Вверх",bar:latest,level};
+  }
+  return null;
+ }
+ if(firstIndex<0)return null;
  for(let i=firstIndex;i<bars.length;i++){
   const previous=bars[i-1],bar=bars[i];
   if(setup.side==="LONG"&&previous.c>=level&&bar.c<level){
