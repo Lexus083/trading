@@ -1614,9 +1614,9 @@ function analyzeFormationMethodology({hourly,quarter,dailyDirection,hourlyDirect
  const latest=q.at(-1),previous=q.at(-2);
  if(h.length<12||q.length<8||!latest)return {state:"Недостаточно данных",confirmed:false,quality:0,reasons:[],contradictions:["Недостаточно закрытых свечей для методической оценки."],phase:"Не определена",falseBreak:{state:"none"}};
  const isLong=side==="LONG",direction=isLong?1:-1,reference=Number(entryPrice)||latest.c;
- const nearest=(levels||[]).filter(x=>Number.isFinite(x.price)&&x.price>0&&((isLong&&x.price>reference)||(!isLong&&x.price<reference)))
+ const aheadLevels=(levels||[]).filter(x=>Number.isFinite(x.price)&&x.price>0&&((isLong&&x.price>reference)||(!isLong&&x.price<reference)));\n const nearest=aheadLevels
   .sort((a,b)=>Math.abs(a.price-reference)-Math.abs(b.price-reference))[0]||null;
- const opposing= (levels||[]).filter(x=>Number.isFinite(x.price)&&x.price>0&&((isLong&&x.price<reference)||(!isLong&&x.price>reference)));
+ const opposing= (levels||[]).filter(x=>Number.isFinite(x.price)&&x.price>0&&((isLong&&x.price>reference)||(!isLong&&x.price<reference)));
  const roomPercent=nearest?Math.abs(nearest.price-reference)/reference*100:null;
  const zone=(levels||[]).filter(x=>Number.isFinite(x.zoneLower)&&Number.isFinite(x.zoneUpper)&&reference>=x.zoneLower&&reference<=x.zoneUpper);
  const trendAligned=(trendlines||[]).some(x=>x.type===(isLong?"Восходящая":"Нисходящая")&&x.near);
