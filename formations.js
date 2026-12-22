@@ -1221,6 +1221,73 @@ function buildEntryLevelContext(hourlySource,dailySource){
  return {strengthLevels,nearestZones,protectionFor};
 }
 
+/*
+ * Единая проверка ложного пробоя по правилам урока 5.
+ * Используются только закрытые часовые свечи. LONG/SHORT зеркальны.
+ */
+function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null){
+ const bars=(source||[]).filter(x=>x&&x.closed&&[x.o,x.h,x.l,x.c,x.v].every(Number.isFinite));
+ const isLong=side==="LONG",validLevel=Number.isFinite(level)&&level>0;
+ const empty={state:"waiting",type:"none",confirmed:false,level:validLevel?level:null,barsOutside:0,volumeRatio:null,label:"Ожидание проверки 1H",detail:"Недостаточно признаков ложного пробоя на закрытых часовых свечах."};
+ if(!validLevel||bars.length<3)return empty;
+ const lower=Number.isFinite(zoneLower)?zoneLower:level;
+ const upper=Number.isFinite(zoneUpper)?zoneUpper:level;
+ const recent=bars.slice(-14),avgVolume=recent.slice(0,-1).reduce((sum,x)=>sum+x.v,0)/Math.max(1,recent.length-1);
+ const volumeRatio=avgVolume>0?recent.at(-1).v/avgVolume:null;
+ const crossedBody=bar=>Math.min(bar.o,bar.c)<=level&&Math.max(bar.o,bar.c)>=level;
+ let piercingRun=0,maxPiercingRun=0;
+ for(const bar of recent){piercingRun=crossedBody(bar)?piercingRun+1:0;maxPiercingRun=Math.max(maxPiercingRun,piercingRun);}
+ if(maxPiercingRun>=3)return {state:"level_invalid",type:"none",confirmed:false,level,barsOutside:0,volumeRatio,label:"Уровень утратил актуальность",detail:"Три часовые свечи подряд прошили уровень телами. По правилу урока уровень больше не используется для распознавания ложного пробоя.",piercingBars:maxPiercingRun};
+ const beyond=bar=>isLong?bar.h>upper:bar.l<lower;
+ const closesBeyond=bar=>isLong?bar.c>upper:bar.c<lower;
+ const closesBack=bar=>isLong?bar.c<=lower:bar.c>=upper;
+ const bodyCenterBeyond=bar=>(bar.o+bar.c)/2>level===isLong;
+ const elevated=ratio=>Number.isFinite(ratio)&&ratio>1.2;
+ // Простой ЛП: один глубокий теневой прокол с возвратом в той же свече.
+ for(let i=recent.length-1;i>=0;i--){
+  const bar=recent[i],range=Math.max(bar.h-bar.l,1e-12);
+  const penetration=isLong?bar.h-upper:lower-bar.l;
+  const wick=isLong?bar.h-Math.max(bar.o,bar.c):Math.min(bar.o,bar.c)-bar.l;
+  if(beyond(bar)&&closesBack(bar)&&penetration>0&&wick>0){
+   const ratio=avgVolume>0?bar.v/avgVolume:null;
+   if(elevated(ratio))return {state:"false",type:"simple_false_break",confirmed:true,level,barsOutside:1,volumeRatio:ratio,label:"Простой ложный пробой подтверждён",detail:"Часовая свеча глубоко проколола уровень тенью, закрылась обратно, объём повышен.",pattern:"one_candle_wick"};
+  }
+ }
+ // Простой ЛП: первая часовая свеча закрылась за уровнем, следующая вернулась.
+ for(let i=recent.length-2;i>=0;i--){
+  const first=recent[i],back=recent[i+1];
+  if(closesBeyond(first)&&closesBack(back)){
+   const ratio=avgVolume>0?(first.v+back.v)/(2*avgVolume):null;
+   if(elevated(ratio))return {state:"false",type:"simple_false_break",confirmed:true,level,barsOutside:1,volumeRatio:ratio,label:"Простой ложный пробой подтверждён",detail:"После часового закрытия за уровнем следующая часовая свеча вернулась обратно; объём повышен.",pattern:"two_candle_return"};
+   return {state:"return_pending",type:"simple_false_break",confirmed:false,level,barsOutside:1,volumeRatio:ratio,label:"Возврат без объёмного подтверждения",detail:"Выход и возврат на 1H есть, но повышенный объём не подтверждён."};
+  }
+ }
+ // Сложный ЛП: проторговка за уровнем 4–10 часов, возврат и новая проторговка с исходной стороны.
+ for(let start=0;start<recent.length-5;start++){
+  for(let count=4;count<=10&&start+count<recent.length;count++){
+   const outside=recent.slice(start,start+count);
+   const outsideBodies=outside.filter(bodyCenterBeyond).length;
+   const crossings=outside.filter(crossedBody).length;
+   const longestCrossingRun=(()=>{let run=0,max=0;for(const b of outside){run=crossedBody(b)?run+1:0;max=Math.max(max,run);}return max;})();
+   if(outsideBodies<Math.ceil(count*.5)||longestCrossingRun>2)continue;
+   const returnBar=recent[start+count];
+   if(!returnBar||!closesBack(returnBar))continue;
+   const after=recent.slice(start+count+1);
+   if(after.length<2)continue;
+   const originalSideBars=after.filter(b=>isLong?b.c<lower:b.c>upper).length;
+   if(originalSideBars<2)continue;
+   const volume=outside.reduce((sum,b)=>sum+b.v,0)/outside.length;
+   const ratio=avgVolume>0?volume/avgVolume:null;
+   if(!elevated(ratio))continue;
+   return {state:"false",type:"complex_false_break",confirmed:true,level,barsOutside:count,volumeRatio:ratio,label:"Сложный ложный пробой подтверждён",detail:"После пробоя сформировалась проторговка за уровнем ("+count+" часовых свечей), затем цена вернулась и закрепилась с исходной стороны. Объём повышен.",pattern:"phase_switch_and_return",bodyCrossings:crossings};
+  }
+ }
+ const last=recent.at(-1);
+ if(recent.some(closesBeyond)&&!closesBack(last))return {state:"held",type:"breakout_wait",confirmed:false,level,barsOutside:recent.filter(closesBeyond).length,volumeRatio,label:"Пробой ещё удерживается",detail:"Цена остаётся за уровнем; признаков завершённого ложного пробоя пока нет."};
+ if(recent.some(closesBack)&&recent.some(beyond))return {state:"return_pending",type:"return_pending",confirmed:false,level,barsOutside:recent.filter(closesBeyond).length,volumeRatio,label:"Возврат требует подтверждения",detail:"Возврат за уровень произошёл, но восстановление прежней фазы и проторговка с исходной стороны ещё не подтверждены."};
+ return {...empty,level,volumeRatio};
+}
+
 function evaluateEntrySetup(symbol,base){
  const closed=base.filter(x=>x.closed);
  if(closed.length<120)return null;
@@ -1509,50 +1576,10 @@ function evaluateEntrySetup(symbol,base){
 
   const zoneLower=Number.isFinite(c.levelLower)?c.levelLower:c.level;
   const zoneUpper=Number.isFinite(c.levelUpper)?c.levelUpper:c.level;
-  const recentBreakBars=quarter.slice(-8);
-  const falseBreak={breakoutDetected:false,returnDetected:false,recoveryDetected:false,state:"waiting",label:"Ожидание пробоя",detail:"В последних 8 закрытых свечах 15m пробой зоны не обнаружен."};
-  if(Number.isFinite(zoneLower)&&Number.isFinite(zoneUpper)&&recentBreakBars.length){
-   const isBreakClose=bar=>c.side==="LONG"
-    ?bar.c>zoneUpper*1.0015
-    :bar.c<zoneLower*.9985;
-   const isBackAcross=bar=>c.side==="LONG"
-    ?bar.c<=zoneUpper
-    :bar.c>=zoneLower;
-   // Проверяем последний пробой, чтобы не смешивать его с более старым возвратом.
-   let breakoutIndex=-1;
-   for(let i=0;i<recentBreakBars.length;i++){
-    if(isBreakClose(recentBreakBars[i]))breakoutIndex=i;
-   }
-   if(breakoutIndex>=0){
-    falseBreak.breakoutDetected=true;
-    const afterBreak=recentBreakBars.slice(breakoutIndex+1);
-    const returnIndex=afterBreak.findIndex(isBackAcross);
-    if(returnIndex<0){
-     falseBreak.state="held";
-     falseBreak.label="Пробой удерживается";
-     falseBreak.detail="После пробоя закрытия за границей зоны сохраняются.";
-    }else{
-     falseBreak.returnDetected=true;
-     const afterReturn=afterBreak.slice(returnIndex+1);
-     const recovered=afterReturn.some(isBreakClose);
-     const latest=recentBreakBars.at(-1);
-     if(recovered){
-      falseBreak.recoveryDetected=true;
-      falseBreak.state="recovered";
-      falseBreak.label="Возврат с восстановлением";
-      falseBreak.detail="После возврата за уровень цена повторно закрылась за границей пробоя.";
-     }else if(isBackAcross(latest)){
-      falseBreak.state="false";
-      falseBreak.label="Ложный пробой подтверждён";
-      falseBreak.detail="Последняя закрытая свеча 15m осталась обратно за границей зоны.";
-     }else{
-      falseBreak.state="return_pending";
-      falseBreak.label="Возврат без подтверждения";
-      falseBreak.detail="Возврат за уровень произошёл, повторное закрепление пробоя пока не подтверждено.";
-     }
-    }
-   }
-  }
+  const falseBreak=analyzeFalseBreak1H(hourly,c.level,c.side,zoneLower,zoneUpper);
+  falseBreak.breakoutDetected=falseBreak.type!=="none"&&falseBreak.type!=="simple_false_break"&&falseBreak.type!=="complex_false_break";
+  falseBreak.returnDetected=falseBreak.state==="false"||falseBreak.state==="return_pending";
+  falseBreak.recoveryDetected=false;
   c.falseBreak= falseBreak;
   c.falseBreakAssessment=falseBreak.label+": "+falseBreak.detail;
   c.diagnosticText="1H: "+c.hourlyContextAssessment+" · Подход: "+c.approachAssessment+" · "+c.falseBreakAssessment;
@@ -1561,6 +1588,7 @@ function evaluateEntrySetup(symbol,base){
   const positives=[],conflicts=[],watch=[];
   c.methodology=analyzeFormationMethodology({
    hourly,quarter,dailyDirection,hourlyDirection,side:c.side,entryPrice:c.entryPrice,
+   level:c.level,levelLower:c.levelLower,levelUpper:c.levelUpper,
    levels:[...supports.map(x=>({...x,kind:"Поддержка"})),...resistances.map(x=>({...x,kind:"Сопротивление"}))],trendlines
   });
   positives.push(...(c.methodology.reasons||[]));
@@ -1588,7 +1616,7 @@ function evaluateEntrySetup(symbol,base){
   if(c.entryManipulation?.state==="candidate")watch.push("Возможна манипуляция точкой входа: цена остановилась до сильной зоны; проверить BTC и реакцию на проторговку");
    c.methodology=analyzeFormationMethodology({
    hourly,quarter,dailyDirection,hourlyDirection,side:c.side,
-   entryPrice:c.entryPrice,
+   entryPrice:c.entryPrice,level:c.level,levelLower:c.levelLower,levelUpper:c.levelUpper,
    levels:[...supports.map(x=>({...x,kind:"Поддержка"})),...resistances.map(x=>({...x,kind:"Сопротивление"}))],
    trendlines
   });
@@ -1621,7 +1649,7 @@ function evaluateEntrySetup(symbol,base){
  * Не создаёт торговый сигнал и не меняет действующие условия evaluateEntrySetup().
  * Рассматривает только закрытые свечи и не использует будущие данные.
  */
-function analyzeFormationMethodology({hourly,quarter,dailyDirection,hourlyDirection,side,entryPrice,levels,trendlines}){
+function analyzeFormationMethodology({hourly,quarter,dailyDirection,hourlyDirection,side,entryPrice,level,levelLower,levelUpper,levels,trendlines}){
  const h=(hourly||[]).filter(x=>x.closed),q=(quarter||[]).filter(x=>x.closed);
  const latest=q.at(-1);
  if(h.length<12||q.length<8||!latest)return {state:"Недостаточно данных",confirmed:false,quality:0,reasons:[],contradictions:["Недостаточно закрытых свечей для методической оценки."],phase:"Не определена",falseBreak:{state:"none"}};
@@ -1646,21 +1674,9 @@ function analyzeFormationMethodology({hourly,quarter,dailyDirection,hourlyDirect
  if(hourlyDirection===(isLong?"Нисходящий":"Восходящий"))contradictions.push("Часовой контекст направлен против сценария.");
  if(dailyDirection===(isLong?"Нисходящий":"Восходящий"))contradictions.push("Дневная структура направлена против сценария (контекст, не самостоятельный запрет).");
  if(nearest&&roomPercent<1)contradictions.push("До ближайшего сильного препятствия менее 1% — ограниченный запас хода.");
- // Проверяем именно пробой уровня в сторону сценария и последующий возврат.
- const boundary=(levels||[]).filter(x=>Number.isFinite(x.price)&&x.price>0&&(isLong?x.price>reference:x.price<reference))
-  .sort((a,b)=>Math.abs(a.price-reference)-Math.abs(b.price-reference))[0]||null;
- let falseBreak={state:"none",level:boundary?.price??null,barsOutside:0};
- if(boundary&&q.length>=3){
-  const lookback=q.slice(-8),level=boundary.price;
-  let seenBreak=false,outsideCount=0,returned=false;
-  for(const bar of lookback){
-   const outside=isLong?bar.c>level:bar.c<level;
-   if(outside){seenBreak=true;outsideCount++;}
-   else if(seenBreak){returned=true;break;}
-  }
-  if(seenBreak&&returned)falseBreak={state:outsideCount>1?"complex_false_break":"simple_false_break",level,barsOutside:outsideCount};
-  else if(seenBreak)falseBreak={state:"breakout_wait",level,barsOutside:outsideCount};
- }
+ // Та же единая часовая проверка, что используется в карточке.
+ const boundaryPrice=Number.isFinite(level)?level:null;
+ const falseBreak=analyzeFalseBreak1H(h,boundaryPrice,side,levelLower,levelUpper);
  // Фаза — характеристика последних закрытых 15m свечей, не самостоятельный сигнал.
  const recent=q.slice(-8),avgRange=recent.slice(0,-1).reduce((s,x)=>s+x.h-x.l,0)/Math.max(1,recent.length-1);
  const lastRange=latest.h-latest.l;
