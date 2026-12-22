@@ -1275,7 +1275,9 @@ function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null){
    const after=recent.slice(start+count+1);
    if(after.length<2)continue;
    const originalSideBars=after.filter(b=>isLong?b.c<lower:b.c>upper).length;
-   if(originalSideBars<2)continue;
+   const restoredConsecutively=after.some((bar,i)=>i>0&&
+    (isLong?bar.c<lower&&after[i-1].c<lower:bar.c>upper&&after[i-1].c>upper));
+   if(originalSideBars<2||!restoredConsecutively)continue;
    const volume=outside.reduce((sum,b)=>sum+b.v,0)/outside.length;
    const ratio=avgVolume>0?volume/avgVolume:null;
    if(!elevated(ratio))continue;
@@ -1286,6 +1288,18 @@ function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null){
  if(recent.some(closesBeyond)&&!closesBack(last))return {state:"held",type:"breakout_wait",confirmed:false,level,barsOutside:recent.filter(closesBeyond).length,volumeRatio,label:"Пробой ещё удерживается",detail:"Цена остаётся за уровнем; признаков завершённого ложного пробоя пока нет."};
  if(recent.some(closesBack)&&recent.some(beyond))return {state:"return_pending",type:"return_pending",confirmed:false,level,barsOutside:recent.filter(closesBeyond).length,volumeRatio,label:"Возврат требует подтверждения",detail:"Возврат за уровень произошёл, но восстановление прежней фазы и проторговка с исходной стороны ещё не подтверждены."};
  return {...empty,level,volumeRatio};
+}
+
+function analyzeFalseBreakContext1H(hourly,level,side,zoneLower,zoneUpper,trendlines=[]){
+ const horizontal=analyzeFalseBreak1H(hourly,level,side,zoneLower,zoneUpper);
+ const expectedType=side==="LONG"?"Нисходящая":"Восходящая";
+ const line=(trendlines||[]).find(x=>x.type===expectedType&&Number.isFinite(x.price)&&x.price>0);
+ const trendline=line?analyzeFalseBreak1H(hourly,line.price,side,line.price,line.price):null;
+ const candidates=[horizontal,trendline].filter(Boolean);
+ const priority={false:6,level_invalid:5,return_pending:4,held:3,waiting:1};
+ const selected=candidates.sort((a,b)=>(priority[b.state]||0)-(priority[a.state]||0))[0]||horizontal;
+ return {...selected,source:selected===trendline?"Трендовая 1H":"Горизонтальный уровень 1H",
+  horizontal,trendline};
 }
 
 function evaluateEntrySetup(symbol,base){
@@ -1303,6 +1317,7 @@ function evaluateEntrySetup(symbol,base){
  const trendMove=(trendBars[trendBars.length-1].c-trendBars[0].c)/trendBars[0].c;
  const hourlyDirection=trendMove>.004?"Восходящий":trendMove<-.004?"Нисходящий":"Боковой / нейтральный";
  const trendlines=detect15mTrendline(quarter);
+ const hourlyTrendlines=detect15mTrendline(hourly);
  const impulseZones=detectHourlyImpulseContext(hourly);
  const avgVol=quarter.slice(-21,-1).reduce((s,x)=>s+x.v,0)/20;
  const volumeRatio=avgVol>0?last.v/avgVol:1;
@@ -1576,7 +1591,7 @@ function evaluateEntrySetup(symbol,base){
 
   const zoneLower=Number.isFinite(c.levelLower)?c.levelLower:c.level;
   const zoneUpper=Number.isFinite(c.levelUpper)?c.levelUpper:c.level;
-  const falseBreak=analyzeFalseBreak1H(hourly,c.level,c.side,zoneLower,zoneUpper);
+  const falseBreak=analyzeFalseBreakContext1H(hourly,c.level,c.side,zoneLower,zoneUpper,hourlyTrendlines);
   falseBreak.breakoutDetected=(falseBreak.barsOutside||0)>0||falseBreak.state==="false";
   falseBreak.returnDetected=falseBreak.state==="false"||falseBreak.state==="return_pending";
   falseBreak.recoveryDetected=false;
@@ -1589,7 +1604,7 @@ function evaluateEntrySetup(symbol,base){
   c.methodology=analyzeFormationMethodology({
    hourly,quarter,dailyDirection,hourlyDirection,side:c.side,entryPrice:c.entryPrice,
    level:c.level,levelLower:c.levelLower,levelUpper:c.levelUpper,
-   levels:[...supports.map(x=>({...x,kind:"Поддержка"})),...resistances.map(x=>({...x,kind:"Сопротивление"}))],trendlines
+   levels:[...supports.map(x=>({...x,kind:"Поддержка"})),...resistances.map(x=>({...x,kind:"Сопротивление"}))],trendlines,hourlyTrendlines
   });
   positives.push(...(c.methodology.reasons||[]));
   conflicts.push(...(c.methodology.contradictions||[]));
@@ -1618,7 +1633,7 @@ function evaluateEntrySetup(symbol,base){
    hourly,quarter,dailyDirection,hourlyDirection,side:c.side,
    entryPrice:c.entryPrice,level:c.level,levelLower:c.levelLower,levelUpper:c.levelUpper,
    levels:[...supports.map(x=>({...x,kind:"Поддержка"})),...resistances.map(x=>({...x,kind:"Сопротивление"}))],
-   trendlines
+   trendlines,hourlyTrendlines
   });
   positives.push(...(c.methodology.reasons||[]));
   conflicts.push(...(c.methodology.contradictions||[]));
@@ -1649,7 +1664,7 @@ function evaluateEntrySetup(symbol,base){
  * Не создаёт торговый сигнал и не меняет действующие условия evaluateEntrySetup().
  * Рассматривает только закрытые свечи и не использует будущие данные.
  */
-function analyzeFormationMethodology({hourly,quarter,dailyDirection,hourlyDirection,side,entryPrice,level,levelLower,levelUpper,levels,trendlines}){
+function analyzeFormationMethodology({hourly,quarter,dailyDirection,hourlyDirection,side,entryPrice,level,levelLower,levelUpper,levels,trendlines,hourlyTrendlines}){
  const h=(hourly||[]).filter(x=>x.closed),q=(quarter||[]).filter(x=>x.closed);
  const latest=q.at(-1);
  if(h.length<12||q.length<8||!latest)return {state:"Недостаточно данных",confirmed:false,quality:0,reasons:[],contradictions:["Недостаточно закрытых свечей для методической оценки."],phase:"Не определена",falseBreak:{state:"none"}};
@@ -1676,7 +1691,7 @@ function analyzeFormationMethodology({hourly,quarter,dailyDirection,hourlyDirect
  if(nearest&&roomPercent<1)contradictions.push("До ближайшего сильного препятствия менее 1% — ограниченный запас хода.");
  // Та же единая часовая проверка, что используется в карточке.
  const boundaryPrice=Number.isFinite(level)?level:null;
- const falseBreak=analyzeFalseBreak1H(h,boundaryPrice,side,levelLower,levelUpper);
+ const falseBreak=analyzeFalseBreakContext1H(h,boundaryPrice,side,levelLower,levelUpper,hourlyTrendlines);
  // Фаза — характеристика последних закрытых 15m свечей, не самостоятельный сигнал.
  const recent=q.slice(-8),avgRange=recent.slice(0,-1).reduce((s,x)=>s+x.h-x.l,0)/Math.max(1,recent.length-1);
  const lastRange=latest.h-latest.l;
