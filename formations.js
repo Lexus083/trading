@@ -1241,7 +1241,7 @@ function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null){
  const beyond=bar=>isLong?bar.h>upper:bar.l<lower;
  const closesBeyond=bar=>isLong?bar.c>upper:bar.c<lower;
  const closesBack=bar=>isLong?bar.c<=lower:bar.c>=upper;
- const bodyCenterBeyond=bar=>(bar.o+bar.c)/2>level===isLong;
+ const bodyCenterBeyond=bar=>isLong?(bar.o+bar.c)/2>level:(bar.o+bar.c)/2<level;
  const elevated=ratio=>Number.isFinite(ratio)&&ratio>1.2;
  // Простой ЛП: один глубокий теневой прокол с возвратом в той же свече.
  for(let i=recent.length-1;i>=0;i--){
@@ -1577,7 +1577,7 @@ function evaluateEntrySetup(symbol,base){
   const zoneLower=Number.isFinite(c.levelLower)?c.levelLower:c.level;
   const zoneUpper=Number.isFinite(c.levelUpper)?c.levelUpper:c.level;
   const falseBreak=analyzeFalseBreak1H(hourly,c.level,c.side,zoneLower,zoneUpper);
-  falseBreak.breakoutDetected=falseBreak.type!=="none"&&falseBreak.type!=="simple_false_break"&&falseBreak.type!=="complex_false_break";
+  falseBreak.breakoutDetected=(falseBreak.barsOutside||0)>0||falseBreak.state==="false";
   falseBreak.returnDetected=falseBreak.state==="false"||falseBreak.state==="return_pending";
   falseBreak.recoveryDetected=false;
   c.falseBreak= falseBreak;
@@ -1689,11 +1689,17 @@ function analyzeFormationMethodology({hourly,quarter,dailyDirection,hourlyDirect
   else if(w.at(-1).c>w[0].o&&w.at(-1).c>w[1].c)phase="Восходящее движение";
   else if(w.at(-1).c<w[0].o&&w.at(-1).c<w[1].c)phase="Нисходящее движение";
  }
- if(falseBreak.state==="simple_false_break"||falseBreak.state==="complex_false_break")contradictions.push("После выхода за уровень цена вернулась обратно: признаки ложного пробоя.");
- if(falseBreak.state==="breakout_wait")contradictions.push("Пробой есть, но его развитие ещё не разрешено последующими закрытиями.");
+ if(falseBreak.state==="false")contradictions.push(falseBreak.label+": "+falseBreak.detail);
+ if(falseBreak.state==="return_pending")contradictions.push(falseBreak.detail);
+ if(falseBreak.state==="held")contradictions.push(falseBreak.detail);
+ if(falseBreak.state==="level_invalid")contradictions.push(falseBreak.detail);
  const alignment=(sameHourly?1:0)+(sameDaily?1:0)+(trendAligned?1:0);
- const quality=Math.max(0,Math.min(100,35+alignment*12+(inZone?10:0)+(nearest&&roomPercent>=2?8:0)-(trendOpposed?10:0)-(falseBreak.state.includes("false_break")?25:0)));
- return {state:falseBreak.state!=="none"?"Ожидание разрешения пробоя":alignment>=2?"Методически согласованный контекст":"Наблюдение",confirmed:false,quality,reasons,contradictions,phase,falseBreak,roomPercent,nearestObstacle:nearest?{price:nearest.price,kind:nearest.kind}:null,updatedAt:latest.t+900000};
+ const quality=Math.max(0,Math.min(100,35+alignment*12+(inZone?10:0)+(nearest&&roomPercent>=2?8:0)-(trendOpposed?10:0)-(falseBreak.state==="false"?25:0)));
+ const methodologyState=falseBreak.state==="false"?"Обнаружен ложный пробой"
+  :falseBreak.state==="level_invalid"?"Уровень утратил актуальность"
+  :falseBreak.state==="held"||falseBreak.state==="return_pending"?"Ожидание разрешения пробоя"
+  :alignment>=2?"Методически согласованный контекст":"Наблюдение";
+ return {state:methodologyState,confirmed:false,quality,reasons,contradictions,phase,falseBreak,roomPercent,nearestObstacle:nearest?{price:nearest.price,kind:nearest.kind}:null,updatedAt:latest.t+3600000};
 }
 function assessEntryFreshness(setup,currentPrice){
  const entry=Number(setup?.entryPrice),current=Number(currentPrice);
