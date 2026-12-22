@@ -1227,7 +1227,7 @@ function evaluateEntrySetup(symbol,base){
  const hourly=aggregate(closed,3600000).filter(x=>x.closed);
  const quarter=aggregate(closed,900000).filter(x=>x.closed);
  if(hourly.length<40||quarter.length<24)return null;
- const last=quarter[quarter.length-1],prev=quarter[quarter.length-2],prev2=quarter[quarter.length-3];
+ const last=quarter[quarter.length-1],prev=quarter[quarter.length-2],prev2=quarter[quarter.length-3],prev3=quarter[quarter.length-4];
  const daily=dailyHistory.get(symbol)||[];
  const dailyDirection=detectDailyDirection(daily);
  const structure=detectLectureLevels(hourly,hourly[hourly.length-1].c);
@@ -1309,9 +1309,10 @@ function evaluateEntrySetup(symbol,base){
   if(volumeRatio>=1.2)parts.push("Объём "+volumeRatio.toFixed(1)+"× среднего 15m");
   add("SHORT","Отбой от сильного уровня",structurallyConfirmed?"Вход подтверждён":"Реакция от уровня · ждём структурного подтверждения",nearResistance,true,parts,structurallyConfirmed?62+Math.min(15,nearResistance.approaches*3)+(volumeRatio>=1.2?8:0):48+Math.min(10,nearResistance.approaches*2));
  }
- // 2) Пробой с проторговкой: две закрытые свечи за зоной и подтверждающая свеча.
- const breakoutUp=resistances.find(x=>prev2.c<=x.zoneUpper&&prev.c>x.zoneUpper&&last.c>x.zoneUpper&&last.c>prev.c);
- const breakoutDown=supports.find(x=>prev2.c>=x.zoneLower&&prev.c<x.zoneLower&&last.c<x.zoneLower&&last.c<prev.c);
+ // 2) Пробой с проторговкой: три последовательные ЗАКРЫТЫЕ 15m-свечи за внешней границей зоны.
+ // Прокол тенью или одно-два закрытия за зоной не подтверждают пробой.
+ const breakoutUp=resistances.find(x=>prev3.c<=x.zoneUpper&&prev2.c>x.zoneUpper&&prev.c>x.zoneUpper&&last.c>x.zoneUpper&&last.c>prev.c);
+ const breakoutDown=supports.find(x=>prev3.c>=x.zoneLower&&prev2.c<x.zoneLower&&prev.c<x.zoneLower&&last.c<x.zoneLower&&last.c<prev.c);
  if(breakoutUp&&bullish){
   const parts=["Пробой сопротивления/границы с удержанием","Две предыдущие закрытые 15m-свечи закрепились выше зоны"];
   if(volumeRatio>=1.2)parts.push("Объём подтверждает движение: "+volumeRatio.toFixed(1)+"×");
