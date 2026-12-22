@@ -1422,11 +1422,36 @@ function evaluateEntrySetup(symbol,base){
   const parts=["Сжатие диапазона 15m: "+(compressionRatio*100).toFixed(0)+"% от предыдущего участка","Две закрытые 15m-свечи удержались ниже поддержки","Объём подтверждает движение: "+volumeRatio.toFixed(1)+"×"];
   add("SHORT","Слом поджатия","Вход подтверждён",compressedBreakDown,true,parts,70+Math.min(12,(1-compressionRatio)*30),.6);
  }
- // 3) Импульсный пробой без проторговки — показываем отдельно как ранний, более рискованный тип входного сигнала.
- const impulseBreakUp=resistances.find(x=>prev.c<=x.zoneUpper&&last.c>x.zoneUpper&&bullish&&body/candleRange>=.65&&volumeRatio>=1.4);
- const impulseBreakDown=supports.find(x=>prev.c>=x.zoneLower&&last.c<x.zoneLower&&bearish&&body/candleRange>=.65&&volumeRatio>=1.4);
- if(impulseBreakUp)add("LONG","Импульсный пробой без проторговки","Ранний сигнал",impulseBreakUp,true,["Импульсное закрытие выше зоны без ожидания закрепления","Объём "+volumeRatio.toFixed(1)+"× среднего 15m","Требует отдельного подтверждения"],55);
- if(impulseBreakDown)add("SHORT","Импульсный пробой без проторговки","Ранний сигнал",impulseBreakDown,true,["Импульсное закрытие ниже зоны без ожидания закрепления","Объём "+volumeRatio.toFixed(1)+"× среднего 15m","Требует отдельного подтверждения"],55);
+ // 3) Импульсный пробой без проторговки.
+ // Не называем импульсом выход из уже сформированной базы у уровня:
+ // перед пробоем проверяем 20 закрытых 15m-свечей, не включая две последние.
+ const preBreakoutBars=quarter.slice(-22,-2);
+ const hadPreBreakoutConsolidation=level=>{
+  if(!level||preBreakoutBars.length<12)return false;
+  const lower=Number.isFinite(level.zoneLower)?level.zoneLower:level.price;
+  const upper=Number.isFinite(level.zoneUpper)?level.zoneUpper:level.price;
+  const nearCloses=preBreakoutBars.filter(bar=>Math.abs(bar.c-level.price)/level.price<=.008);
+  const zoneInteractions=preBreakoutBars
+   .map((bar,index)=>({bar,index}))
+   .filter(x=>x.bar.h>=lower&&x.bar.l<=upper);
+  const interactionSpan=zoneInteractions.length>=2
+   ?zoneInteractions.at(-1).index-zoneInteractions[0].index:0;
+  // Несколько закрытий возле уровня и повторные взаимодействия на протяжении
+  // нескольких свечей означают, что цена уже проторговывала эту область.
+  return nearCloses.length>=4&&zoneInteractions.length>=5&&interactionSpan>=6;
+ };
+ const impulseBreakUp=resistances.find(x=>
+  prev.c<=x.zoneUpper&&last.c>x.zoneUpper&&bullish&&
+  body/candleRange>=.65&&volumeRatio>=1.4&&
+  !hadPreBreakoutConsolidation(x)
+ );
+ const impulseBreakDown=supports.find(x=>
+  prev.c>=x.zoneLower&&last.c<x.zoneLower&&bearish&&
+  body/candleRange>=.65&&volumeRatio>=1.4&&
+  !hadPreBreakoutConsolidation(x)
+ );
+ if(impulseBreakUp)add("LONG","Импульсный пробой без проторговки","Ранний сигнал",impulseBreakUp,true,["Импульсное закрытие выше зоны без предварительной проторговки у уровня","Объём "+volumeRatio.toFixed(1)+"× среднего 15m","Требует отдельного подтверждения"],55);
+ if(impulseBreakDown)add("SHORT","Импульсный пробой без проторговки","Ранний сигнал",impulseBreakDown,true,["Импульсное закрытие ниже зоны без предварительной проторговки у уровня","Объём "+volumeRatio.toFixed(1)+"× среднего 15m","Требует отдельного подтверждения"],55);
  // 4) Ретест пробитой зоны: предыдущая свеча уже закрылась за зоной, текущая вернулась к ней и удержала.
  const retestUp=resistances.find(x=>prev.c>x.zoneUpper&&last.l<=x.zoneUpper&&last.c>x.zoneUpper&&bullish);
  const retestDown=supports.find(x=>prev.c<x.zoneLower&&last.h>=x.zoneLower&&last.c<x.zoneLower&&bearish);
