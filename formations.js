@@ -390,7 +390,7 @@ async function restoreActiveEntrySetups(){
 }
 function detectHourlyTrendReversal(setup,hourlyBars){
  const bars=(hourlyBars||[]).filter(x=>x.closed&&Number.isFinite(x.c)&&Number.isFinite(x.t));
- const level=Number(setup?.invalidationLevel??setup?.validityLevel);
+ // Для подтверждённого пробоя с проторговкой контрольная линия — исходная зелёная линия входа.\n // Потеря пробоя фиксируется только закрытием 1H обратно за эту линию.\n const confirmedBreakout=setup?.stage==="Вход подтверждён"&&setup?.formation==="Пробой с проторговкой";\n const level=Number(confirmedBreakout?setup.entryPrice:(setup?.invalidationLevel??setup?.validityLevel));
  // Временная адресная диагностика BANKUSDT: покажет, какой именно параметр
  // мешает отмене LONG, без повторения одинаковых сообщений на каждом пересчёте.
  if(setup?.symbol==="BANKUSDT"){
