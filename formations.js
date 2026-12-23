@@ -2739,13 +2739,13 @@ function analyze(symbol,force=false){
    }
   }
   for(const p of [...detect(bars),...found]){
-   if(p.type!=="Импульсный хвост"&&p.type!=="Излом тренда"&&p.type!=="Лестничный тренд"&&p.type!=="Устойчивый тренд вдоль линии"){
+   if(p.type!=="Боевой тренд"&&p.type!=="Импульсный хвост"&&p.type!=="Излом тренда"&&p.type!=="Лестничный тренд"&&p.type!=="Устойчивый тренд вдоль линии"){
     p.startTime=Math.floor(bars[Math.max(0,bars.length-45)].t/1000);
     p.endTime=Math.floor(bars[bars.length-1].t/1000);
     p.markerTime=p.endTime;
    }
    const edge=p.level!=null?Number(p.level.toPrecision(5)):String(Number((p.low||0).toPrecision(5)))+"-"+String(Number((p.high||0).toPrecision(5)));
-   const key=(p.type==="Лестничный тренд"||p.type==="Устойчивый тренд вдоль линии")
+   const key=(p.type==="Боевой тренд"||p.type==="Лестничный тренд"||p.type==="Устойчивый тренд вдоль линии")
     ?[symbol,tf,p.type,p.dir,p.startTime].join("|")
     :p.type==="Импульсный хвост"
     ?[symbol,tf,p.type,p.dir,edge,p.impulseTime].join("|")
