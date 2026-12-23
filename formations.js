@@ -264,6 +264,58 @@ function detectSustainedSlopedTrend(source){
  return best?[best]:[];
 }
 
+function detectCombatTrend(source){
+ const bars=(source||[]).filter(x=>x.closed);
+ if(bars.length<12)return[];
+ const maxLen=Math.min(48,bars.length),found=[];
+ for(const up of [true,false]){
+  let best=null;
+  for(let len=12;len<=maxLen;len++){
+   const w=bars.slice(-len),start=w[0],end=w[len-1];
+   const move=(end.c-start.c)/start.c;
+   if((up&&move<=.0025)||(!up&&move>=-.0025))continue;
+   const values=w.map(x=>up?x.l:x.h),fit=regressionLine(values);
+   if(!fit||(up?fit.slope<=0:fit.slope>=0)||fit.r2<.70)continue;
+   let returnCount=0,maxAwayPercent=0,maxPiercePercent=0,invalid=false;
+   for(let i=0;i<w.length;i++){
+    const candle=w[i],line=fit.predicted[i];
+    if(!Number.isFinite(line)||line<=0){invalid=true;break;}
+    const approach=up?candle.l:candle.h;
+    const favorable=up?candle.h:candle.l;
+    const adverse=up?candle.l:candle.h;
+    if(![approach,favorable,adverse,candle.c].every(Number.isFinite)){invalid=true;break;}
+    const away=Math.max(0,(up?favorable-line:line-favorable)/line*100);
+    const pierce=Math.max(0,(up?line-adverse:adverse-line)/line*100);
+    const returnDistance=Math.max(0,(up?approach-line:line-approach)/line*100);
+    maxAwayPercent=Math.max(maxAwayPercent,away);
+    maxPiercePercent=Math.max(maxPiercePercent,pierce);
+    if(returnDistance<=.15)returnCount++;
+    // Любое закрытие за линией или отход/прокол свыше 1% окончательно
+    // исключает эту линию из кандидатов боевого тренда.
+    if((up&&candle.c<line)||(!up&&candle.c>line)||away>1||pierce>1){
+     invalid=true;break;
+    }
+   }
+   if(invalid||returnCount<3)continue;
+   const candidate={
+    type:"Боевой тренд",dir:up?"Вверх":"Вниз",
+    level:fit.predicted[len-1],lineStartValue:fit.predicted[0],
+    lineEndValue:fit.predicted[len-1],candles:len,returns:returnCount,
+    maxDistancePercent:maxAwayPercent,maxPiercePercent,
+    trendFit:fit.r2,movePercent:Math.abs(move)*100,
+    deviationPercent:maxAwayPercent,v:end.v,...formationTimes(w)
+   };
+   if(!best||candidate.candles>best.candles||
+      (candidate.candles===best.candles&&candidate.returns>best.returns)||
+      (candidate.candles===best.candles&&candidate.returns===best.returns&&candidate.maxDistancePercent<best.maxDistancePercent)){
+    best=candidate;
+   }
+  }
+  if(best)found.push(best);
+ }
+ return found;
+}
+
 
 const entrySetups=new Map();
 const publishedEntrySignals=new Set();
@@ -2258,7 +2310,14 @@ function detectImpulseTail(bars){
  return out;
 }
 function scoreSignal(p,tf,bars){
- if(p.type==="Лестничный тренд"||p.type==="Устойчивый тренд вдоль линии"){
+ if(p.type==="Боевой тренд"){
+  const returnBonus=Math.min(12,Math.max(0,(p.returns||0)-3)*2);
+  const fitBonus=Number.isFinite(p.trendFit)?Math.min(15,Math.max(0,(p.trendFit-.70)/.30*15)):0;
+  const moveBonus=Number.isFinite(p.movePercent)?Math.min(8,p.movePercent*1.5):0;
+  const durationBonus=Number.isFinite(p.candles)?Math.min(5,Math.max(0,p.candles-12)*.15):0;
+  return Math.max(60,Math.min(100,Math.round(65+returnBonus+fitBonus+moveBonus+durationBonus)));
+ }
+ if(p.type==="Боевой тренд"||p.type==="Лестничный тренд"||p.type==="Устойчивый тренд вдоль линии"){
   const base=p.type==="Лестничный тренд"?42:40;
   const touchBonus=Math.min(12,Math.max(0,(p.touches||0)-2)*3);
   const fitBonus=Number.isFinite(p.trendFit)?Math.min(15,Math.max(0,(p.trendFit-.70)/.30*15)):0;
@@ -2284,6 +2343,7 @@ function scoreSignal(p,tf,bars){
  return Math.min(100,Math.round(base+touchBonus+contractionBonus+volumeBonus+durationBonus+rangeBonus));
 }
 function stageOf(p){
+ if(p.type==="Боевой тренд")return "Тренд формируется";
  if(p.type==="Лестничный тренд"||p.type==="Устойчивый тренд вдоль линии")return "Тренд формируется";
  if(p.type==="Импульсный хвост")return "Импульс обнаружен";
  if(p.type==="Излом тренда")return "Уровень найден";
@@ -2323,7 +2383,9 @@ function render(){
  if(!shown.length){body.innerHTML='<tr><td colspan="14" class="volume-empty">Подходящих формаций нет. Можно снизить минимальный балл или изменить фильтры.</td></tr>';return;}
  for(const s of shown){
   const tr=document.createElement("tr");
-  const scoreLabel=(s.type==="Лестничный тренд"||s.type==="Устойчивый тренд вдоль линии")
+  const scoreLabel=s.type==="Боевой тренд"
+   ?String(s.score)+" · свечей "+s.candles+" · возвратов "+s.returns+" · отход "+s.maxDistancePercent.toFixed(2)+"%"
+   :(s.type==="Лестничный тренд"||s.type==="Устойчивый тренд вдоль линии")
    ?String(s.score)+" · свечей "+s.candles+(s.touches?" · касаний "+s.touches:"")+" · ход "+s.movePercent.toFixed(2)+"%"
    :s.type==="Импульсный хвост"
    ?String(s.score)+" · диапазон "+s.rangeRatio.toFixed(1)+"× · объём "+s.volumeRatio.toFixed(1)+"×"
@@ -2659,7 +2721,7 @@ function analyze(symbol,force=false){
  scheduleEntrySetupsRender();
  for(const [tf,ms] of TFS){
   const bars=aggregate(base,ms);
-  const found=tf==="1h"?[...detectTrendBreakLevels(bars)]:tf==="15m"?[...detectStaircaseTrend(bars),...detectSustainedSlopedTrend(bars)]:[];
+  const found=tf==="1h"?[...detectTrendBreakLevels(bars)]:tf==="15m"?[...detectStaircaseTrend(bars),...detectSustainedSlopedTrend(bars),...detectCombatTrend(bars)]:[];
   if(tf==="1h"&&found.length){
    const hourlyLevels=detectLectureLevels(bars,bars.filter(x=>x.closed).at(-1)?.c||0);
    for(const p of found){
