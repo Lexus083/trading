@@ -1127,7 +1127,27 @@ function buildEntryLevelContext(hourlySource,dailySource){
   const latest=bars.at(-1);
   const invalidated=!!latest&&(zone.kind==="Поддержка"
    ?latest.close<zone.zoneLower:latest.close>zone.zoneUpper);
-  return {approaches,rejections,touches:hits.length,episodes:episodes.length,
+  const episodeDetails=episodes.map((episode,index)=>{
+   const before=bars[episode.start-1]||null;
+   const nextStart=episodes[index+1]?.start??bars.length;
+   const after=bars.slice(episode.end+1,nextStart);
+   const confirming=[];
+   for(let j=0;j+1<after.length;j++){
+    if(expectedSide(after[j])&&expectedSide(after[j+1])){
+     confirming.push(after[j],after[j+1]);break;
+    }
+   }
+   const validApproach=!!before&&expectedSide(before);
+   return {
+    startTime:bars[episode.start]?.time??null,endTime:bars[episode.end]?.time??null,
+    startIndex:episode.start,endIndex:episode.end,bars:episode.bars,
+    previousClose:before?.close??null,approachedFromExpectedSide:validApproach,
+    reactionConfirmed:validApproach&&confirming.length===2,
+    confirmationCloses:confirming.map(x=>({time:x.time,close:x.close})),
+    nextEpisodeStartTime:bars[nextStart]?.time??null
+   };
+  });
+  return {approaches,rejections,touches:hits.length,episodes:episodes.length,episodeDetails,
    lastApproachBarsAgo:lastApproachIndex<0?null:bars.length-1-lastApproachIndex,invalidated};
  };
  const hourlyZones=normalize(calculate(hourly),"1H").map(x=>({
@@ -1166,8 +1186,15 @@ function buildEntryLevelContext(hourlySource,dailySource){
   // Пересчитываем историю один раз по объединённой зоне каждого таймфрейма,
   // чтобы не суммировать повторно одни и те же свечи из нескольких близких зон.
   const mergedZone={kind:group[0].kind,zoneLower,zoneUpper};
-  const activity1h=activity(mergedZone,hourly);
-  const activityD=activity(mergedZone,daily);
+  // Считаем историю только на таймфреймах, где зона действительно найдена.
+  const activity1h=hourlyGroup.length?activity(mergedZone,hourly):{
+   approaches:0,rejections:0,touches:0,episodes:0,episodeDetails:[],
+   lastApproachBarsAgo:null,invalidated:false
+  };
+  const activityD=dailyGroup.length?activity(mergedZone,daily):{
+   approaches:0,rejections:0,touches:0,episodes:0,episodeDetails:[],
+   lastApproachBarsAgo:null,invalidated:false
+  };
   strengthLevels.push({
    ...group[0],zoneLower,zoneUpper,price:(zoneLower+zoneUpper)/2,
    source:hourlyGroup.length&&dailyGroup.length?"1H + D":hourlyGroup.length?"1H":"D",
@@ -1223,40 +1250,41 @@ function buildEntryLevelContext(hourlySource,dailySource){
 
 // Диагностический экспорт фактических зон и свечной истории для аудита 1H/D.
 // Не участвует в торговых расчётах и не меняет параметры сканера.
-window.downloadCryptoChartLevelDiagnostics = function(symbol = "BTCUSDT") {
+window.downloadCryptoChartLevelDiagnostics = async function(symbol = "BTCUSDT") {
  const key=String(symbol||"").trim().toUpperCase();
- const fiveMinute=(history.get(key)||[]).slice().sort((a,b)=>a.t-b.t);
- const daily=(dailyHistory.get(key)||[]).slice().sort((a,b)=>a.t-b.t);
- if(!fiveMinute.length){
-  console.warn("Нет загруженной 5m истории для",key);
-  return null;
- }
+ if(!/^[A-Z0-9_]{3,30}$/.test(key))throw new Error("Некорректный символ: "+key);
+ // Получаем полную историю и для символов, ещё не попавших в очередь сканера.
+ const [rows,dailyRows]=await Promise.all([getHistory(key),getDailyHistory(key)]);
+ const fetchedFive=rows.map(r=>({
+  t:+r[0],o:+r[1],h:+r[2],l:+r[3],c:+r[4],v:+r[7],closed:+r[6]<Date.now()
+ }));
+ const fiveMap=new Map((history.get(key)||[]).map(x=>[x.t,x]));
+ for(const bar of fetchedFive)fiveMap.set(bar.t,bar);
+ const fiveMinute=[...fiveMap.values()].sort((a,b)=>a.t-b.t).slice(-LIMIT);
+ history.set(key,fiveMinute);
+ dailyHistory.set(key,dailyRows);
+ const daily=dailyRows.slice().sort((a,b)=>a.t-b.t);
  const hourly=aggregate(fiveMinute,3600000).filter(x=>x.closed);
  const closedDaily=daily.filter(x=>x.closed);
  const context=buildEntryLevelContext(hourly,closedDaily);
  const range=bars=>({
   count:bars.length,
   firstTime:bars.length?new Date(bars[0].t).toISOString():null,
-  lastTime:bars.length?new Date(bars[bars.length-1].t).toISOString():null
+  lastTime:bars.length?new Date(bars.at(-1).t).toISOString():null
  });
  const payload={
-  schema:"cryptochart-level-diagnostics-v1",
-  exportedAt:new Date().toISOString(),
-  symbol:key,
+  schema:"cryptochart-level-diagnostics-v2",exportedAt:new Date().toISOString(),symbol:key,
   methodology:{
    zones:"CryptoChart calculateCryptoChartSupportResistance / pivot clustering",
-   hourlySource:"1H aggregated from locally cached 5m Binance Futures klines",
-   dailySource:"Binance Futures 1d klines",
-   activity:"buildEntryLevelContext current approach/reaction logic",
+   hourlySource:"1H aggregated from fetched Binance Futures 5m klines",
+   dailySource:"Fetched Binance Futures 1d klines",
+   activity:"Approaches and reactions are evaluated only on the timeframe where the zone exists.",
+   reactionRule:"Two consecutive closes outside the zone on the expected side before the next zone visit.",
    note:"Read-only diagnostic snapshot; no trading rules or thresholds changed."
   },
   history:{
-   fiveMinute:range(fiveMinute),
-   hourlyClosed:range(hourly),
-   dailyClosed:range(closedDaily),
-   fiveMinuteCandles:fiveMinute,
-   hourlyCandles:hourly,
-   dailyCandles:closedDaily
+   fiveMinute:range(fiveMinute),hourlyClosed:range(hourly),dailyClosed:range(closedDaily),
+   fiveMinuteCandles:fiveMinute,hourlyCandles:hourly,dailyCandles:closedDaily
   },
   zones:context.strengthLevels.map(z=>({
    kind:z.kind,source:z.source,price:z.price,zoneLower:z.zoneLower,zoneUpper:z.zoneUpper,
@@ -1272,15 +1300,11 @@ window.downloadCryptoChartLevelDiagnostics = function(symbol = "BTCUSDT") {
  const link=document.createElement("a");
  link.href=url;
  link.download="cryptochart-level-diagnostics-"+key+"-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";
- document.body.appendChild(link);
- link.click();
- link.remove();
+ document.body.appendChild(link);link.click();link.remove();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
  console.info("CryptoChart level diagnostics exported",{
-  symbol:key,zones:payload.zones.length,
-  fiveMinute:payload.history.fiveMinute.count,
-  hourly:payload.history.hourlyClosed.count,
-  daily:payload.history.dailyClosed.count
+  symbol:key,zones:payload.zones.length,fiveMinute:payload.history.fiveMinute.count,
+  hourly:payload.history.hourlyClosed.count,daily:payload.history.dailyClosed.count
  });
  return payload;
 };
