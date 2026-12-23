@@ -227,6 +227,45 @@ select:focus {
   font-size: 12px;
 }
 
+.combat-trend-status {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 230px;
+  max-width: 460px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.combat-trend-title {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.combat-trend-row {
+  display: block;
+}
+
+.combat-trend-row b {
+  color: var(--text);
+}
+
+.combat-trend-valid {
+  color: #16a34a;
+}
+
+.combat-trend-invalid {
+  color: #ef4444;
+}
+
+.combat-trend-note {
+  color: var(--muted);
+}
+
 .ohlc {
   text-align: right;
 }
