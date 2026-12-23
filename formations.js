@@ -1220,6 +1220,71 @@ function buildEntryLevelContext(hourlySource,dailySource){
  return {strengthLevels,nearestZones,protectionFor};
 }
 
+
+// Диагностический экспорт фактических зон и свечной истории для аудита 1H/D.
+// Не участвует в торговых расчётах и не меняет параметры сканера.
+window.downloadCryptoChartLevelDiagnostics = function(symbol = "BTCUSDT") {
+ const key=String(symbol||"").trim().toUpperCase();
+ const fiveMinute=(history.get(key)||[]).slice().sort((a,b)=>a.t-b.t);
+ const daily=(dailyHistory.get(key)||[]).slice().sort((a,b)=>a.t-b.t);
+ if(!fiveMinute.length){
+  console.warn("Нет загруженной 5m истории для",key);
+  return null;
+ }
+ const hourly=aggregate(fiveMinute,3600000).filter(x=>x.closed);
+ const closedDaily=daily.filter(x=>x.closed);
+ const context=buildEntryLevelContext(hourly,closedDaily);
+ const range=bars=>({
+  count:bars.length,
+  firstTime:bars.length?new Date(bars[0].t).toISOString():null,
+  lastTime:bars.length?new Date(bars[bars.length-1].t).toISOString():null
+ });
+ const payload={
+  schema:"cryptochart-level-diagnostics-v1",
+  exportedAt:new Date().toISOString(),
+  symbol:key,
+  methodology:{
+   zones:"CryptoChart calculateCryptoChartSupportResistance / pivot clustering",
+   hourlySource:"1H aggregated from locally cached 5m Binance Futures klines",
+   dailySource:"Binance Futures 1d klines",
+   activity:"buildEntryLevelContext current approach/reaction logic",
+   note:"Read-only diagnostic snapshot; no trading rules or thresholds changed."
+  },
+  history:{
+   fiveMinute:range(fiveMinute),
+   hourlyClosed:range(hourly),
+   dailyClosed:range(closedDaily),
+   fiveMinuteCandles:fiveMinute,
+   hourlyCandles:hourly,
+   dailyCandles:closedDaily
+  },
+  zones:context.strengthLevels.map(z=>({
+   kind:z.kind,source:z.source,price:z.price,zoneLower:z.zoneLower,zoneUpper:z.zoneUpper,
+   touches:z.touches,touches1h:z.touches1h,touchesD:z.touchesD,
+   approaches:z.approaches,rejections:z.rejections,
+   activity1h:z.activity1h,activityD:z.activityD,
+   invalidated:z.invalidated,lastApproachHoursAgo:z.lastApproachHoursAgo,
+   hourlyZones:z.hourlyZones,dailyZones:z.dailyZones
+  }))
+ };
+ const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json;charset=utf-8"});
+ const url=URL.createObjectURL(blob);
+ const link=document.createElement("a");
+ link.href=url;
+ link.download="cryptochart-level-diagnostics-"+key+"-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";
+ document.body.appendChild(link);
+ link.click();
+ link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+ console.info("CryptoChart level diagnostics exported",{
+  symbol:key,zones:payload.zones.length,
+  fiveMinute:payload.history.fiveMinute.count,
+  hourly:payload.history.hourlyClosed.count,
+  daily:payload.history.dailyClosed.count
+ });
+ return payload;
+};
+
 /*
  * Единая проверка ложного пробоя по правилам урока 5.
  * Используются только закрытые часовые свечи. LONG/SHORT зеркальны.
