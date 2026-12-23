@@ -1155,7 +1155,8 @@ function buildEntryLevelContext(hourlySource,dailySource){
    approaches,rejections:confirmedReactions,confirmedReactions,failedApproaches,unconfirmedApproaches,
    touches:hits.length,episodes:episodes.length,episodeDetails,
    lastApproachBarsAgo:lastApproachIndex<0?null:bars.length-1-lastApproachIndex,invalidated
-  };;
+  };
+ };
  const hourlyZones=normalize(calculate(hourly),"1H").map(x=>({
   ...x,touches1h:x.touches,touchesD:0,
   hourlyZones:[{lower:x.zoneLower,upper:x.zoneUpper,touches:x.touches,price:x.price}],
