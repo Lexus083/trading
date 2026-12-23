@@ -1113,10 +1113,10 @@ function buildEntryLevelContext(hourlySource,dailySource){
    const validApproach=!!before&&expectedSide(before);
    if(validApproach){approaches++;lastApproachIndex=episode.end;}
    const nextStart=episodes[i+1]?.start??bars.length;
-   let reactionConfirmed=false,breakthrough=false,returnedBeforeConfirmation=false;
+   let reactionConfirmed=false,breakthrough=bars.slice(episode.start,episode.end+1).some(brokenSide),returnedBeforeConfirmation=false;
    const confirmationCloses=[];
    let expectedCloseRun=0;
-   for(let j=episode.end+1;j<nextStart;j++){
+   for(let j=episode.end+1;j<nextStart&&!breakthrough;j++){
     const bar=bars[j];
     if(brokenSide(bar)){breakthrough=true;break;}
     if(expectedSide(bar)){
