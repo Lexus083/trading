@@ -124,6 +124,7 @@ configuredInterval: AUTO_TREND_CONFIG.interval,
     renderedLines: automaticTrendSeries.length,
     combatTrend: {
       rule: "Свечи движутся вдоль линии; количество подходов не учитывается",
+      minimumBars: COMBAT_TREND_MIN_BARS,
       maxWickPiercePercent: 1,
       ascending: automaticTrendState.ascending
         ? evaluateCombatTrend(
@@ -254,6 +255,20 @@ window.evaluateCryptoChartCombatTrend = function(trend, direction, sourceCandles
     1
   );
 };
+
+// Минимальная длина боевого тренда: 12 свечей, включая первую опорную
+// и последнюю закрытую свечу на 15-минутном графике.
+const COMBAT_TREND_MIN_BARS = 12;
+
+function hasMinimumCombatTrendLength(trend, sourceCandles) {
+  if (!trend?.first || !Array.isArray(sourceCandles)) return false;
+  const firstIndex = Number(trend.first.index);
+  if (!Number.isInteger(firstIndex) || firstIndex < 0 || firstIndex >= sourceCandles.length) {
+    return false;
+  }
+  // Количество свечей считаем включительно: последняя закрытая - первая опорная + 1.
+  return sourceCandles.length - firstIndex >= COMBAT_TREND_MIN_BARS;
+}
 
 // ============================================================
 // GLOBAL: Detect confirmed automatic trendline breakouts
@@ -3125,6 +3140,7 @@ function updateCombatTrendStatus() {
   ].filter((item) => item.trend);
 
   const eligible = entries.filter((item) =>
+    hasMinimumCombatTrendLength(item.trend, closedCandles) &&
     evaluateCombatTrend(item.trend, item.direction, closedCandles, 1).status === "candidate"
   );
 
@@ -3338,9 +3354,9 @@ console.log("AUTO TREND CLASS DETAILS", {
   const combatCandidates = [
     { trend: ascending, direction: "ascending" },
     { trend: descending, direction: "descending" }
-  ].filter((item) => item.trend && evaluateCombatTrend(
-    item.trend, item.direction, analysisCandles, 1
-  ).status === "candidate");
+  ].filter((item) => item.trend &&
+    hasMinimumCombatTrendLength(item.trend, analysisCandles) &&
+    evaluateCombatTrend(item.trend, item.direction, analysisCandles, 1).status === "candidate");
   const isCandidate = (trend) => combatCandidates.some((item) => item.trend === trend);
 
   // Формально целые линии выделяются отдельно; это только кандидаты для визуальной оценки.
