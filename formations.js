@@ -1095,61 +1095,67 @@ function buildEntryLevelContext(hourlySource,dailySource){
    if(bar.high>=zone.zoneLower&&bar.low<=zone.zoneUpper)hits.push(i);
   }
   // Один непрерывный визит в зону — один эпизод.
-  // Свеча, полностью вышедшая из зоны, завершает эпизод.
   const episodes=[];
   for(const index of hits){
    const previous=episodes.at(-1);
    if(previous&&index===previous.end+1){
-    previous.end=index;
-    previous.bars++;
+    previous.end=index;previous.bars++;
    }else episodes.push({start:index,end:index,bars:1});
   }
   const expectedSide=bar=>zone.kind==="Поддержка"
    ?bar.close>zone.zoneUpper:bar.close<zone.zoneLower;
+  const brokenSide=bar=>zone.kind==="Поддержка"
+   ?bar.close<zone.zoneLower:bar.close>zone.zoneUpper;
   let approaches=0,rejections=0,lastApproachIndex=-1;
+  const episodeDetails=[];
   for(let i=0;i<episodes.length;i++){
-   const episode=episodes[i],before=bars[episode.start-1];
-   if(!before||!expectedSide(before))continue;
-   approaches++;
-   lastApproachIndex=episode.end;
-   // Реакция: два последовательных закрытия вне зоны с ожидаемой стороны
-   // до следующего отдельного подхода.
-   const nextStart=episodes[i+1]?.start??bars.length;
-   let rejected=false;
-   for(let j=episode.end+1;j+1<nextStart;j++){
-    if(expectedSide(bars[j])&&expectedSide(bars[j+1])){
-     rejected=true;
-     break;
-    }
-   }
-   if(rejected)rejections++;
-  }
-  const latest=bars.at(-1);
-  const invalidated=!!latest&&(zone.kind==="Поддержка"
-   ?latest.close<zone.zoneLower:latest.close>zone.zoneUpper);
-  const episodeDetails=episodes.map((episode,index)=>{
-   const before=bars[episode.start-1]||null;
-   const nextStart=episodes[index+1]?.start??bars.length;
-   const after=bars.slice(episode.end+1,nextStart);
-   const confirming=[];
-   for(let j=0;j+1<after.length;j++){
-    if(expectedSide(after[j])&&expectedSide(after[j+1])){
-     confirming.push(after[j],after[j+1]);break;
-    }
-   }
+   const episode=episodes[i],before=bars[episode.start-1]||null;
    const validApproach=!!before&&expectedSide(before);
-   return {
+   if(validApproach){approaches++;lastApproachIndex=episode.end;}
+   const nextStart=episodes[i+1]?.start??bars.length;
+   let reactionConfirmed=false,breakthrough=false,returnedBeforeConfirmation=false;
+   const confirmationCloses=[];
+   let expectedCloseRun=0;
+   for(let j=episode.end+1;j<nextStart;j++){
+    const bar=bars[j];
+    if(brokenSide(bar)){breakthrough=true;break;}
+    if(expectedSide(bar)){
+     expectedCloseRun++;
+     if(expectedCloseRun===1)confirmationCloses.push({time:bar.time,close:bar.close});
+     if(expectedCloseRun>=2){reactionConfirmed=true;break;}
+    }else{
+     if(expectedCloseRun===1)returnedBeforeConfirmation=true;
+     expectedCloseRun=0;
+     confirmationCloses.length=0;
+    }
+   }
+   // Только подход с ожидаемой стороны может быть зачтён как реакция уровня.
+   if(!validApproach)reactionConfirmed=false;
+   if(reactionConfirmed)rejections++;
+   let quality="неопределённая";
+   if(!validApproach)quality="не является подходом с ожидаемой стороны";
+   else if(breakthrough)quality="пробой через зону";
+   else if(reactionConfirmed)quality="подтверждённая реакция";
+   else if(returnedBeforeConfirmation)quality="возврат в зону без подтверждения";
+   else quality="реакция не подтверждена";
+   episodeDetails.push({
     startTime:bars[episode.start]?.time??null,endTime:bars[episode.end]?.time??null,
     startIndex:episode.start,endIndex:episode.end,bars:episode.bars,
     previousClose:before?.close??null,approachedFromExpectedSide:validApproach,
-    reactionConfirmed:validApproach&&confirming.length===2,
-    confirmationCloses:confirming.map(x=>({time:x.time,close:x.close})),
-    nextEpisodeStartTime:bars[nextStart]?.time??null
-   };
-  });
-  return {approaches,rejections,touches:hits.length,episodes:episodes.length,episodeDetails,
-   lastApproachBarsAgo:lastApproachIndex<0?null:bars.length-1-lastApproachIndex,invalidated};
- };
+    quality,reactionConfirmed,breakthrough,returnedBeforeConfirmation,
+    confirmationCloses,nextEpisodeStartTime:bars[nextStart]?.time??null
+   });
+  }
+  const latest=bars.at(-1);
+  const invalidated=!!latest&&brokenSide(latest);
+  const confirmedReactions=episodeDetails.filter(x=>x.approachedFromExpectedSide&&x.reactionConfirmed).length;
+  const failedApproaches=episodeDetails.filter(x=>x.approachedFromExpectedSide&&x.breakthrough).length;
+  const unconfirmedApproaches=episodeDetails.filter(x=>x.approachedFromExpectedSide&&!x.reactionConfirmed&&!x.breakthrough).length;
+  return {
+   approaches,rejections:confirmedReactions,confirmedReactions,failedApproaches,unconfirmedApproaches,
+   touches:hits.length,episodes:episodes.length,episodeDetails,
+   lastApproachBarsAgo:lastApproachIndex<0?null:bars.length-1-lastApproachIndex,invalidated
+  };;
  const hourlyZones=normalize(calculate(hourly),"1H").map(x=>({
   ...x,touches1h:x.touches,touchesD:0,
   hourlyZones:[{lower:x.zoneLower,upper:x.zoneUpper,touches:x.touches,price:x.price}],
@@ -1273,13 +1279,13 @@ window.downloadCryptoChartLevelDiagnostics = async function(symbol = "BTCUSDT") 
   lastTime:bars.length?new Date(bars.at(-1).t).toISOString():null
  });
  const payload={
-  schema:"cryptochart-level-diagnostics-v2",exportedAt:new Date().toISOString(),symbol:key,
+  schema:"cryptochart-level-diagnostics-v3",exportedAt:new Date().toISOString(),symbol:key,
   methodology:{
    zones:"CryptoChart calculateCryptoChartSupportResistance / pivot clustering",
    hourlySource:"1H aggregated from fetched Binance Futures 5m klines",
    dailySource:"Fetched Binance Futures 1d klines",
    activity:"Approaches and reactions are evaluated only on the timeframe where the zone exists.",
-   reactionRule:"Two consecutive closes outside the zone on the expected side before the next zone visit.",
+   reactionRule:"A valid approach is confirmed only by two consecutive closes on the approach side before any close through the far side of the zone; a far-side close is classified as a breakthrough.",
    note:"Read-only diagnostic snapshot; no trading rules or thresholds changed."
   },
   history:{
