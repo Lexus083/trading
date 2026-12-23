@@ -1253,7 +1253,9 @@ function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null){
  for(let i=recent.length-1;i>=0;i--){
   const bar=recent[i];
   const wick=isLong?bar.h-Math.max(bar.o,bar.c):Math.min(bar.o,bar.c)-bar.l;
-  if(beyond(bar)&&closesBack(bar)&&wick>0){
+  const priorOriginalIndex=recent.map((x,index)=>originalSide(x)?index:-1).filter(index=>index<i).at(-1)??-1;
+  const priorCloseBeyond=recent.slice(priorOriginalIndex+1,i).some(closesBeyond);
+  if(beyond(bar)&&closesBack(bar)&&wick>0&&!priorCloseBeyond){
    const ratio=ratioFor([bar]);
    return {state:"false",type:"simple_false_break",confirmed:true,level,barsOutside:1,volumeRatio:ratio,label:"Простой ложный пробой подтверждён",detail:"Часовая свеча вышла тенью за границу зоны и закрылась обратно. Объём сохранён как дополнительный контекст, а не как жёсткий порог.",pattern:"one_candle_wick",volumeContext:ratio==null?"unknown":ratio>1?"above_baseline":ratio<1?"below_baseline":"at_baseline"};
   }
