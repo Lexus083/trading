@@ -1369,3 +1369,7 @@ select:focus {
 #pumpHistoryWorkspace .entries-table td { vertical-align: top; }
 #pumpHistoryWorkspace .pump-state { display: inline-block; padding: 3px 7px; border-radius: 4px; background: rgba(14,203,129,.12); color: var(--green); font-size: 11px; }
 #pumpHistoryWorkspace .pump-muted { color: var(--muted); }
+
+
+/* Amber highlight for a combat-trend candidate awaiting visual confirmation. */
+.combat-trend-valid { color: #b77900; font-weight: 600; }
