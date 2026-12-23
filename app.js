@@ -299,7 +299,7 @@ function evaluateCombatTrend(trend, type, sourceCandles, maxPiercePercent = 1) {
       : Infinity;
 
   return {
-    status: returnCount > 0 ? "candidate" : "waiting_return",
+    status: returnCount >= COMBAT_TREND_MIN_RETURNS ? "candidate" : "waiting_return",
     direction: type,
     maxAllowedWickPiercePercent: maxPiercePercent,
     maxObservedWickPiercePercent: Number(maxWickPiercePercent.toFixed(4)),
@@ -329,6 +329,8 @@ window.evaluateCryptoChartCombatTrend = function(trend, direction, sourceCandles
 const COMBAT_TREND_MIN_BARS = 12;
 // Возврат свечи к трендовой для подтверждения актуального движения.
 const COMBAT_TREND_RETURN_TOLERANCE_PERCENT = 0.15;
+// Для подтверждения боевого тренда нужны минимум три возврата к линии.
+const COMBAT_TREND_MIN_RETURNS = 3;
 
 function hasMinimumCombatTrendLength(trend, sourceCandles) {
   if (!trend?.first || !Array.isArray(sourceCandles)) return false;
@@ -3237,17 +3239,20 @@ function updateCombatTrendStatus() {
       status.className = "combat-trend-valid";
       status.textContent =
         trendBars + " свечей; возвратов к линии: " + result.returnCount +
-        "; последний " + result.barsSinceLastReturn + " свечей назад; допуск " +
+        " (минимум " + COMBAT_TREND_MIN_RETURNS + "); последний " +
+        result.barsSinceLastReturn + " свечей назад; допуск " +
         COMBAT_TREND_RETURN_TOLERANCE_PERCENT.toFixed(2) +
         "%; прокол до " +
         result.maxObservedWickPiercePercent.toFixed(2) + "%.";
     } else {
       status.className = "combat-trend-note";
       status.textContent =
-        trendBars + " свечей; после второй опорной точки ещё не было возврата " +
-        "в пределах " + COMBAT_TREND_RETURN_TOLERANCE_PERCENT.toFixed(2) +
-        "%. Текущая дистанция " + result.latestDistancePercent.toFixed(2) +
-        "%. Ожидание не ограничено.";
+        trendBars + " свечей; подтверждено возвратов: " + result.returnCount +
+        "/" + COMBAT_TREND_MIN_RETURNS + "; нужно ещё " +
+        Math.max(0, COMBAT_TREND_MIN_RETURNS - result.returnCount) +
+        ". Допуск " + COMBAT_TREND_RETURN_TOLERANCE_PERCENT.toFixed(2) +
+        "%; текущая дистанция " + result.latestDistancePercent.toFixed(2) +
+        "%. Интервалы между возвратами не ограничены.";
     }
     row.append(direction, status);
     container.appendChild(row);
