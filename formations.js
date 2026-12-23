@@ -1225,11 +1225,25 @@ function buildEntryLevelContext(hourlySource,dailySource){
  * Единая проверка ложного пробоя по правилам урока 5.
  * Используются только закрытые часовые свечи. LONG/SHORT зеркальны.
  */
-function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null){
+function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null,levelEvidence=null){
  const bars=(source||[]).filter(x=>x&&x.closed&&[x.o,x.h,x.l,x.c,x.v].every(Number.isFinite));
  const isLong=side==="LONG",validLevel=Number.isFinite(level)&&level>0;
+ const evidence=levelEvidence&&typeof levelEvidence==="object"?{
+  matched:levelEvidence.matched===true,
+  strength:levelEvidence.strength??"Не подтверждена",
+  source:levelEvidence.source??null,
+  approaches:Number.isFinite(levelEvidence.approaches)?levelEvidence.approaches:0,
+  rejections:Number.isFinite(levelEvidence.rejections)?levelEvidence.rejections:0,
+  touches:Number.isFinite(levelEvidence.touches)?levelEvidence.touches:0,
+  touches1h:Number.isFinite(levelEvidence.touches1h)?levelEvidence.touches1h:0,
+  touchesD:Number.isFinite(levelEvidence.touchesD)?levelEvidence.touchesD:0,
+  activity1h:levelEvidence.activity1h??null,
+  activityD:levelEvidence.activityD??null,
+  invalidated:levelEvidence.invalidated===true
+ }:null;
+ const attachEvidence=result=>({...result,levelEvidence:evidence});
  const empty={state:"waiting",type:"none",confirmed:false,level:validLevel?level:null,barsOutside:0,volumeRatio:null,label:"Ожидание проверки 1H",detail:"Недостаточно признаков ложного пробоя на закрытых часовых свечах."};
- if(!validLevel||!["LONG","SHORT"].includes(side)||bars.length<3)return empty;
+ if(!validLevel||!["LONG","SHORT"].includes(side)||bars.length<3)return attachEvidence(empty);
  const lower=Number.isFinite(zoneLower)?Math.min(zoneLower,zoneUpper??zoneLower):level;
  const upper=Number.isFinite(zoneUpper)?Math.max(zoneUpper,zoneLower??zoneUpper):level;
  const recent=bars;
@@ -1239,7 +1253,7 @@ function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null){
  const crossedBody=bar=>Math.min(bar.o,bar.c)<=level&&Math.max(bar.o,bar.c)>=level;
  let piercingRun=0,maxPiercingRun=0;
  for(const bar of recent){piercingRun=crossedBody(bar)?piercingRun+1:0;maxPiercingRun=Math.max(maxPiercingRun,piercingRun);}
- if(maxPiercingRun>=3)return {state:"level_invalid",type:"none",confirmed:false,level,barsOutside:0,volumeRatio,label:"Уровень утратил актуальность",detail:"Три последовательные часовые свечи пересекли уровень телами. Уровень больше не используется для распознавания ЛП.",piercingBars:maxPiercingRun};
+ if(maxPiercingRun>=3)return attachEvidence({state:"level_invalid",type:"none",confirmed:false,level,barsOutside:0,volumeRatio,label:"Уровень утратил актуальность",detail:"Три последовательные часовые свечи пересекли уровень телами. Уровень больше не используется для распознавания ЛП.",piercingBars:maxPiercingRun};
  const beyond=bar=>isLong?bar.h>upper:bar.l<lower;
  const closesBeyond=bar=>isLong?bar.c>upper:bar.c<lower;
  const closesBack=bar=>isLong?bar.c<=lower:bar.c>=upper;
@@ -1248,7 +1262,7 @@ function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null){
   if(!(avgVolume>0)||!items.length)return null;
   const mean=items.reduce((sum,x)=>sum+x.v,0)/items.length;
   return mean/avgVolume;
- };
+ });
  // Простой ЛП одной свечой: выход тенью за границу зоны и закрытие на исходной стороне.
  for(let i=recent.length-1;i>=0;i--){
   const bar=recent[i];
@@ -1288,18 +1302,25 @@ function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null){
  }
  const last=recent.at(-1);
  if(recent.some(closesBeyond)&&!closesBack(last))return {state:"held",type:"breakout_wait",confirmed:false,level,barsOutside:recent.filter(closesBeyond).length,volumeRatio,label:"Пробой ещё удерживается",detail:"Цена остаётся за уровнем; возврат и восстановление исходной стороны пока не подтверждены."};
- if(recent.some(closesBack)&&recent.some(beyond))return {state:"return_pending",type:"return_pending",confirmed:false,level,barsOutside:recent.filter(closesBeyond).length,volumeRatio,label:"Возврат требует подтверждения",detail:"Возврат за уровень произошёл, но последующее удержание исходной стороны ещё не подтверждено."};
- return {...empty,level,volumeRatio};
+ if(recent.some(closesBack)&&recent.some(beyond))return {state:"return_pending",type:"return_pending",confirmed:false,level,barsOutside:recent.filter(closesBeyond).length,volumeRatio,label:"Возврат требует подтверждения",detail:"Возврат за уровень произошёл, но последующее удержание исходной стороны ещё не подтверждено."});
+ return attachEvidence({...empty,level,volumeRatio});
 }
 
-function analyzeFalseBreakContext1H(hourly,level,side,zoneLower,zoneUpper,trendlines=[]){
- const horizontal=analyzeFalseBreak1H(hourly,level,side,zoneLower,zoneUpper);
+function analyzeFalseBreakContext1H(hourly,level,side,zoneLower,zoneUpper,trendlines=[],levelEvidence=null){
+ const horizontal=analyzeFalseBreak1H(hourly,level,side,zoneLower,zoneUpper,levelEvidence);
  const expectedType=side==="LONG"?"Нисходящая":"Восходящая";
  const eligible=(trendlines||[]).filter(x=>x.type===expectedType&&Number.isFinite(x.price)&&x.price>0);
  // Если у линии есть метрики подтверждений, предпочитаем наиболее подтверждённую; не берём произвольную первую.
  eligible.sort((a,b)=>(b.approaches||0)-(a.approaches||0)||(b.rejections||0)-(a.rejections||0)||(b.touches||0)-(a.touches||0));
  const line=eligible[0]||null;
- const trendline=line?analyzeFalseBreak1H(hourly,line.price,side,line.price,line.price):null;
+ const trendlineEvidence=line?{
+  matched:true,strength:"Трендовая линия",
+  source:"Трендовая 1H",
+  approaches:Number.isFinite(line.approaches)?line.approaches:0,
+  rejections:Number.isFinite(line.rejections)?line.rejections:0,
+  touches:Number.isFinite(line.touches)?line.touches:0
+ }:null;
+ const trendline=line?analyzeFalseBreak1H(hourly,line.price,side,line.price,line.price,trendlineEvidence):null;
  const candidates=[horizontal,trendline].filter(Boolean);
  const priority={false:6,level_invalid:5,return_pending:4,held:3,waiting:1};
  const selected=candidates.sort((a,b)=>(priority[b.state]||0)-(priority[a.state]||0))[0]||horizontal;
@@ -1621,7 +1642,26 @@ function evaluateEntrySetup(symbol,base){
 
   const zoneLower=Number.isFinite(c.levelLower)?c.levelLower:c.level;
   const zoneUpper=Number.isFinite(c.levelUpper)?c.levelUpper:c.level;
-  const falseBreak=analyzeFalseBreakContext1H(hourly,c.level,c.side,zoneLower,zoneUpper,hourlyTrendlines);
+  const levelEvidence=matching?{
+   matched:true,
+   strength:c.levelStrength,
+   source:matching.source,
+   approaches:matching.approaches,
+   rejections:matching.rejections,
+   touches:matching.touches,
+   touches1h:matching.touches1h,
+   touchesD:matching.touchesD,
+   activity1h:matching.activity1h,
+   activityD:matching.activityD,
+   invalidated:matching.invalidated
+  }:{
+   matched:false,strength:"Не подтверждена",
+   source:c.levelStrengthSource,
+   approaches:0,rejections:0,touches:0,touches1h:0,touchesD:0,
+   activity1h:null,activityD:null,invalidated:false
+  };
+  c.levelEvidence=levelEvidence;
+  const falseBreak=analyzeFalseBreakContext1H(hourly,c.level,c.side,zoneLower,zoneUpper,hourlyTrendlines,levelEvidence);
   falseBreak.breakoutDetected=(falseBreak.barsOutside||0)>0||falseBreak.state==="false";
   falseBreak.returnDetected=falseBreak.state==="false"||falseBreak.state==="return_pending";
   falseBreak.recoveryDetected=false;
