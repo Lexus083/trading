@@ -249,38 +249,67 @@ function evaluateCombatTrend(trend, type, sourceCandles, maxPiercePercent = 1) {
     };
   }
 
-  // Для активного боевого тренда последняя закрытая свеча должна
-  // вернуться к линии в пределах допуска. Ожидание не ограничено
-  // количеством свечей: пока возврата нет, линия остаётся в ожидании.
+  // Ищем возвраты по всей истории после второй опорной точки.
+  // Последняя свеча не обязана находиться рядом с линией: цена может
+  // временно отходить и возвращаться через любое количество свечей.
+  let returnCount = 0;
+  let lastReturnIndex = null;
+  let lastReturnDistancePercent = null;
+
+  for (let i = trend.second.index + 1; i < sourceCandles.length; i++) {
+    const candle = sourceCandles[i];
+    const linePrice = trend.first.price + slope * (i - trend.first.index);
+    if (
+      !candle ||
+      !Number.isFinite(linePrice) ||
+      linePrice <= 0
+    ) continue;
+
+    // Для восходящей линии оцениваем нижнюю тень, для нисходящей — верхнюю.
+    // Пересечение/касание линии считается взаимодействием; удаление
+    // в благоприятную сторону должно быть не более 0,15%.
+    const approachExtreme = isAscending ? candle.low : candle.high;
+    if (!Number.isFinite(approachExtreme)) continue;
+
+    const distancePercent = Math.max(
+      0,
+      (isAscending
+        ? approachExtreme - linePrice
+        : linePrice - approachExtreme) / linePrice * 100
+    );
+
+    if (distancePercent <= COMBAT_TREND_RETURN_TOLERANCE_PERCENT) {
+      returnCount++;
+      lastReturnIndex = i;
+      lastReturnDistancePercent = distancePercent;
+    }
+  }
+
   const lastIndex = sourceCandles.length - 1;
   const lastCandle = sourceCandles[lastIndex];
   const lastLinePrice =
     trend.first.price + slope * (lastIndex - trend.first.index);
-
-  if (
-    !lastCandle ||
-    !Number.isFinite(lastLinePrice) ||
-    lastLinePrice <= 0
-  ) {
-    return { status: "unavailable", reason: "Нет последней закрытой свечи" };
-  }
-
-  const approachExtreme = isAscending ? lastCandle.low : lastCandle.high;
-  const latestDistancePercent = Number.isFinite(approachExtreme)
-    ? Math.max(0, (isAscending
-        ? approachExtreme - lastLinePrice
-        : lastLinePrice - approachExtreme) / lastLinePrice * 100)
-    : Infinity;
-
-  const returnedToTrend =
-    latestDistancePercent <= COMBAT_TREND_RETURN_TOLERANCE_PERCENT;
+  const latestExtreme = isAscending ? lastCandle?.low : lastCandle?.high;
+  const latestDistancePercent =
+    lastCandle && Number.isFinite(lastLinePrice) && lastLinePrice > 0 &&
+    Number.isFinite(latestExtreme)
+      ? Math.max(0, (isAscending
+          ? latestExtreme - lastLinePrice
+          : lastLinePrice - latestExtreme) / lastLinePrice * 100)
+      : Infinity;
 
   return {
-    status: returnedToTrend ? "candidate" : "waiting_return",
+    status: returnCount > 0 ? "candidate" : "waiting_return",
     direction: type,
     maxAllowedWickPiercePercent: maxPiercePercent,
     maxObservedWickPiercePercent: Number(maxWickPiercePercent.toFixed(4)),
     latestDistancePercent: Number(latestDistancePercent.toFixed(4)),
+    returnCount,
+    lastReturnIndex,
+    lastReturnDistancePercent: lastReturnDistancePercent === null
+      ? null
+      : Number(lastReturnDistancePercent.toFixed(4)),
+    barsSinceLastReturn: lastReturnIndex === null ? null : lastIndex - lastReturnIndex,
     returnTolerancePercent: COMBAT_TREND_RETURN_TOLERANCE_PERCENT,
     firstViolation: null
   };
@@ -3207,17 +3236,18 @@ function updateCombatTrendStatus() {
     if (result.status === "candidate") {
       status.className = "combat-trend-valid";
       status.textContent =
-        trendBars + " свечей; цена вернулась к линии (допуск " +
+        trendBars + " свечей; возвратов к линии: " + result.returnCount +
+        "; последний " + result.barsSinceLastReturn + " свечей назад; допуск " +
         COMBAT_TREND_RETURN_TOLERANCE_PERCENT.toFixed(2) +
-        "%); прокол до " +
+        "%; прокол до " +
         result.maxObservedWickPiercePercent.toFixed(2) + "%.";
     } else {
       status.className = "combat-trend-note";
       status.textContent =
-        trendBars + " свечей; ожидает возврата к линии: расстояние " +
-        result.latestDistancePercent.toFixed(2) + "% (допуск " +
-        COMBAT_TREND_RETURN_TOLERANCE_PERCENT.toFixed(2) +
-        "%). Срок ожидания не ограничен.";
+        trendBars + " свечей; после второй опорной точки ещё не было возврата " +
+        "в пределах " + COMBAT_TREND_RETURN_TOLERANCE_PERCENT.toFixed(2) +
+        "%. Текущая дистанция " + result.latestDistancePercent.toFixed(2) +
+        "%. Ожидание не ограничено.";
     }
     row.append(direction, status);
     container.appendChild(row);
