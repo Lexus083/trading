@@ -1094,24 +1094,34 @@ function buildEntryLevelContext(hourlySource,dailySource){
    const bar=bars[i];
    if(bar.high>=zone.zoneLower&&bar.low<=zone.zoneUpper)hits.push(i);
   }
+  // Один непрерывный визит в зону — один эпизод.
+  // Свеча, полностью вышедшая из зоны, завершает эпизод.
   const episodes=[];
   for(const index of hits){
    const previous=episodes.at(-1);
-   if(previous&&index-previous.end<=2){previous.end=index;previous.bars++;}
-   else episodes.push({start:index,end:index,bars:1});
+   if(previous&&index===previous.end+1){
+    previous.end=index;
+    previous.bars++;
+   }else episodes.push({start:index,end:index,bars:1});
   }
+  const expectedSide=bar=>zone.kind==="Поддержка"
+   ?bar.close>zone.zoneUpper:bar.close<zone.zoneLower;
   let approaches=0,rejections=0,lastApproachIndex=-1;
-  for(const episode of episodes){
-   const before=bars[episode.start-1];
-   if(!before)continue;
-   const fromExpectedSide=zone.kind==="Поддержка"
-    ?before.close>zone.zoneUpper:before.close<zone.zoneLower;
-   if(!fromExpectedSide)continue;
+  for(let i=0;i<episodes.length;i++){
+   const episode=episodes[i],before=bars[episode.start-1];
+   if(!before||!expectedSide(before))continue;
    approaches++;
    lastApproachIndex=episode.end;
-   const after=bars.slice(episode.end+1,Math.min(bars.length,episode.end+7));
-   const rejected=after.some(bar=>zone.kind==="Поддержка"
-    ?bar.close>zone.zoneUpper:bar.close<zone.zoneLower);
+   // Реакция: два последовательных закрытия вне зоны с ожидаемой стороны
+   // до следующего отдельного подхода.
+   const nextStart=episodes[i+1]?.start??bars.length;
+   let rejected=false;
+   for(let j=episode.end+1;j+1<nextStart;j++){
+    if(expectedSide(bars[j])&&expectedSide(bars[j+1])){
+     rejected=true;
+     break;
+    }
+   }
    if(rejected)rejections++;
   }
   const latest=bars.at(-1);
@@ -1153,22 +1163,11 @@ function buildEntryLevelContext(hourlySource,dailySource){
   const zoneLower=Math.min(...group.map(x=>x.zoneLower)),zoneUpper=Math.max(...group.map(x=>x.zoneUpper));
   const touches1h=hourlyGroup.length?Math.max(...hourlyGroup.map(x=>x.touches)):0;
   const touchesD=dailyGroup.length?Math.max(...dailyGroup.map(x=>x.touches)):0;
-  const activity1h=hourlyGroup.reduce((out,x)=>({
-   approaches:out.approaches+x.activity1h.approaches,
-   rejections:out.rejections+x.activity1h.rejections,
-   touches:out.touches+x.activity1h.touches,
-   lastApproachBarsAgo:out.lastApproachBarsAgo==null?x.activity1h.lastApproachBarsAgo:
-    x.activity1h.lastApproachBarsAgo==null?out.lastApproachBarsAgo:Math.min(out.lastApproachBarsAgo,x.activity1h.lastApproachBarsAgo),
-   invalidated:out.invalidated||x.activity1h.invalidated
-  }),{approaches:0,rejections:0,touches:0,lastApproachBarsAgo:null,invalidated:false});
-  const activityD=dailyGroup.reduce((out,x)=>({
-   approaches:out.approaches+x.activityD.approaches,
-   rejections:out.rejections+x.activityD.rejections,
-   touches:out.touches+x.activityD.touches,
-   lastApproachBarsAgo:out.lastApproachBarsAgo==null?x.activityD.lastApproachBarsAgo:
-    x.activityD.lastApproachBarsAgo==null?out.lastApproachBarsAgo:Math.min(out.lastApproachBarsAgo,x.activityD.lastApproachBarsAgo),
-   invalidated:out.invalidated||x.activityD.invalidated
-  }),{approaches:0,rejections:0,touches:0,lastApproachBarsAgo:null,invalidated:false});
+  // Пересчитываем историю один раз по объединённой зоне каждого таймфрейма,
+  // чтобы не суммировать повторно одни и те же свечи из нескольких близких зон.
+  const mergedZone={kind:group[0].kind,zoneLower,zoneUpper};
+  const activity1h=activity(mergedZone,hourly);
+  const activityD=activity(mergedZone,daily);
   strengthLevels.push({
    ...group[0],zoneLower,zoneUpper,price:(zoneLower+zoneUpper)/2,
    source:hourlyGroup.length&&dailyGroup.length?"1H + D":hourlyGroup.length?"1H":"D",
