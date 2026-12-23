@@ -213,10 +213,16 @@ function evaluateCombatTrend(trend, type, sourceCandles, maxPiercePercent = 1) {
       : candle.close > linePrice;
 
     const adverseExtreme = isAscending ? candle.low : candle.high;
+    const favorableExtreme = isAscending ? candle.high : candle.low;
     const wickPiercePercent = Number.isFinite(adverseExtreme)
       ? Math.max(0, (isAscending
           ? linePrice - adverseExtreme
           : adverseExtreme - linePrice) / linePrice * 100)
+      : 0;
+    const distanceAwayPercent = Number.isFinite(favorableExtreme)
+      ? Math.max(0, (isAscending
+          ? favorableExtreme - linePrice
+          : linePrice - favorableExtreme) / linePrice * 100)
       : 0;
 
     maxWickPiercePercent = Math.max(
@@ -224,16 +230,23 @@ function evaluateCombatTrend(trend, type, sourceCandles, maxPiercePercent = 1) {
       wickPiercePercent
     );
 
-    if (closeBeyondLine || wickPiercePercent > maxPiercePercent) {
+    if (
+      closeBeyondLine ||
+      wickPiercePercent > maxPiercePercent ||
+      distanceAwayPercent > COMBAT_TREND_MAX_DISTANCE_PERCENT
+    ) {
       firstViolation = {
         index: i,
         time: candle.time,
         close: candle.close,
         trendlinePrice: linePrice,
         wickPiercePercent: Number(wickPiercePercent.toFixed(4)),
+        distanceAwayPercent: Number(distanceAwayPercent.toFixed(4)),
         reason: closeBeyondLine
           ? "Закрытие свечи за трендовой"
-          : "Прокол трендовой больше допустимого 1%"
+          : wickPiercePercent > maxPiercePercent
+            ? "Прокол трендовой больше допустимого 1%"
+            : "Отход от трендовой больше допустимого 1%: боевой тренд завершён"
       };
       break;
     }
@@ -245,6 +258,7 @@ function evaluateCombatTrend(trend, type, sourceCandles, maxPiercePercent = 1) {
       direction: type,
       maxAllowedWickPiercePercent: maxPiercePercent,
       maxObservedWickPiercePercent: Number(maxWickPiercePercent.toFixed(4)),
+      maxAllowedDistancePercent: COMBAT_TREND_MAX_DISTANCE_PERCENT,
       firstViolation
     };
   }
@@ -303,6 +317,7 @@ function evaluateCombatTrend(trend, type, sourceCandles, maxPiercePercent = 1) {
     direction: type,
     maxAllowedWickPiercePercent: maxPiercePercent,
     maxObservedWickPiercePercent: Number(maxWickPiercePercent.toFixed(4)),
+    maxAllowedDistancePercent: COMBAT_TREND_MAX_DISTANCE_PERCENT,
     latestDistancePercent: Number(latestDistancePercent.toFixed(4)),
     returnCount,
     lastReturnIndex,
@@ -331,8 +346,10 @@ const COMBAT_TREND_MIN_BARS = 12;
 const COMBAT_TREND_RETURN_TOLERANCE_PERCENT = 0.15;
 // Для подтверждения боевого тренда нужны минимум три возврата к линии.
 const COMBAT_TREND_MIN_RETURNS = 3;
+// Максимальный отход цены в благоприятную сторону; превышение завершает боевой тренд.
+const COMBAT_TREND_MAX_DISTANCE_PERCENT = 1.0;
 // Боевой тренд временно скрыт; алгоритм и настройки сохранены для дальнейшей работы.
-const COMBAT_TREND_DISPLAY_ENABLED = false;
+const COMBAT_TREND_DISPLAY_ENABLED = true;
 
 function hasMinimumCombatTrendLength(trend, sourceCandles) {
   if (!trend?.first || !Array.isArray(sourceCandles)) return false;
