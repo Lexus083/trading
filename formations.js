@@ -1129,6 +1129,9 @@ function buildEntryLevelContext(hourlySource,dailySource){
      confirmationCloses.length=0;
     }
    }
+   // Если цена вернулась в зону после одного закрытия на исходной стороне,
+   // это повторный контакт, а не подтверждённая реакция.
+   if(episodes[i+1]&&expectedCloseRun===1)returnedBeforeConfirmation=true;
    // Только подход с ожидаемой стороны может быть зачтён как реакция уровня.
    if(!validApproach)reactionConfirmed=false;
    if(reactionConfirmed)rejections++;
