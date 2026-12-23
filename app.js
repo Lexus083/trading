@@ -152,6 +152,7 @@ const AUTO_BROKEN_TRENDS_STORAGE =
 
 let automaticBrokenTrends = null;
 let automaticTrendMarkers = null;
+let combatTrendMarkers = null;
 
     function getAutomaticTrendKey(trend, type) {
   if (!trend || !trend.first || !trend.second) {
@@ -2965,6 +2966,14 @@ function clearAutomaticTrendlines() {
       );
     }
   }
+
+  if (combatTrendMarkers) {
+    try {
+      combatTrendMarkers.setMarkers([]);
+    } catch (error) {
+      console.warn("Cannot clear combat trend markers:", error);
+    }
+  }
 }
 
 function drawSavedBrokenAutomaticTrendlines() {
@@ -3094,7 +3103,6 @@ function drawSavedBrokenAutomaticTrendlines() {
 function updateCombatTrendStatus() {
   const container = $("combatTrendStatus");
   if (!container) return;
-
   container.replaceChildren();
 
   const title = document.createElement("strong");
@@ -3116,42 +3124,30 @@ function updateCombatTrendStatus() {
     { trend: automaticTrendState.descending, direction: "descending", label: "Нисходящий" }
   ].filter((item) => item.trend);
 
-  if (!entries.length) {
+  const eligible = entries.filter((item) =>
+    evaluateCombatTrend(item.trend, item.direction, closedCandles, 1).status === "candidate"
+  );
+
+  if (!eligible.length) {
     const note = document.createElement("span");
     note.className = "combat-trend-note";
-    note.textContent = "Подходящая линия пока не найдена";
+    note.textContent = "Боевой тренд не обнаружен: нет линии без формального нарушения.";
     container.appendChild(note);
     return;
   }
 
-  entries.forEach((item) => {
-    const result = evaluateCombatTrend(
-      item.trend,
-      item.direction,
-      closedCandles,
-      1
-    );
-
+  eligible.forEach((item) => {
+    const result = evaluateCombatTrend(item.trend, item.direction, closedCandles, 1);
     const row = document.createElement("span");
     row.className = "combat-trend-row";
     const direction = document.createElement("b");
     direction.textContent = item.label + ": ";
     const status = document.createElement("span");
-
-    if (result.status === "invalidated") {
-      status.className = "combat-trend-invalid";
-      status.textContent = "нарушена — " + result.firstViolation.reason;
-    } else if (result.status === "candidate") {
-      status.className = "combat-trend-valid";
-      status.textContent =
-        "нет формального нарушения; максимальный прокол " +
-        result.maxObservedWickPiercePercent.toFixed(2) +
-        "%. Движение вдоль линии нужно оценить визуально.";
-    } else {
-      status.className = "combat-trend-note";
-      status.textContent = result.reason || "недостаточно данных";
-    }
-
+    status.className = "combat-trend-valid";
+    status.textContent =
+      "кандидат выделен на графике; прокол до " +
+      result.maxObservedWickPiercePercent.toFixed(2) +
+      "%. Проверь визуально, идут ли свечи вдоль линии.";
     row.append(direction, status);
     container.appendChild(row);
   });
@@ -3262,7 +3258,7 @@ console.log("AUTO TREND CLASS DETAILS", {
 });
 
 
-  function drawTrend(trend, color, trendClass) {
+  function drawTrend(trend, color, trendClass, isCombatCandidate = false) {
     if (!trend) return;
 
     const { first, second } = trend;
@@ -3315,12 +3311,13 @@ console.log("AUTO TREND CLASS DETAILS", {
     const lineSeries = chart.addSeries(
       LightweightCharts.LineSeries,
       {
-        color,
-        lineWidth: trendClass === "primary" ? 3 : 2,
+        color: isCombatCandidate ? "#f0b90b" : color,
+        lineWidth: isCombatCandidate ? 4 : (trendClass === "primary" ? 3 : 2),
         lineStyle: LightweightCharts.LineStyle.Solid,
         crosshairMarkerVisible: false,
         lastValueVisible: false,
-        priceLineVisible: false
+        priceLineVisible: false,
+        title: isCombatCandidate ? "КАНДИДАТ БОЕВОГО ТРЕНДА — оценить движение свечей вдоль линии" : ""
       }
     );
 
@@ -3338,31 +3335,32 @@ console.log("AUTO TREND CLASS DETAILS", {
     automaticTrendSeries.push(lineSeries);
   }
 
-  // Основные линии — толще.
-  drawTrend(
-    descendingPrimary,
-    AUTO_TREND_CONFIG.descendingColor,
-    "primary"
-  );
+  const combatCandidates = [
+    { trend: ascending, direction: "ascending" },
+    { trend: descending, direction: "descending" }
+  ].filter((item) => item.trend && evaluateCombatTrend(
+    item.trend, item.direction, analysisCandles, 1
+  ).status === "candidate");
+  const isCandidate = (trend) => combatCandidates.some((item) => item.trend === trend);
 
-  drawTrend(
-    ascendingPrimary,
-    AUTO_TREND_CONFIG.ascendingColor,
-    "primary"
-  );
+  // Формально целые линии выделяются отдельно; это только кандидаты для визуальной оценки.
+  drawTrend(descendingPrimary, AUTO_TREND_CONFIG.descendingColor, "primary", isCandidate(descendingPrimary));
+  drawTrend(ascendingPrimary, AUTO_TREND_CONFIG.ascendingColor, "primary", isCandidate(ascendingPrimary));
+  drawTrend(descendingLocal, AUTO_TREND_CONFIG.descendingColor, "local", isCandidate(descendingLocal));
+  drawTrend(ascendingLocal, AUTO_TREND_CONFIG.ascendingColor, "local", isCandidate(ascendingLocal));
 
-  // Локальные линии — обычной толщины.
-  drawTrend(
-    descendingLocal,
-    AUTO_TREND_CONFIG.descendingColor,
-    "local"
-  );
-
-  drawTrend(
-    ascendingLocal,
-    AUTO_TREND_CONFIG.ascendingColor,
-    "local"
-  );
+  if (combatCandidates.length && typeof LightweightCharts.createSeriesMarkers === "function") {
+    const last = analysisCandles[analysisCandles.length - 1];
+    const markers = combatCandidates.map((item) => ({
+      time: last.time,
+      position: item.direction === "ascending" ? "belowBar" : "aboveBar",
+      color: "#f0b90b",
+      shape: "circle",
+      text: "КАНДИДАТ БОЕВОГО ТРЕНДА — оценить движение вдоль линии"
+    }));
+    if (combatTrendMarkers) combatTrendMarkers.setMarkers(markers);
+    else combatTrendMarkers = LightweightCharts.createSeriesMarkers(candleSeries, markers);
+  }
 
   // Исторические пробитые линии остаются пунктирными.
   drawSavedBrokenAutomaticTrendlines();
