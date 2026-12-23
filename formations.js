@@ -1263,7 +1263,9 @@ function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null){
  // Простой ЛП двумя свечами: закрытие за уровнем и возврат следующей свечой.
  for(let i=recent.length-2;i>=0;i--){
   const first=recent[i],back=recent[i+1];
-  if(closesBeyond(first)&&closesBack(back)){
+  const priorOriginalIndex=recent.map((x,index)=>originalSide(x)?index:-1).filter(index=>index<i).at(-1)??-1;
+  const priorCloseBeyond=recent.slice(priorOriginalIndex+1,i).some(closesBeyond);
+  if(closesBeyond(first)&&closesBack(back)&&!priorCloseBeyond){
    const ratio=ratioFor([first,back]);
    return {state:"false",type:"simple_false_break",confirmed:true,level,barsOutside:1,volumeRatio:ratio,label:"Простой ложный пробой подтверждён",detail:"После часового закрытия за уровнем следующая часовая свеча вернулась на исходную сторону. Объём учитывается как дополнительный контекст.",pattern:"two_candle_return",volumeContext:ratio==null?"unknown":ratio>1?"above_baseline":ratio<1?"below_baseline":"at_baseline"};
   }
