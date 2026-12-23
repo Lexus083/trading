@@ -181,6 +181,7 @@ function evaluateCombatTrend(trend, type, sourceCandles, maxPiercePercent = 1) {
     !trend?.first ||
     !trend?.second ||
     !Array.isArray(sourceCandles) ||
+    !sourceCandles.length ||
     !Number.isFinite(maxPiercePercent) ||
     maxPiercePercent < 0
   ) {
@@ -193,6 +194,7 @@ function evaluateCombatTrend(trend, type, sourceCandles, maxPiercePercent = 1) {
   }
 
   const slope = (trend.second.price - trend.first.price) / barsBetween;
+  const isAscending = type === "ascending";
   let maxWickPiercePercent = 0;
   let firstViolation = null;
 
@@ -206,7 +208,6 @@ function evaluateCombatTrend(trend, type, sourceCandles, maxPiercePercent = 1) {
       !Number.isFinite(candle.close)
     ) continue;
 
-    const isAscending = type === "ascending";
     const closeBeyondLine = isAscending
       ? candle.close < linePrice
       : candle.close > linePrice;
@@ -238,12 +239,50 @@ function evaluateCombatTrend(trend, type, sourceCandles, maxPiercePercent = 1) {
     }
   }
 
+  if (firstViolation) {
+    return {
+      status: "invalidated",
+      direction: type,
+      maxAllowedWickPiercePercent: maxPiercePercent,
+      maxObservedWickPiercePercent: Number(maxWickPiercePercent.toFixed(4)),
+      firstViolation
+    };
+  }
+
+  // Для активного боевого тренда последняя закрытая свеча должна
+  // вернуться к линии в пределах допуска. Ожидание не ограничено
+  // количеством свечей: пока возврата нет, линия остаётся в ожидании.
+  const lastIndex = sourceCandles.length - 1;
+  const lastCandle = sourceCandles[lastIndex];
+  const lastLinePrice =
+    trend.first.price + slope * (lastIndex - trend.first.index);
+
+  if (
+    !lastCandle ||
+    !Number.isFinite(lastLinePrice) ||
+    lastLinePrice <= 0
+  ) {
+    return { status: "unavailable", reason: "Нет последней закрытой свечи" };
+  }
+
+  const approachExtreme = isAscending ? lastCandle.low : lastCandle.high;
+  const latestDistancePercent = Number.isFinite(approachExtreme)
+    ? Math.max(0, (isAscending
+        ? approachExtreme - lastLinePrice
+        : lastLinePrice - approachExtreme) / lastLinePrice * 100)
+    : Infinity;
+
+  const returnedToTrend =
+    latestDistancePercent <= COMBAT_TREND_RETURN_TOLERANCE_PERCENT;
+
   return {
-    status: firstViolation ? "invalidated" : "candidate",
+    status: returnedToTrend ? "candidate" : "waiting_return",
     direction: type,
     maxAllowedWickPiercePercent: maxPiercePercent,
     maxObservedWickPiercePercent: Number(maxWickPiercePercent.toFixed(4)),
-    firstViolation
+    latestDistancePercent: Number(latestDistancePercent.toFixed(4)),
+    returnTolerancePercent: COMBAT_TREND_RETURN_TOLERANCE_PERCENT,
+    firstViolation: null
   };
 }
 
@@ -259,6 +298,8 @@ window.evaluateCryptoChartCombatTrend = function(trend, direction, sourceCandles
 // Минимальная длина боевого тренда: 12 свечей, включая первую опорную
 // и последнюю закрытую свечу на 15-минутном графике.
 const COMBAT_TREND_MIN_BARS = 12;
+// Возврат свечи к трендовой для подтверждения актуального движения.
+const COMBAT_TREND_RETURN_TOLERANCE_PERCENT = 0.15;
 
 function hasMinimumCombatTrendLength(trend, sourceCandles) {
   if (!trend?.first || !Array.isArray(sourceCandles)) return false;
@@ -3139,32 +3180,45 @@ function updateCombatTrendStatus() {
     { trend: automaticTrendState.descending, direction: "descending", label: "Нисходящий" }
   ].filter((item) => item.trend);
 
-  const eligible = entries.filter((item) =>
-    hasMinimumCombatTrendLength(item.trend, closedCandles) &&
-    evaluateCombatTrend(item.trend, item.direction, closedCandles, 1).status === "candidate"
-  );
+  const eligible = entries
+    .filter((item) => hasMinimumCombatTrendLength(item.trend, closedCandles))
+    .map((item) => ({
+      ...item,
+      result: evaluateCombatTrend(item.trend, item.direction, closedCandles, 1)
+    }))
+    .filter((item) => item.result.status === "candidate" || item.result.status === "waiting_return");
 
   if (!eligible.length) {
     const note = document.createElement("span");
     note.className = "combat-trend-note";
-    note.textContent = "Боевой тренд не обнаружен: нет линии без формального нарушения.";
+    note.textContent = "Боевой тренд не обнаружен: нет линии длиной от 12 свечей без нарушения.";
     container.appendChild(note);
     return;
   }
 
   eligible.forEach((item) => {
-    const result = evaluateCombatTrend(item.trend, item.direction, closedCandles, 1);
+    const result = item.result;
     const row = document.createElement("span");
     row.className = "combat-trend-row";
     const direction = document.createElement("b");
     direction.textContent = item.label + ": ";
     const status = document.createElement("span");
-    status.className = "combat-trend-valid";
     const trendBars = closedCandles.length - item.trend.first.index;
-    status.textContent =
-      trendBars + " свечей; кандидат выделен на графике; прокол до " +
-      result.maxObservedWickPiercePercent.toFixed(2) +
-      "%. Проверь визуально, идут ли свечи вдоль линии.";
+    if (result.status === "candidate") {
+      status.className = "combat-trend-valid";
+      status.textContent =
+        trendBars + " свечей; цена вернулась к линии (допуск " +
+        COMBAT_TREND_RETURN_TOLERANCE_PERCENT.toFixed(2) +
+        "%); прокол до " +
+        result.maxObservedWickPiercePercent.toFixed(2) + "%.";
+    } else {
+      status.className = "combat-trend-note";
+      status.textContent =
+        trendBars + " свечей; ожидает возврата к линии: расстояние " +
+        result.latestDistancePercent.toFixed(2) + "% (допуск " +
+        COMBAT_TREND_RETURN_TOLERANCE_PERCENT.toFixed(2) +
+        "%). Срок ожидания не ограничен.";
+    }
     row.append(direction, status);
     container.appendChild(row);
   });
