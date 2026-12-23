@@ -3160,8 +3160,9 @@ function updateCombatTrendStatus() {
     direction.textContent = item.label + ": ";
     const status = document.createElement("span");
     status.className = "combat-trend-valid";
+    const trendBars = closedCandles.length - item.trend.first.index;
     status.textContent =
-      "кандидат выделен на графике; прокол до " +
+      trendBars + " свечей; кандидат выделен на графике; прокол до " +
       result.maxObservedWickPiercePercent.toFixed(2) +
       "%. Проверь визуально, идут ли свечи вдоль линии.";
     row.append(direction, status);
@@ -3357,7 +3358,21 @@ console.log("AUTO TREND CLASS DETAILS", {
   ].filter((item) => item.trend &&
     hasMinimumCombatTrendLength(item.trend, analysisCandles) &&
     evaluateCombatTrend(item.trend, item.direction, analysisCandles, 1).status === "candidate");
-  const isCandidate = (trend) => combatCandidates.some((item) => item.trend === trend);
+  // Сопоставляем линии по временным и ценовым координатам опорных точек,
+  // а не по ссылке на объект: выбранная основная линия может быть копией кандидата.
+  const isCandidate = (trend) => {
+    if (!trend?.first || !trend?.second) return false;
+    return combatCandidates.some((item) => {
+      const candidate = item.trend;
+      if (!candidate?.first || !candidate?.second) return false;
+      return (
+        candidate.first.time === trend.first.time &&
+        candidate.second.time === trend.second.time &&
+        Math.abs(candidate.first.price - trend.first.price) < 1e-10 &&
+        Math.abs(candidate.second.price - trend.second.price) < 1e-10
+      );
+    });
+  };
 
   // Формально целые линии выделяются отдельно; это только кандидаты для визуальной оценки.
   drawTrend(descendingPrimary, AUTO_TREND_CONFIG.descendingColor, "primary", isCandidate(descendingPrimary));
