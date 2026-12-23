@@ -121,7 +121,27 @@ configuredInterval: AUTO_TREND_CONFIG.interval,
       ...automaticBreakoutKeys
     ],
 
-    renderedLines: automaticTrendSeries.length
+    renderedLines: automaticTrendSeries.length,
+    combatTrend: {
+      rule: "Свечи движутся вдоль линии; количество подходов не учитывается",
+      maxWickPiercePercent: 1,
+      ascending: automaticTrendState.ascending
+        ? evaluateCombatTrend(
+            automaticTrendState.ascending,
+            "ascending",
+            candles.slice(0, -1),
+            1
+          )
+        : null,
+      descending: automaticTrendState.descending
+        ? evaluateCombatTrend(
+            automaticTrendState.descending,
+            "descending",
+            candles.slice(0, -1),
+            1
+          )
+        : null
+    }
   };
 };
   
@@ -147,6 +167,93 @@ let automaticTrendMarkers = null;
   ].join("_");
 }
   
+// ============================================================
+// Combat trend assessment (separate from touch-count validation)
+// ============================================================
+// A combat trend is assessed by price behaviour along the line, not by
+// counting touches. Temporary distance from the line is allowed.
+// A wick may pierce the line by at most 1%; a candle close beyond the
+// line invalidates the current candidate.
+function evaluateCombatTrend(trend, type, sourceCandles, maxPiercePercent = 1) {
+  if (
+    !trend?.first ||
+    !trend?.second ||
+    !Array.isArray(sourceCandles) ||
+    !Number.isFinite(maxPiercePercent) ||
+    maxPiercePercent < 0
+  ) {
+    return { status: "unavailable", reason: "Недостаточно данных" };
+  }
+
+  const barsBetween = trend.second.index - trend.first.index;
+  if (barsBetween <= 0) {
+    return { status: "unavailable", reason: "Некорректные опорные точки" };
+  }
+
+  const slope = (trend.second.price - trend.first.price) / barsBetween;
+  let maxWickPiercePercent = 0;
+  let firstViolation = null;
+
+  for (let i = trend.second.index + 1; i < sourceCandles.length; i++) {
+    const candle = sourceCandles[i];
+    const linePrice = trend.first.price + slope * (i - trend.first.index);
+    if (
+      !candle ||
+      !Number.isFinite(linePrice) ||
+      linePrice <= 0 ||
+      !Number.isFinite(candle.close)
+    ) continue;
+
+    const isAscending = type === "ascending";
+    const closeBeyondLine = isAscending
+      ? candle.close < linePrice
+      : candle.close > linePrice;
+
+    const adverseExtreme = isAscending ? candle.low : candle.high;
+    const wickPiercePercent = Number.isFinite(adverseExtreme)
+      ? Math.max(0, (isAscending
+          ? linePrice - adverseExtreme
+          : adverseExtreme - linePrice) / linePrice * 100)
+      : 0;
+
+    maxWickPiercePercent = Math.max(
+      maxWickPiercePercent,
+      wickPiercePercent
+    );
+
+    if (closeBeyondLine || wickPiercePercent > maxPiercePercent) {
+      firstViolation = {
+        index: i,
+        time: candle.time,
+        close: candle.close,
+        trendlinePrice: linePrice,
+        wickPiercePercent: Number(wickPiercePercent.toFixed(4)),
+        reason: closeBeyondLine
+          ? "Закрытие свечи за трендовой"
+          : "Прокол трендовой больше допустимого 1%"
+      };
+      break;
+    }
+  }
+
+  return {
+    status: firstViolation ? "invalidated" : "candidate",
+    direction: type,
+    maxAllowedWickPiercePercent: maxPiercePercent,
+    maxObservedWickPiercePercent: Number(maxWickPiercePercent.toFixed(4)),
+    firstViolation
+  };
+}
+
+window.evaluateCryptoChartCombatTrend = function(trend, direction, sourceCandles) {
+  return evaluateCombatTrend(
+    trend,
+    direction,
+    sourceCandles,
+    1
+  );
+};
+
 // ============================================================
 // GLOBAL: Detect confirmed automatic trendline breakouts
 // ============================================================
