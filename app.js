@@ -331,6 +331,8 @@ const COMBAT_TREND_MIN_BARS = 12;
 const COMBAT_TREND_RETURN_TOLERANCE_PERCENT = 0.15;
 // Для подтверждения боевого тренда нужны минимум три возврата к линии.
 const COMBAT_TREND_MIN_RETURNS = 3;
+// Боевой тренд временно скрыт; алгоритм и настройки сохранены для дальнейшей работы.
+const COMBAT_TREND_DISPLAY_ENABLED = false;
 
 function hasMinimumCombatTrendLength(trend, sourceCandles) {
   if (!trend?.first || !Array.isArray(sourceCandles)) return false;
@@ -3190,6 +3192,12 @@ function drawSavedBrokenAutomaticTrendlines() {
 function updateCombatTrendStatus() {
   const container = $("combatTrendStatus");
   if (!container) return;
+  if (!COMBAT_TREND_DISPLAY_ENABLED) {
+    container.replaceChildren();
+    container.style.display = "none";
+    return;
+  }
+  container.style.display = "";
   container.replaceChildren();
 
   const title = document.createElement("strong");
@@ -3441,16 +3449,16 @@ console.log("AUTO TREND CLASS DETAILS", {
     automaticTrendSeries.push(lineSeries);
   }
 
-  const combatCandidates = [
+  const combatCandidates = COMBAT_TREND_DISPLAY_ENABLED ? [
     { trend: ascending, direction: "ascending" },
     { trend: descending, direction: "descending" }
   ].filter((item) => item.trend &&
     hasMinimumCombatTrendLength(item.trend, analysisCandles) &&
-    evaluateCombatTrend(item.trend, item.direction, analysisCandles, 1).status === "candidate");
+    evaluateCombatTrend(item.trend, item.direction, analysisCandles, 1).status === "candidate") : [];
   // Сопоставляем линии по временным и ценовым координатам опорных точек,
   // а не по ссылке на объект: выбранная основная линия может быть копией кандидата.
   const isCandidate = (trend) => {
-    if (!trend?.first || !trend?.second) return false;
+    if (!COMBAT_TREND_DISPLAY_ENABLED || !trend?.first || !trend?.second) return false;
     return combatCandidates.some((item) => {
       const candidate = item.trend;
       if (!candidate?.first || !candidate?.second) return false;
@@ -3469,7 +3477,11 @@ console.log("AUTO TREND CLASS DETAILS", {
   drawTrend(descendingLocal, AUTO_TREND_CONFIG.descendingColor, "local", isCandidate(descendingLocal));
   drawTrend(ascendingLocal, AUTO_TREND_CONFIG.ascendingColor, "local", isCandidate(ascendingLocal));
 
-  if (combatCandidates.length && typeof LightweightCharts.createSeriesMarkers === "function") {
+  if (!COMBAT_TREND_DISPLAY_ENABLED && combatTrendMarkers) {
+    combatTrendMarkers.setMarkers([]);
+  }
+
+  if (COMBAT_TREND_DISPLAY_ENABLED && combatCandidates.length && typeof LightweightCharts.createSeriesMarkers === "function") {
     const last = analysisCandles[analysisCandles.length - 1];
     const markers = combatCandidates.map((item) => ({
       time: last.time,
