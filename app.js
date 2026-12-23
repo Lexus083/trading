@@ -3091,6 +3091,76 @@ function drawSavedBrokenAutomaticTrendlines() {
 
 
 
+function updateCombatTrendStatus() {
+  const container = $("combatTrendStatus");
+  if (!container) return;
+
+  container.replaceChildren();
+
+  const title = document.createElement("strong");
+  title.className = "combat-trend-title";
+  title.textContent = "Боевой тренд";
+  container.appendChild(title);
+
+  if (currentInterval !== AUTO_TREND_CONFIG.interval) {
+    const note = document.createElement("span");
+    note.className = "combat-trend-note";
+    note.textContent = "Проверка выполняется на 15м";
+    container.appendChild(note);
+    return;
+  }
+
+  const closedCandles = candles.slice(0, -1);
+  const entries = [
+    { trend: automaticTrendState.ascending, direction: "ascending", label: "Восходящий" },
+    { trend: automaticTrendState.descending, direction: "descending", label: "Нисходящий" }
+  ].filter((item) => item.trend);
+
+  if (!entries.length) {
+    const note = document.createElement("span");
+    note.className = "combat-trend-note";
+    note.textContent = "Подходящая линия пока не найдена";
+    container.appendChild(note);
+    return;
+  }
+
+  entries.forEach((item) => {
+    const result = evaluateCombatTrend(
+      item.trend,
+      item.direction,
+      closedCandles,
+      1
+    );
+
+    const row = document.createElement("span");
+    row.className = "combat-trend-row";
+    const direction = document.createElement("b");
+    direction.textContent = item.label + ": ";
+    const status = document.createElement("span");
+
+    if (result.status === "invalidated") {
+      status.className = "combat-trend-invalid";
+      status.textContent = "нарушена — " + result.firstViolation.reason;
+    } else if (result.status === "candidate") {
+      status.className = "combat-trend-valid";
+      status.textContent =
+        "нет формального нарушения; максимальный прокол " +
+        result.maxObservedWickPiercePercent.toFixed(2) +
+        "%. Движение вдоль линии нужно оценить визуально.";
+    } else {
+      status.className = "combat-trend-note";
+      status.textContent = result.reason || "недостаточно данных";
+    }
+
+    row.append(direction, status);
+    container.appendChild(row);
+  });
+}
+
+// ============================================================
+// Automatic trendline rendering
+// ============================================================
+
 function renderAutomaticTrendlines() {
   clearAutomaticTrendlines();
   loadAutomaticBrokenTrends();
@@ -3107,6 +3177,7 @@ function renderAutomaticTrendlines() {
     !AUTO_TREND_CONFIG.enabled ||
     candles.length < AUTO_TREND_CONFIG.minLength + 1
   ) {
+    updateCombatTrendStatus();
     return;
   }
 
@@ -3161,6 +3232,7 @@ function renderAutomaticTrendlines() {
     ascending
   };
 
+  updateCombatTrendStatus();
 
 function describeTrend(trend) {
   if (!trend) return null;
