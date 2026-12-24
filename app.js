@@ -573,6 +573,7 @@ function detectAutomaticTrendlineBreakout(
   let drawings = [];
   let hourlyCandles = [];
   let supportResistanceLines = [];
+  let showSupportResistance = true;
   let dailyMarketLines = [];
   let dailyMarketMarkers = null;
   let dailyMarketContext = null;
@@ -2850,6 +2851,7 @@ function renderSupportResistance() {
 
   if (
     !SUPPORT_RESISTANCE_CONFIG.enabled ||
+    !showSupportResistance ||
     !chart ||
     !candleSeries ||
     !hourlyCandles.length ||
@@ -6637,11 +6639,11 @@ const expiresAt = new Date(
       }
       if (item.level != null && Number.isFinite(Number(item.level))) {
         const levelPrice = Number(item.level);
-        const levelColor = item.side === "SHORT" ? "#f0b90b" : "#00c853";
+        const levelColor = item.type === "Многократный подход" ? "#f0b90b" : item.side === "SHORT" ? "#f0b90b" : "#00c853";
         const levelLine = candleSeries.createPriceLine({
           price: levelPrice, color: levelColor, lineWidth: 2,
           lineStyle: LightweightCharts.LineStyle.Dotted,
-          axisLabelVisible: true, title: item.levelType || item.type.toUpperCase()
+          axisLabelVisible: true, title: item.type === "Многократный подход" ? "МНОГОКРАТНЫЙ ПОДХОД · " + (item.approaches || 0) : item.levelType || item.type.toUpperCase()
         });
         formationOverlayLines.push(levelLine);
         line([{time:firstTime,value:levelPrice},{time:lastTime,value:levelPrice}], levelColor, LightweightCharts.LineStyle.Dotted, 1);
@@ -6674,6 +6676,19 @@ const expiresAt = new Date(
           time: markerCandle.time, position: up ? "belowBar" : "aboveBar",
           color, shape: up ? "arrowUp" : "arrowDown",
           text: item.type === "Пробой консолидации" ? "ПРОБОЙ" : "ФОРМАЦИЯ"
+        });
+      }
+      if (item.type === "Многократный подход" && Array.isArray(item.levelEpisodes)) {
+        item.levelEpisodes.forEach((episode, index) => {
+          const approach = candleAtOrNearest(episode.startTime);
+          if (!approach) return;
+          markers.push({
+            time: approach.time,
+            position: item.dir === "Вверх" ? "belowBar" : "aboveBar",
+            color: "#f0b90b",
+            shape: "circle",
+            text: "ПОДХОД " + (index + 1)
+          });
         });
       }
       // Диагностика уровня: отдельная метка начала каждого подхода
@@ -6889,6 +6904,11 @@ const expiresAt = new Date(
       "click",
       toggleTheme
     );
+
+    $("showSupportResistance")?.addEventListener("change", (event) => {
+      showSupportResistance = !!event.target.checked;
+      renderSupportResistance();
+    });
 
     $("saveButton")?.addEventListener(
       "click",
