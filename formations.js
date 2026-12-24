@@ -717,107 +717,102 @@ function detectLectureLevels(hourly,currentPrice){
 function detectMultipleApproach1H(source){
  const bars=(source||[]).filter(x=>x.closed&&[x.o,x.h,x.l,x.c].every(Number.isFinite));
  if(bars.length<40)return [];
- const windowBars=bars.slice(-Math.min(240,bars.length));
+ const w=bars.slice(-Math.min(240,bars.length));
  const candidates=[];
- const addCandidate=(kind,value,index)=>{
-  if(!Number.isFinite(value)||value<=0)return;
-  let group=candidates.find(x=>x.kind===kind&&Math.abs(x.price-value)/value<=.0025);
-  if(!group){group={kind,prices:[],indexes:[]};candidates.push(group);}
-  group.prices.push(value);group.indexes.push(index);
-  group.price=group.prices.reduce((sum,x)=>sum+x,0)/group.prices.length;
- };
- for(let i=2;i<windowBars.length-2;i++){
-  const bar=windowBars[i];
-  if(bar.h>windowBars[i-1].h&&bar.h>=windowBars[i-2].h&&bar.h>=windowBars[i+1].h&&bar.h>windowBars[i+2].h)addCandidate("Сопротивление",bar.h,i);
-  if(bar.l<windowBars[i-1].l&&bar.l<=windowBars[i-2].l&&bar.l<=windowBars[i+1].l&&bar.l<windowBars[i+2].l)addCandidate("Поддержка",bar.l,i);
- }
- const results=[];
- for(const candidate of candidates){
-  const level=candidate.price,kind=candidate.kind,isResistance=kind==="Сопротивление";
-  const contacts=[];
-  for(let i=1;i<windowBars.length;i++){
-   const bar=windowBars[i],bodyHigh=Math.max(bar.o,bar.c),bodyLow=Math.min(bar.o,bar.c);
-   const miss=isResistance?Math.max(0,(level-bar.h)/level*100):Math.max(0,(bar.l-level)/level*100);
-   const wick=isResistance?Math.max(0,(bar.h-level)/level*100):Math.max(0,(level-bar.l)/level*100);
-   const body=isResistance?Math.max(0,(bodyHigh-level)/level*100):Math.max(0,(level-bodyLow)/level*100);
-   const qualifies=(miss>0&&miss<=1.5)||(wick<=1.6&&body<=.8&&(isResistance?bar.h>=level:bar.l<=level));
-   const before=windowBars[i-1];
-   const fromExpectedSide=isResistance?before.c<level:before.c>level;
-   if(qualifies&&fromExpectedSide)contacts.push(i);
+ // Сначала ищем видимые горизонтальные группы swing-экстремумов.
+ // Уровень задаётся медианой экстремумов, а не средним всех свечей.
+ for(const side of ["Сопротивление","Поддержка"]){
+  const field=side==="Сопротивление"?"h":"l";
+  const pivotsFound=[];
+  for(let i=2;i<w.length-2;i++){
+   const b=w[i],v=b[field];
+   const pivot=side==="Сопротивление"
+    ?v>w[i-1].h&&v>=w[i-2].h&&v>=w[i+1].h&&v>w[i+2].h
+    :v<w[i-1].l&&v<=w[i-2].l&&v<=w[i+1].l&&v<w[i+2].l;
+   if(pivot)pivotsFound.push({index:i,price:v});
   }
-  if(!contacts.length)continue;
-  // Контактные свечи сначала собираются в непрерывные кластеры.
-  const clusters=[];
-  for(const index of contacts){
-   const last=clusters[clusters.length-1];
-   if(last&&index===last.end+1){last.end=index;last.indexes.push(index);}
-   else clusters.push({start:index,end:index,indexes:[index]});
-  }
-  // Кластеры разделяются на новые подходы только при наличии структурного
-  // разворота от уровня между ними. Минимальный процент отхода не задаётся.
-  const episodes=[];
-  for(const cluster of clusters){
-   const previous=episodes[episodes.length-1];
-   let structuralReturn=false;
-   if(previous){
-    const gap=windowBars.slice(previous.end+1,cluster.start);
-    for(let j=2;j<gap.length-2;j++){
-     const p=gap[j];
-     const pivotAway=isResistance
-      ?p.l<gap[j-1].l&&p.l<=gap[j-2].l&&p.l<=gap[j+1].l&&p.l<gap[j+2].l
-      :p.h>gap[j-1].h&&p.h>=gap[j-2].h&&p.h>=gap[j+1].h&&p.h>gap[j+2].h;
-     if(pivotAway){structuralReturn=true;break;}
-    }
+  // Объединяем близкие по цене swing-точки в одну визуальную область.
+  const groups=[];
+  for(const pivot of pivotsFound){
+   let group=groups.find(g=>Math.abs(g.level-pivot.price)/g.level<=.016);
+   if(!group){group={items:[pivot],level:pivot.price};groups.push(group);}
+   else{
+    group.items.push(pivot);
+    const sorted=group.items.map(x=>x.price).sort((a,b)=>a-b);
+    group.level=sorted[Math.floor(sorted.length/2)];
    }
-   if(previous&&!structuralReturn){
-    previous.end=cluster.end;
-    previous.indexes.push(...cluster.indexes);
-   }else episodes.push({...cluster,indexes:[...cluster.indexes]});
   }
-  if(episodes.length<3)continue;
-  const approachDetails=episodes.map((episode,index)=>{
-   const contactBars=windowBars.slice(episode.start,episode.end+1);
-   const extreme=isResistance?Math.max(...contactBars.map(x=>x.h)):Math.min(...contactBars.map(x=>x.l));
-   const after=windowBars.slice(episode.end+1,Math.min(windowBars.length,episode.end+7));
-   const reaction=after.some(x=>isResistance?x.c<level:x.c>level);
-   const maxPenetrationPercent=Math.max(0,isResistance?(extreme-level)/level*100:(level-extreme)/level*100);
-   // Выход закрытием за уровень с последующим возвратом — дополнительное
-   // подтверждение истории уровня, но не отдельный подход.
-   const follow=windowBars.slice(episode.end+1,Math.min(windowBars.length,episode.end+13));
-   const breakout=contactBars.some(x=>isResistance?x.c>level:x.c<level);
-   const returned=breakout&&follow.some(x=>isResistance?x.c<level:x.c>level);
-   return {
-    startTime:Math.floor(windowBars[episode.start].t/1000),
-    endTime:Math.floor((windowBars[episode.end].t+3600000)/1000),
-    contactBars:episode.indexes.length,reaction,maxPenetrationPercent,
-    falseBreakout:returned
-   };
-  });
-  const consolidationEpisode=episodes.find(x=>x.indexes.length>=3);
-  const roundStep=level>=1000?100:level>=100?10:level>=10?1:level>=1?.1:.01;
-  const roundDistance=Math.abs(level/roundStep-Math.round(level/roundStep))*roundStep/level;
-  const roundLevel=roundDistance<=.0015,latest=windowBars[windowBars.length-1];
-  results.push({
-   type:"Многократный подход",dir:isResistance?"Вниз":"Вверх",level,levelKind:kind,
-   levelLower:level*(1-.016),levelUpper:level*(1+.016),
-   approaches:episodes.length,levelEpisodes:approachDetails,
-   rejections:approachDetails.filter(x=>x.reaction).length,
-   falseBreakouts:approachDetails.filter(x=>x.falseBreakout).length,
-   consolidation:!!consolidationEpisode,
-   consolidationTouches:consolidationEpisode?.indexes.length||0,
-   consolidationStartTime:consolidationEpisode?Math.floor(windowBars[consolidationEpisode.start].t/1000):null,
-   consolidationEndTime:consolidationEpisode?Math.floor((windowBars[consolidationEpisode.end].t+3600000)/1000):null,
-   roundLevel,roundDistancePercent:roundDistance*100,
-   time:latest.t+3600000,startTime:approachDetails[0].startTime,
-   endTime:Math.floor((latest.t+3600000)/1000),
-   markerTime:Math.floor((latest.t+3600000)/1000),v:latest.v
-  });
+  for(const group of groups){
+   // Несколько соседних экстремумов одной волны — один подход.
+   const ordered=group.items.sort((a,b)=>a.index-b.index);
+   const touches=[];
+   for(const p of ordered){
+    const last=touches[touches.length-1];
+    if(last&&p.index-last.end<=5){
+     last.end=p.index;last.items.push(p);
+     const vals=last.items.map(x=>x.price).sort((a,b)=>a-b);
+     last.price=vals[Math.floor(vals.length/2)];
+    }else touches.push({start:p.index,end:p.index,price:p.price,items:[p]});
+   }
+   if(touches.length<3)continue;
+   // Для каждого касания проверяем, что цена пришла к области с ожидаемой стороны.
+   const valid=[];
+   for(const touch of touches){
+    const before=w.slice(Math.max(0,touch.start-8),touch.start);
+    if(!before.length)continue;
+    const approached=side==="Сопротивление"
+     ?before.some(x=>x.c<group.level)&&w[touch.start].h>=group.level*.985
+     :before.some(x=>x.c>group.level)&&w[touch.start].l<=group.level*1.015;
+    if(!approached)continue;
+    const after=w.slice(touch.end+1,Math.min(w.length,touch.end+9));
+    const reaction=after.some(x=>side==="Сопротивление"?x.c<group.level:x.c>group.level);
+    const contactBars=w.slice(touch.start,touch.end+1);
+    const extreme=side==="Сопротивление"?Math.max(...contactBars.map(x=>x.h)):Math.min(...contactBars.map(x=>x.l));
+    const penetration=Math.max(0,side==="Сопротивление"?(extreme-group.level)/group.level*100:(group.level-extreme)/group.level*100);
+    const follow=w.slice(touch.end+1,Math.min(w.length,touch.end+13));
+    const closedBeyond=contactBars.some(x=>side==="Сопротивление"?x.c>group.level:x.c<group.level);
+    const returned=closedBeyond&&follow.some(x=>side==="Сопротивление"?x.c<group.level:x.c>group.level);
+    valid.push({
+     startTime:Math.floor(w[touch.start].t/1000),
+     endTime:Math.floor((w[touch.end].t+3600000)/1000),
+     contactBars:touch.items.length,reaction,
+     maxPenetrationPercent:penetration,falseBreakout:returned
+    });
+   }
+   if(valid.length<3)continue;
+   // Проторговка усиливает один подход, но не увеличивает их число.
+   const consolidation=touches.some(x=>x.items.length>=3);
+   const latest=w[w.length-1];
+   candidates.push({
+    type:"Многократный подход",
+    dir:side==="Сопротивление"?"Вниз":"Вверх",
+    level:group.level,levelKind:side,
+    levelLower:group.level*(1-.016),levelUpper:group.level*(1+.016),
+    approaches:valid.length,levelEpisodes:valid,
+    rejections:valid.filter(x=>x.reaction).length,
+    falseBreakouts:valid.filter(x=>x.falseBreakout).length,
+    consolidation,
+    consolidationTouches:consolidation?Math.max(...touches.map(x=>x.items.length)):0,
+    roundLevel:false,roundDistancePercent:null,
+    time:latest.t+3600000,startTime:valid[0].startTime,
+    endTime:Math.floor((latest.t+3600000)/1000),
+    markerTime:Math.floor((latest.t+3600000)/1000),v:latest.v
+   });
+  }
  }
- results.sort((a,b)=>b.approaches-a.approaches||Number(b.consolidation)-Number(a.consolidation)||Math.abs(a.level-windowBars.at(-1).c)-Math.abs(b.level-windowBars.at(-1).c));
+ // Выбираем наиболее убедительные горизонтальные структуры, а не ближайшее круглое число.
+ candidates.sort((a,b)=>
+  (b.approaches-a.approaches)||
+  (b.rejections-a.rejections)||
+  (b.falseBreakouts-a.falseBreakouts)||
+  (Number(b.consolidation)-Number(a.consolidation))||
+  (Math.abs(a.level-w.at(-1).c)-Math.abs(b.level-w.at(-1).c))
+ );
  const selected=[];
- for(const item of results){
-  if(selected.some(x=>x.dir===item.dir&&Math.abs(x.level-item.level)/item.level<=.0025))continue;
-  selected.push(item);if(selected.length>=6)break;
+ for(const item of candidates){
+  if(selected.some(x=>x.levelKind===item.levelKind&&Math.abs(x.level-item.level)/item.level<=.008))continue;
+  selected.push(item);
+  if(selected.length>=4)break;
  }
  return selected;
 }
@@ -2583,9 +2578,8 @@ function scoreSignal(p,tf,bars){
   const approachBonus=Math.min(30,Math.max(0,(p.approaches||0)-2)*10);
   const rejectionBonus=Math.min(10,Math.max(0,p.rejections||0)*2);
   const consolidationBonus=p.consolidation?15:0;
-  const roundBonus=p.roundLevel?5:0;
   const falseBreakoutBonus=Math.min(10,Math.max(0,p.falseBreakouts||0)*5);
-  return Math.min(100,Math.round(50+approachBonus+rejectionBonus+consolidationBonus+roundBonus+falseBreakoutBonus));
+  return Math.min(100,Math.round(50+approachBonus+rejectionBonus+consolidationBonus+falseBreakoutBonus));
  }
  if(p.type==="Излом тренда"){
   const base=30;
