@@ -714,6 +714,125 @@ function detectLectureLevels(hourly,currentPrice){
  };
  return {supports:build(supports,"Поддержка"),resistances:build(resistances,"Сопротивление")};
 }
+function detectMultipleApproach1H(source){
+ const bars=(source||[]).filter(x=>x.closed&&[x.o,x.h,x.l,x.c].every(Number.isFinite));
+ if(bars.length<40)return [];
+ const windowBars=bars.slice(-Math.min(240,bars.length));
+ const candidates=[];
+ const addCandidate=(kind,priceValue,index)=>{
+  if(!Number.isFinite(priceValue)||priceValue<=0)return;
+  const existing=candidates.find(x=>x.kind===kind&&Math.abs(x.price-priceValue)/priceValue<=.0025);
+  if(existing){existing.prices.push(priceValue);existing.indexes.push(index);}
+  else candidates.push({kind,price:priceValue,prices:[priceValue],indexes:[index]});
+ };
+ for(let i=2;i<windowBars.length-2;i++){
+  const bar=windowBars[i];
+  const high=bar.h>windowBars[i-1].h&&bar.h>=windowBars[i-2].h&&bar.h>=windowBars[i+1].h&&bar.h>windowBars[i+2].h;
+  const low=bar.l<windowBars[i-1].l&&bar.l<=windowBars[i-2].l&&bar.l<=windowBars[i+1].l&&bar.l<windowBars[i+2].l;
+  if(high)addCandidate("Сопротивление",bar.h,i);
+  if(low)addCandidate("Поддержка",bar.l,i);
+ }
+ const results=[];
+ for(const candidate of candidates){
+  const level=candidate.prices.reduce((sum,value)=>sum+value,0)/candidate.prices.length;
+  const kind=candidate.kind;
+  const isResistance=kind==="Сопротивление";
+  const zoneLower=level*(1-.016),zoneUpper=level*(1+.016);
+  const contacts=[];
+  for(let i=0;i<windowBars.length;i++){
+   const bar=windowBars[i];
+   const bodyHigh=Math.max(bar.o,bar.c),bodyLow=Math.min(bar.o,bar.c);
+   let qualifies=false,interaction="";
+   if(isResistance){
+    const missPercent=Math.max(0,(level-bar.h)/level*100);
+    const wickPenetration=Math.max(0,(bar.h-level)/level*100);
+    const bodyIntrusion=Math.max(0,(bodyHigh-level)/level*100);
+    qualifies=(bar.h<level&&missPercent<=1.5)||(bar.h>=level&&wickPenetration<=1.6&&bodyIntrusion<=.8);
+    interaction=bar.h<level?"недолёт":"прокол/заход телом";
+   }else{
+    const missPercent=Math.max(0,(bar.l-level)/level*100);
+    const wickPenetration=Math.max(0,(level-bar.l)/level*100);
+    const bodyIntrusion=Math.max(0,(level-bodyLow)/level*100);
+    qualifies=(bar.l>level&&missPercent<=1.5)||(bar.l<=level&&wickPenetration<=1.6&&bodyIntrusion<=.8);
+    interaction=bar.l>level?"недолёт":"прокол/заход телом";
+   }
+   if(!qualifies)continue;
+   const before=windowBars[i-1];
+   if(!before)continue;
+   const fromExpectedSide=isResistance?before.c<level:before.c>level;
+   if(!fromExpectedSide)continue;
+   contacts.push({index:i,interaction});
+  }
+  if(!contacts.length)continue;
+  // Один непрерывный эпизод контакта — один подход. Не используем минимальную
+  // дистанцию или фиксированное число свечей между самостоятельными подходами.
+  const episodes=[];
+  for(const contact of contacts){
+   const last=episodes[episodes.length-1];
+   if(last&&contact.index===last.end+1){
+    last.end=contact.index;
+    last.bars.push(contact);
+   }else{
+    episodes.push({start:contact.index,end:contact.index,bars:[contact]});
+   }
+  }
+  const validEpisodes=episodes.filter(episode=>{
+   const before=windowBars[episode.start-1];
+   return !!before&&(isResistance?before.c<level:before.c>level);
+  });
+  if(validEpisodes.length<3)continue;
+  const approachDetails=validEpisodes.map(episode=>{
+   const contactBars=windowBars.slice(episode.start,episode.end+1);
+   const extreme=isResistance?Math.max(...contactBars.map(x=>x.h)):Math.min(...contactBars.map(x=>x.l));
+   const after=windowBars.slice(episode.end+1,Math.min(windowBars.length,episode.end+7));
+   const reaction=after.some(x=>isResistance?x.c<level:x.c>level);
+   const maxPenetrationPercent=Math.max(0,isResistance?(extreme-level)/level*100:(level-extreme)/level*100);
+   return {
+    startTime:Math.floor(windowBars[episode.start].t/1000),
+    endTime:Math.floor((windowBars[episode.end].t+3600000)/1000),
+    contactBars:episode.bars.length,
+    reaction,
+    maxPenetrationPercent
+   };
+  });
+  const consolidationEpisode=validEpisodes.find(x=>x.bars.length>=3);
+  const roundStep=level>=1000?100:level>=100?10:level>=10?1:level>=1?.1:.01;
+  const roundDistance=Math.abs(level/roundStep-Math.round(level/roundStep))*roundStep/level;
+  const roundLevel=roundDistance<=.0015;
+  const latest=windowBars[windowBars.length-1];
+  results.push({
+   type:"Многократный подход",
+   dir:isResistance?"Вниз":"Вверх",
+   level,
+   levelKind:kind,
+   levelLower:zoneLower,
+   levelUpper:zoneUpper,
+   approaches:validEpisodes.length,
+   levelEpisodes:approachDetails,
+   rejections:approachDetails.filter(x=>x.reaction).length,
+   consolidation:!!consolidationEpisode,
+   consolidationTouches:consolidationEpisode?.bars.length||0,
+   consolidationStartTime:consolidationEpisode?.startTime||null,
+   consolidationEndTime:consolidationEpisode?.endTime||null,
+   roundLevel,
+   roundDistancePercent:roundDistance*100,
+   time:latest.t+3600000,
+   startTime:approachDetails[0].startTime,
+   endTime:Math.floor((latest.t+3600000)/1000),
+   markerTime:Math.floor((latest.t+3600000)/1000),
+   v:latest.v
+  });
+ }
+ results.sort((a,b)=>b.approaches-a.approaches||Number(b.consolidation)-Number(a.consolidation)||Math.abs(a.level-windowBars.at(-1).c)-Math.abs(b.level-windowBars.at(-1).c));
+ const selected=[];
+ for(const item of results){
+  if(selected.some(x=>x.dir===item.dir&&Math.abs(x.level-item.level)/item.level<=.0025))continue;
+  selected.push(item);
+  if(selected.length>=6)break;
+ }
+ return selected;
+}
+
 function classifyDailyStructure(bars,highs,lows){
  const direction=(source)=>{
   const hs=pivots(source,"h",true,Math.max(2,source.length-180)),ls=pivots(source,"l",false,Math.max(2,source.length-180));
@@ -2472,6 +2591,13 @@ function scoreSignal(p,tf,bars){
   const deviationPenalty=Number.isFinite(p.deviationPercent)?Math.min(10,Math.max(0,p.deviationPercent-.15)*10):0;
   return Math.max(0,Math.min(100,Math.round(base+touchBonus+fitBonus+moveBonus+durationBonus-deviationPenalty)));
  }
+ if(p.type==="Многократный подход"){
+  const approachBonus=Math.min(30,Math.max(0,(p.approaches||0)-2)*10);
+  const rejectionBonus=Math.min(10,Math.max(0,p.rejections||0)*2);
+  const consolidationBonus=p.consolidation?15:0;
+  const roundBonus=p.roundLevel?5:0;
+  return Math.min(100,Math.round(35+approachBonus+rejectionBonus+consolidationBonus+roundBonus));
+ }
  if(p.type==="Излом тренда"){
   const base=30;
   const approachBonus=Math.min(24,Math.max(0,(p.approaches||0)-1)*8);
@@ -2492,6 +2618,7 @@ function stageOf(p){
  if(p.type==="Боевой тренд")return "Тренд формируется";
  if(p.type==="Лестничный тренд"||p.type==="Устойчивый тренд вдоль линии")return "Тренд формируется";
  if(p.type==="Импульсный хвост")return "Импульс обнаружен";
+ if(p.type==="Многократный подход")return "Уровень найден";
  if(p.type==="Излом тренда")return "Уровень найден";
  if(p.type==="Пробой консолидации")return "Пробой подтверждён";
  if(p.type==="Сжатие у уровня")return "Готова к пробою";
@@ -2529,7 +2656,9 @@ function render(){
  if(!shown.length){body.innerHTML='<tr><td colspan="14" class="volume-empty">Подходящих формаций нет. Можно снизить минимальный балл или изменить фильтры.</td></tr>';return;}
  for(const s of shown){
   const tr=document.createElement("tr");
-  const scoreLabel=s.type==="Боевой тренд"
+  const scoreLabel=s.type==="Многократный подход"
+   ?String(s.score)+" · подходы "+(s.approaches||0)+(s.consolidation?" · проторговка":"")+(s.roundLevel?" · круглое число":"")
+   :s.type==="Боевой тренд"
    ?String(s.score)+" · свечей "+s.candles+" · возвратов "+s.returns+" · отход "+s.maxDistancePercent.toFixed(2)+"%"
    :(s.type==="Лестничный тренд"||s.type==="Устойчивый тренд вдоль линии")
    ?String(s.score)+" · свечей "+s.candles+(s.touches?" · касаний "+s.touches:"")+" · ход "+s.movePercent.toFixed(2)+"%"
@@ -2882,7 +3011,7 @@ function analyze(symbol,force=false){
  scheduleEntrySetupsRender();
  for(const [tf,ms] of TFS){
   const bars=aggregate(base,ms);
-  const found=tf==="1h"?[...detectTrendBreakLevels(bars)]:tf==="15m"?[...detectStaircaseTrend(bars),...detectSustainedSlopedTrend(bars),...detectCombatTrend(bars)]:[];
+  const found=tf==="1h"?[...detectTrendBreakLevels(bars),...detectMultipleApproach1H(bars)]:tf==="15m"?[...detectStaircaseTrend(bars),...detectSustainedSlopedTrend(bars),...detectCombatTrend(bars)]:[];
   if(tf==="1h"&&found.length){
    const hourlyLevels=detectLectureLevels(bars,bars.filter(x=>x.closed).at(-1)?.c||0);
    for(const p of found){
