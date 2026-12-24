@@ -1373,3 +1373,13 @@ select:focus {
 
 /* Amber highlight for a combat-trend candidate awaiting visual confirmation. */
 .combat-trend-valid { color: #b77900; font-weight: 600; }
+
+
+/* Selected entry description below the main chart */
+.chart-formation-details-panel { margin-top: 14px; }
+.chart-formation-details-body { display: grid; gap: 12px; }
+.chart-formation-details-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.chart-formation-detail { min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2); }
+.chart-formation-description { padding-top: 10px; border-top: 1px solid var(--border); }
+.chart-formation-description-text { margin-top: 4px; font-size: 12px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+@media (max-width: 900px) { .chart-formation-details-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
