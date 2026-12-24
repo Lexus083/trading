@@ -1383,3 +1383,29 @@ select:focus {
 .chart-formation-description { padding-top: 10px; border-top: 1px solid var(--border); }
 .chart-formation-description-text { margin-top: 4px; font-size: 12px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
 @media (max-width: 900px) { .chart-formation-details-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+
+/* Toggle visibility of support/resistance levels in the chart heading */
+.chart-heading > div:first-child {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+}
+.chart-level-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+  user-select: none;
+}
+.chart-level-toggle input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
