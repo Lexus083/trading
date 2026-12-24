@@ -1375,7 +1375,7 @@ window.downloadCryptoChartLevelDiagnostics = async function(symbol = "BTCUSDT") 
  * Единая проверка ложного пробоя по правилам урока 5.
  * Используются только закрытые часовые свечи. LONG/SHORT зеркальны.
  */
-function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null,levelEvidence=null){
+function analyzeFalseBreak1HCore(source,level,side,zoneLower=null,zoneUpper=null,levelEvidence=null){
  const bars=(source||[]).filter(x=>x&&x.closed&&[x.o,x.h,x.l,x.c,x.v].every(Number.isFinite));
  const isLong=side==="LONG",validLevel=Number.isFinite(level)&&level>0;
  const evidence=levelEvidence&&typeof levelEvidence==="object"?{
@@ -1474,6 +1474,29 @@ function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null,lev
   confirmation,volumeContext:volumeContext(ratio)
  });
 }
+
+/*
+ * Диагностика включается вручную в Console:
+ * window.cryptoChartFalseBreakDebug = true
+ * Выключение: window.cryptoChartFalseBreakDebug = false
+ * Торговые условия не меняются; выводятся входные данные и результат проверки.
+ */
+function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null,levelEvidence=null){
+ const result=analyzeFalseBreak1HCore(source,level,side,zoneLower,zoneUpper,levelEvidence);
+ if(window.cryptoChartFalseBreakDebug===true){
+  const bars=(source||[]).filter(x=>x&&x.closed&&[x.o,x.h,x.l,x.c,x.v].every(Number.isFinite));
+  const last=bars.at(-1);
+  console.info("[CryptoChart][FALSE BREAKOUT CHECK]",{
+   side,level,zoneLower,zoneUpper,
+   sourceBars:(source||[]).length,closedHourlyBars:bars.length,
+   lastClosedCandle:last?{time:new Date(last.t).toISOString(),open:last.o,high:last.h,low:last.l,close:last.c}:null,
+   levelEvidence,
+   result:{state:result.state,type:result.type,confirmed:result.confirmed,attempts:result.attempts,barsOutside:result.barsOutside,confirmation:result.confirmation,label:result.label,detail:result.detail}
+  });
+ }
+ return result;
+}
+
 function analyzeFalseBreakContext1H(hourly,level,side,zoneLower,zoneUpper,trendlines=[],levelEvidence=null){
  const horizontal=analyzeFalseBreak1H(hourly,level,side,zoneLower,zoneUpper,levelEvidence);
  const expectedType=side==="LONG"?"Нисходящая":"Восходящая";
