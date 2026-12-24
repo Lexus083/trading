@@ -1390,57 +1390,89 @@ function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null,lev
   invalidated:levelEvidence.invalidated===true
  }:null;
  const attach=result=>({...result,levelEvidence:evidence});
- const empty={state:"waiting",type:"none",confirmed:false,level:validLevel?level:null,barsOutside:0,volumeRatio:null,label:"Ожидание проверки 1H",detail:"Недостаточно признаков ложного пробоя на закрытых часовых свечах."};
+ const empty={state:"waiting",type:"none",confirmed:false,level:validLevel?level:null,barsOutside:0,attempts:0,volumeRatio:null,label:"Ожидание проверки 1H",detail:"Недостаточно признаков ложного пробоя на закрытых часовых свечах."};
  if(!validLevel||!["LONG","SHORT"].includes(side)||bars.length<3)return attach(empty);
  const lower=Number.isFinite(zoneLower)?Math.min(zoneLower,zoneUpper??zoneLower):level;
  const upper=Number.isFinite(zoneUpper)?Math.max(zoneUpper,zoneLower??zoneUpper):level;
- const baseline=bars.slice(0,-1).slice(-13);
- const avgVolume=baseline.length?baseline.reduce((sum,x)=>sum+x.v,0)/baseline.length:0;
+ const baseline=bars.slice(0,-1).slice(-13),avgVolume=baseline.length?baseline.reduce((sum,x)=>sum+x.v,0)/baseline.length:0;
  const volumeRatio=avgVolume>0?bars.at(-1).v/avgVolume:null;
- const crossedBody=bar=>Math.min(bar.o,bar.c)<=level&&Math.max(bar.o,bar.c)>=level;
- let run=0,maxRun=0;
- for(const bar of bars){run=crossedBody(bar)?run+1:0;maxRun=Math.max(maxRun,run);}
- if(maxRun>=3)return attach({state:"level_invalid",type:"none",confirmed:false,level,barsOutside:0,volumeRatio,label:"Уровень утратил актуальность",detail:"Три последовательные часовые свечи пересекли уровень телами. Уровень больше не используется для распознавания ЛП.",piercingBars:maxRun});
  const beyond=bar=>isLong?bar.h>upper:bar.l<lower;
  const closesBeyond=bar=>isLong?bar.c>upper:bar.c<lower;
  const closesBack=bar=>isLong?bar.c<=lower:bar.c>=upper;
  const originalSide=bar=>isLong?bar.c<lower:bar.c>upper;
+ const outward=(a,b)=>isLong?b.c>a.c:b.c<a.c;
  const ratioFor=items=>avgVolume>0&&items.length?items.reduce((sum,x)=>sum+x.v,0)/items.length/avgVolume:null;
- for(let i=bars.length-1;i>=0;i--){
-  const bar=bars[i],wick=isLong?bar.h-Math.max(bar.o,bar.c):Math.min(bar.o,bar.c)-bar.l;
-  const priorOriginal=bars.map((x,index)=>originalSide(x)?index:-1).filter(index=>index<i).at(-1)??-1;
-  const priorBeyond=bars.slice(priorOriginal+1,i).some(closesBeyond);
-  if(beyond(bar)&&closesBack(bar)&&wick>0&&!priorBeyond){
-   const ratio=ratioFor([bar]);
-   return attach({state:"false",type:"simple_false_break",confirmed:true,level,barsOutside:1,volumeRatio:ratio,label:"Простой ложный пробой подтверждён",detail:"Часовая свеча вышла тенью за границу зоны и закрылась обратно. Объём — дополнительный контекст, не жёсткий порог.",pattern:"one_candle_wick",volumeContext:ratio==null?"unknown":ratio>1?"above_baseline":ratio<1?"below_baseline":"at_baseline"});
+ const volumeContext=ratio=>ratio==null?"unknown":ratio>1?"above_baseline":ratio<1?"below_baseline":"at_baseline";
+ // Сохраняем прежнее правило актуальности уровня: три последовательных тела,
+ // пересекающих точную цену уровня, помечают уровень как утративший актуальность.
+ const crossedBody=bar=>Math.min(bar.o,bar.c)<=level&&Math.max(bar.o,bar.c)>=level;
+ let run=0,maxRun=0;
+ for(const bar of bars){run=crossedBody(bar)?run+1:0;maxRun=Math.max(maxRun,run);}
+ if(maxRun>=3)return attach({state:"level_invalid",type:"none",confirmed:false,level,barsOutside:0,attempts:0,volumeRatio,label:"Уровень утратил актуальность",detail:"Три последовательные часовые свечи пересекли уровень телами.",piercingBars:maxRun});
+
+ // Ищем последний завершённый эпизод выхода и возврата. Не считаем свечи
+ // одного направленного движения отдельными попытками.
+ let event=null,i=0;
+ while(i<bars.length){
+  if(!closesBeyond(bars[i])){i++;continue;}
+  const start=i, outside=[];
+  while(i<bars.length&&closesBeyond(bars[i])){outside.push(bars[i]);i++;}
+  if(!outside.length)continue;
+  let attempts=1,hadPullback=false,legExtreme=outside[0].c;
+  for(let j=1;j<outside.length;j++){
+   const prev=outside[j-1],cur=outside[j];
+   if(outward(prev,cur)){
+    if(hadPullback){
+     const resumed=isLong?cur.c>legExtreme:cur.c<legExtreme;
+     if(resumed){attempts++;hadPullback=false;legExtreme=cur.c;}
+    }else legExtreme=isLong?Math.max(legExtreme,cur.c):Math.min(legExtreme,cur.c);
+   }else if(outward(cur,prev)){
+    hadPullback=true;
+   }
   }
+  let returnIndex=-1;
+  for(let j=i;j<bars.length;j++){if(closesBack(bars[j])){returnIndex=j;break;}}
+  if(returnIndex>=0)event={start,outsideEnd:i-1,outside,attempts,returnIndex};
  }
- for(let i=bars.length-2;i>=0;i--){
-  const first=bars[i],back=bars[i+1];
-  const priorOriginal=bars.map((x,index)=>originalSide(x)?index:-1).filter(index=>index<i).at(-1)??-1;
-  const priorBeyond=bars.slice(priorOriginal+1,i).some(closesBeyond);
-  if(closesBeyond(first)&&closesBack(back)&&!priorBeyond){
-   const ratio=ratioFor([first,back]);
-   return attach({state:"false",type:"simple_false_break",confirmed:true,level,barsOutside:1,volumeRatio:ratio,label:"Простой ложный пробой подтверждён",detail:"После часового закрытия за уровнем следующая часовая свеча вернулась на исходную сторону. Объём — дополнительный контекст.",pattern:"two_candle_return",volumeContext:ratio==null?"unknown":ratio>1?"above_baseline":ratio<1?"below_baseline":"at_baseline"});
-  }
+ if(!event){
+  const last=bars.at(-1);
+  if(bars.some(closesBeyond)&&!closesBack(last))return attach({state:"held",type:"breakout_wait",confirmed:false,level,barsOutside:bars.filter(closesBeyond).length,attempts:0,volumeRatio,label:"Пробой ещё удерживается",detail:"Цена остаётся за уровнем; возврат на исходную сторону пока не произошёл."});
+  return attach({...empty,level,volumeRatio});
  }
- for(let start=0;start<bars.length-3;start++){
-  if(!closesBeyond(bars[start]))continue;
-  let outsideEnd=start;
-  while(outsideEnd+1<bars.length&&closesBeyond(bars[outsideEnd+1]))outsideEnd++;
-  const outsideCount=outsideEnd-start+1;
-  if(outsideCount<2)continue;
-  for(let returnIndex=outsideEnd+1;returnIndex<bars.length-2;returnIndex++){
-   if(!closesBack(bars[returnIndex]))continue;
-   if(!originalSide(bars[returnIndex+1])||!originalSide(bars[returnIndex+2]))continue;
-   const outside=bars.slice(start,outsideEnd+1),ratio=ratioFor(outside);
-   return attach({state:"false",type:"complex_false_break",confirmed:true,level,barsOutside:outsideCount,volumeRatio:ratio,label:"Сложный ложный пробой подтверждён",detail:"Цена некоторое время закрывалась за уровнем, вернулась через него и затем двумя последовательными часовыми закрытиями удержала исходную сторону. Объём — дополнительный контекст.",pattern:"phase_switch_and_return",volumeContext:ratio==null?"unknown":ratio>1?"above_baseline":ratio<1?"below_baseline":"at_baseline"});
-  }
+ const {outside,attempts,returnIndex}=event;
+ const after=bars.slice(returnIndex+1);
+ const bodies=bars.slice(Math.max(0,returnIndex-5),returnIndex).map(x=>Math.abs(x.c-x.o)).filter(x=>x>0).sort((a,b)=>a-b);
+ const medianBody=bodies.length?bodies[Math.floor(bodies.length/2)]:0;
+ const impulse=after.find(bar=>{
+  const body=Math.abs(bar.c-bar.o),directionOk=isLong?bar.c<bar.o:bar.c>bar.o;
+  return originalSide(bar)&&directionOk&&medianBody>0&&body>medianBody;
+ });
+ let progressive=false;
+ for(let j=1;j<after.length;j++){
+  if(originalSide(after[j-1])&&originalSide(after[j])&&outward(after[j],after[j-1])){progressive=true;break;}
  }
- const last=bars.at(-1);
- if(bars.some(closesBeyond)&&!closesBack(last))return attach({state:"held",type:"breakout_wait",confirmed:false,level,barsOutside:bars.filter(closesBeyond).length,volumeRatio,label:"Пробой ещё удерживается",detail:"Цена остаётся за уровнем; возврат и восстановление исходной стороны пока не подтверждены."});
- if(bars.some(closesBack)&&bars.some(beyond))return attach({state:"return_pending",type:"return_pending",confirmed:false,level,barsOutside:bars.filter(closesBeyond).length,volumeRatio,label:"Возврат требует подтверждения",detail:"Возврат за уровень произошёл, но последующее удержание исходной стороны ещё не подтверждено."});
- return attach({...empty,level,volumeRatio});
+ // Проторговка фиксируется как минимум два закрытия на исходной стороне
+ // с перекрывающимися диапазонами соседних свечей.
+ let consolidation=false;
+ for(let j=1;j<after.length;j++){
+  const a=after[j-1],b=after[j];
+  if(originalSide(a)&&originalSide(b)&&Math.max(a.l,b.l)<=Math.min(a.h,b.h)){consolidation=true;break;}
+ }
+ const confirmation=consolidation?"consolidation":impulse?"impulse":progressive?"directional_move":null;
+ const type=attempts>=2?"complex_false_break":"simple_false_break";
+ const ratio=ratioFor(outside);
+ if(!confirmation)return attach({
+  state:"return_pending",type,confirmed:false,level,barsOutside:outside.length,attempts,
+  returnTime:bars[returnIndex].t,volumeRatio:ratio,label:"Возврат требует подтверждения",
+  detail:"Цена вернулась на исходную сторону, но проторговка, уверенное движение или импульсное подтверждение пока не обнаружены.",
+  confirmation:null,volumeContext:volumeContext(ratio)
+ });
+ return attach({
+  state:"false",type,confirmed:true,level,barsOutside:outside.length,attempts,
+  returnTime:bars[returnIndex].t,volumeRatio:ratio,label:attempts>=2?"Сложный ложный пробой подтверждён":"Простой ложный пробой подтверждён",
+  detail:"Возврат подтверждён признаком: "+(confirmation==="consolidation"?"проторговка":confirmation==="impulse"?"импульсная свеча":"уверенное движение от уровня")+".",
+  confirmation,volumeContext:volumeContext(ratio)
+ });
 }
 function analyzeFalseBreakContext1H(hourly,level,side,zoneLower,zoneUpper,trendlines=[],levelEvidence=null){
  const horizontal=analyzeFalseBreak1H(hourly,level,side,zoneLower,zoneUpper,levelEvidence);
