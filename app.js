@@ -6765,8 +6765,76 @@ const expiresAt = new Date(
     }
   }
 
+  function renderFormationDetailsBelowChart(item) {
+    const panel = $("chartFormationDetails");
+    const body = $("chartFormationDetailsBody");
+    if (!panel || !body) return;
+    body.innerHTML = "";
+    if (!item) { panel.classList.add("hidden"); return; }
+    panel.classList.remove("hidden");
+    $("chartFormationDetailsTitle").textContent =
+      (item.symbol || "Актив") + " · " + (item.side || item.dir || "Точка входа") +
+      " · " + (item.formation || item.type || "Формация");
+    const fields = [
+      ["Стадия", item.stage || item.entryStatusLabel || "—"],
+      ["Цена входа", item.entryPrice],
+      ["Уровень", item.level],
+      ["Контекст D", item.dailyDirection],
+      ["Контекст 1H", item.hourlyDirection],
+      ["Оценка", Number.isFinite(Number(item.score)) ? Number(item.score) + "/100" : "—"],
+      ["Сила уровня", item.levelStrength],
+      ["Запас хода", item.roomMinPercent == null ? "—" : Number(item.roomMinPercent).toFixed(2) + "%"],
+      ["Риск до защиты", item.protectionRiskPercent == null ? "—" : Number(item.protectionRiskPercent).toFixed(2) + "%"]
+    ];
+    const grid = document.createElement("div");
+    grid.className = "chart-formation-details-grid";
+    for (const [label, raw] of fields) {
+      const cell = document.createElement("div");
+      cell.className = "chart-formation-detail";
+      const name = document.createElement("div");
+      name.className = "entry-field-label";
+      name.textContent = label;
+      const value = document.createElement("div");
+      value.className = "entry-field-value";
+      value.textContent = raw == null || raw === "" ? "—" : String(raw);
+      cell.append(name, value); grid.appendChild(cell);
+    }
+    body.appendChild(grid);
+    const addSection = (heading, content) => {
+      if (!content) return;
+      const section = document.createElement("div");
+      section.className = "chart-formation-description";
+      const title = document.createElement("div");
+      title.className = "entry-field-label"; title.textContent = heading;
+      const text = document.createElement("div");
+      text.className = "chart-formation-description-text"; text.textContent = content;
+      section.append(title, text); body.appendChild(section);
+    };
+    addSection("Подтверждение и детали", item.reason || item.methodologyText || "");
+    const methodology = item.explanation?.methodology || item.methodology;
+    if (methodology) {
+      addSection("Методика", [methodology.state, methodology.phase,
+        methodology.quality != null ? "Оценка " + methodology.quality + "/100" : ""].filter(Boolean).join(" · "));
+      for (const [heading, values] of [["Поддерживает", methodology.reasons], ["Требует внимания", methodology.contradictions]]) {
+        if (Array.isArray(values) && values.length) addSection(heading, values.map(x => "• " + x).join("\n"));
+      }
+    }
+    const explanation = item.explanation || {};
+    if (explanation.phase) addSection("Фаза движения", explanation.phase);
+    for (const [heading, values] of [
+      ["Факторы в пользу сценария", explanation.positives],
+      ["Что противоречит входу", explanation.conflicts],
+      ["Что ещё нужно наблюдать", explanation.watch]
+    ]) if (Array.isArray(values) && values.length) addSection(heading, values.map(x => "• " + x).join("\n"));
+    if (item.falseBreak?.detail) addSection("Проверка ложного пробоя · 1H",
+      (item.falseBreak.label || item.falseBreak.state || "") + " · " + item.falseBreak.detail);
+    if (item.btcCorrelation?.label || item.btcCorrelation?.detail)
+      addSection("Связь с BTC", [item.btcCorrelation.label, item.btcCorrelation.detail].filter(Boolean).join(" · "));
+  }
+
   window.openFormationOnChart = async function(item) {
     if (!item || !item.symbol || !item.tf) return;
+    renderFormationDetailsBelowChart(item);
     window.pendingCryptoFormation = item;
     setMainTab("chart");
     if (currentSymbol !== item.symbol) await changeSymbol(item.symbol);
