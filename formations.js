@@ -2223,6 +2223,10 @@ function renderEntrySetups(){
   syncExtraState();
   extraToggle.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();if(expandedEntryDetails.has(extraKey))expandedEntryDetails.delete(extraKey);else expandedEntryDetails.add(extraKey);syncExtraState();});
   const explanation=s.explanation||{};
+  const fb=s.falseBreak||{breakoutDetected:false,returnDetected:false,recoveryDetected:false,state:"waiting",label:"Ожидание проверки",detail:"Для проверки используются закрытые часовые свечи. Ожидается обновление истории актива."};
+  // Подтверждение, завершившееся до формирования текущей точки входа, сохраняем как историю.
+  const fbConfirmationTime=Date.parse(fb.confirmationEndTime||"");
+  const fbHistorical=fb.state==="false"&&Number.isFinite(fbConfirmationTime)&&Number.isFinite(s.time)&&fbConfirmationTime<s.time;
   const explanationBox=document.createElement("div");explanationBox.className="entry-explanation";
   const explanationTitle=document.createElement("div");explanationTitle.className="entry-field-label";explanationTitle.textContent="Почему точка заслуживает внимания";
   explanationBox.appendChild(explanationTitle);
@@ -2266,11 +2270,6 @@ function renderEntrySetups(){
   if(explanationBox.children.length>1)extraContent.appendChild(explanationBox);
   tr.appendChild(main);
   {
-   const fb=s.falseBreak||{breakoutDetected:false,returnDetected:false,recoveryDetected:false,state:"waiting",label:"Ожидание проверки",detail:"Для проверки используются закрытые часовые свечи. Ожидается обновление истории актива."};
-   // Подтверждение, завершившееся до формирования текущей точки входа, сохраняем как историю.
-   // Оно не должно выглядеть как действующий фактор текущего сигнала.
-   const fbConfirmationTime=Date.parse(fb.confirmationEndTime||"");
-   const fbHistorical=fb.state==="false"&&Number.isFinite(fbConfirmationTime)&&Number.isFinite(s.time)&&fbConfirmationTime<s.time;
    const diagnostic=document.createElement("td");diagnostic.className="entry-diagnostics";
    const panel=document.createElement("div");panel.className="false-break-panel";
    const heading=document.createElement("div");heading.className="false-break-heading";heading.textContent="ПРОВЕРКА ЛОЖНОГО ПРОБОЯ · 1H";panel.appendChild(heading);
