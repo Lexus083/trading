@@ -785,7 +785,7 @@ function detectMultipleApproach1H(source){
    const latest=w[w.length-1];
    candidates.push({
     type:"Многократный подход",
-    dir:side==="Сопротивление"?"Вниз":"Вверх",
+    dir:"Нейтрально",
     level:group.level,levelKind:side,
     levelLower:group.level*(1-.016),levelUpper:group.level*(1+.016),
     approaches:valid.length,levelEpisodes:valid,
@@ -2611,7 +2611,7 @@ function groupedSignals(){
  const groups=[];
  for(const s of signals){
   const mid=s.level!=null?s.level:(s.low+s.high)/2;
-  let g=groups.find(x=>x.symbol===s.symbol&&x.type===s.type&&x.dir===s.dir&&((x.mid&&mid&&Math.abs(x.mid-mid)/mid<.006)||(!x.mid&&!mid)));
+  let g=groups.find(x=>x.symbol===s.symbol&&x.type===s.type&&(s.type==="Многократный подход"||x.dir===s.dir)&&((x.mid&&mid&&Math.abs(x.mid-mid)/mid<.006)||(!x.mid&&!mid)));
   if(!g){g={...s,mid,tfs:new Set([s.tf]),bestTf:s.tf,score:s.score,stage:s.stage};groups.push(g);}
   else{
    g.tfs.add(s.tf);
@@ -2640,7 +2640,7 @@ function render(){
  for(const s of shown){
   const tr=document.createElement("tr");
   const scoreLabel=s.type==="Многократный подход"
-   ?String(s.score)+" · подходы "+(s.approaches||0)+(s.consolidation?" · проторговка":"")+(s.roundLevel?" · круглое число":"")
+   ?String(s.score)+" · подходы "+(s.approaches||0)+(s.consolidation?" · проторговка":"")+(s.falseBreakouts?" · ложные пробои "+s.falseBreakouts:"")
    :s.type==="Боевой тренд"
    ?String(s.score)+" · свечей "+s.candles+" · возвратов "+s.returns+" · отход "+s.maxDistancePercent.toFixed(2)+"%"
    :(s.type==="Лестничный тренд"||s.type==="Устойчивый тренд вдоль линии")
@@ -2652,8 +2652,8 @@ function render(){
   const dailyBounds=market.rangeLow!=null&&market.rangeHigh!=null?price(market.rangeLow)+" — "+price(market.rangeHigh):"—";
   const localBounds=s.localRangeLow!=null&&s.localRangeHigh!=null?price(s.localRangeLow)+" — "+price(s.localRangeHigh):"—";
   const boundarySummary="Верх: "+(market.upperState||"—")+" · Низ: "+(market.lowerState||"—");
-  const vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tfs,s.type,s.dir,s.stage,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),market.label,dailyBounds,boundarySummary,localBounds,scoreLabel,volume(s.v),volume(quoteVolumes.get(s.symbol)||0)];
-  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className="formation-type";if(i===4)td.className=s.dir==="Вверх"?"formation-up":s.dir==="Вниз"?"formation-down":"";if(i===7){td.className=market.state==="consolidation"?"formation-score-medium":market.state==="breakout_pending"?"formation-down":"";td.title=market.detail;}if(i===8){td.title="Большая дневная область за последние 180 закрытых D-свечей.";}if(i===9){td.title=market.detail;}if(i===10){td.title="Диапазон последних 48 закрытых часовых свечей.";}if(i===11){td.className=s.score>=80?"formation-score-high":"formation-score-medium";if(s.type==="Импульсный хвост")td.title="Диапазон свечи: "+s.rangeRatio.toFixed(2)+" от среднего. Объём: "+s.volumeRatio.toFixed(2)+" от среднего.";}if(i===12)td.title="Объём свечи";if(i===13)td.title="24h Quote Volume, USDT";tr.appendChild(td);});
+  const vals=[new Date(s.time).toLocaleTimeString("ru-RU"),s.symbol,s.tfs,s.type,s.type==="Многократный подход"?"—":s.dir,s.stage,s.level!=null?price(s.level):(s.low!=null?price(s.low)+" — "+price(s.high):"—"),market.label,dailyBounds,boundarySummary,localBounds,scoreLabel,volume(s.v),volume(quoteVolumes.get(s.symbol)||0)];
+  vals.forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className="formation-type";if(i===4)td.className=s.type==="Многократный подход"?"":s.dir==="Вверх"?"formation-up":s.dir==="Вниз"?"formation-down":"";if(i===7){td.className=market.state==="consolidation"?"formation-score-medium":market.state==="breakout_pending"?"formation-down":"";td.title=market.detail;}if(i===8){td.title="Большая дневная область за последние 180 закрытых D-свечей.";}if(i===9){td.title=market.detail;}if(i===10){td.title="Диапазон последних 48 закрытых часовых свечей.";}if(i===11){td.className=s.score>=80?"formation-score-high":"formation-score-medium";if(s.type==="Импульсный хвост")td.title="Диапазон свечи: "+s.rangeRatio.toFixed(2)+" от среднего. Объём: "+s.volumeRatio.toFixed(2)+" от среднего.";}if(i===12)td.title="Объём свечи";if(i===13)td.title="24h Quote Volume, USDT";tr.appendChild(td);});
   tr.title="Открыть график "+s.symbol;tr.addEventListener("click",()=>{if(window.openFormationOnChart)window.openFormationOnChart(s);});body.appendChild(tr);
  }
 }
@@ -3022,7 +3022,7 @@ function analyze(symbol,force=false){
     ?[symbol,tf,p.type,p.dir,p.startTime].join("|")
     :p.type==="Импульсный хвост"
     ?[symbol,tf,p.type,p.dir,edge,p.impulseTime].join("|")
-    : (p.type==="Излом тренда"?[symbol,tf,p.type,p.dir,edge,p.pivotTime].join("|"):[symbol,tf,p.type,p.dir,edge].join("|"));
+    : (p.type==="Излом тренда"?[symbol,tf,p.type,p.dir,edge,p.pivotTime].join("|"):p.type==="Многократный подход"?[symbol,tf,p.type,edge].join("|"):[symbol,tf,p.type,p.dir,edge].join("|"));
    if(Date.now()-(emitted.get(key)||0)<1800000)continue;
    const score=scoreSignal(p,tf,bars);if(score<60)continue;
    emitted.set(key,Date.now());
