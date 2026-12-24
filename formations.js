@@ -2596,7 +2596,7 @@ function scoreSignal(p,tf,bars){
   const rejectionBonus=Math.min(10,Math.max(0,p.rejections||0)*2);
   const consolidationBonus=p.consolidation?15:0;
   const roundBonus=p.roundLevel?5:0;
-  return Math.min(100,Math.round(35+approachBonus+rejectionBonus+consolidationBonus+roundBonus));
+  return Math.min(100,Math.round(50+approachBonus+rejectionBonus+consolidationBonus+roundBonus));
  }
  if(p.type==="Излом тренда"){
   const base=30;
