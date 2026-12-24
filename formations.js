@@ -1374,7 +1374,7 @@ window.downloadCryptoChartLevelDiagnostics = async function(symbol = "BTCUSDT") 
  * Единая проверка ложного пробоя по правилам урока 5.
  * Используются только закрытые часовые свечи. LONG/SHORT зеркальны.
  */
-function analyzeFalseBreak1HCore(source,level,side,zoneLower=null,zoneUpper=null,levelEvidence=null){
+function analyzeFalseBreak1HCore(source,level,side,zoneLower=null,zoneUpper=null,levelEvidence=null,signalTime=null){
  const bars=(source||[]).filter(x=>x&&x.closed&&[x.o,x.h,x.l,x.c,x.v].every(Number.isFinite));
  const isLong=side==="LONG",validLevel=Number.isFinite(level)&&level>0;
  const evidence=levelEvidence&&typeof levelEvidence==="object"?{
@@ -1404,10 +1404,20 @@ function analyzeFalseBreak1HCore(source,level,side,zoneLower=null,zoneUpper=null
  const volumeContext=ratio=>ratio==null?"unknown":ratio>1?"above_baseline":ratio<1?"below_baseline":"at_baseline";
  // Сохраняем прежнее правило актуальности уровня: три последовательных тела,
  // пересекающих точную цену уровня, помечают уровень как утративший актуальность.
+ // Актуальность уровня оцениваем только по свечам после формирования сигнала.
+ // Исторические пересечения до signalTime не должны менять текущую карточку.
+ const validityBars=Number.isFinite(signalTime)
+  ?bars.filter(bar=>bar.t+3600000>signalTime)
+  :bars;
  const crossedBody=bar=>Math.min(bar.o,bar.c)<=level&&Math.max(bar.o,bar.c)>=level;
  let run=0,maxRun=0;
- for(const bar of bars){run=crossedBody(bar)?run+1:0;maxRun=Math.max(maxRun,run);}
- if(maxRun>=3)return attach({state:"level_invalid",type:"none",confirmed:false,level,barsOutside:0,attempts:0,volumeRatio,label:"Уровень утратил актуальность",detail:"Три последовательные часовые свечи пересекли уровень телами.",piercingBars:maxRun});
+ for(const bar of validityBars){run=crossedBody(bar)?run+1:0;maxRun=Math.max(maxRun,run);}
+ if(maxRun>=3)return attach({
+  state:"level_invalid",type:"none",confirmed:false,level,barsOutside:0,attempts:0,volumeRatio,
+  label:"Уровень утратил актуальность",
+  detail:"Три последовательные часовые свечи после формирования сигнала пересекли уровень телами.",
+  piercingBars:maxRun
+ });
 
  // Ищем последний завершённый эпизод выхода и возврата. Не считаем свечи
  // одного направленного движения отдельными попытками.
@@ -1492,8 +1502,8 @@ function analyzeFalseBreak1HCore(source,level,side,zoneLower=null,zoneUpper=null
  * Выключение: window.cryptoChartFalseBreakDebug = false
  * Торговые условия не меняются; выводятся входные данные и результат проверки.
  */
-function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null,levelEvidence=null){
- const result=analyzeFalseBreak1HCore(source,level,side,zoneLower,zoneUpper,levelEvidence);
+function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null,levelEvidence=null,signalTime=null){
+ const result=analyzeFalseBreak1HCore(source,level,side,zoneLower,zoneUpper,levelEvidence,signalTime);
  if(window.cryptoChartFalseBreakDebug===true){
   const bars=(source||[]).filter(x=>x&&x.closed&&[x.o,x.h,x.l,x.c,x.v].every(Number.isFinite));
   const last=bars.at(-1);
@@ -1531,13 +1541,13 @@ function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null,lev
  return result;
 }
 
-function analyzeFalseBreakContext1H(hourly,level,side,zoneLower,zoneUpper,trendlines=[],levelEvidence=null){
+function analyzeFalseBreakContext1H(hourly,level,side,zoneLower,zoneUpper,trendlines=[],levelEvidence=null,signalTime=null){
  // Горизонтальный ложный пробой проверяем только относительно уровня,
  // который подтверждён актуальными рассчитанными зонами 1H / D.
  // Сохранённый в старой формации уровень без такого совпадения не является
  // основанием для текущего сигнала. Трендовые линии проверяются отдельно.
  const horizontal=levelEvidence?.matched===true
-  ?analyzeFalseBreak1H(hourly,level,side,zoneLower,zoneUpper,levelEvidence)
+  ?analyzeFalseBreak1H(hourly,level,side,zoneLower,zoneUpper,levelEvidence,signalTime)
   :{
    state:"waiting",type:"none",confirmed:false,level:Number.isFinite(level)?level:null,
    barsOutside:0,attempts:0,volumeRatio:null,label:"Уровень не подтверждён актуальными зонами",
@@ -1555,7 +1565,7 @@ function analyzeFalseBreakContext1H(hourly,level,side,zoneLower,zoneUpper,trendl
   rejections:Number.isFinite(line.rejections)?line.rejections:0,
   touches:Number.isFinite(line.touches)?line.touches:0
  }:null;
- const trendline=line?analyzeFalseBreak1H(hourly,line.price,side,line.price,line.price,trendlineEvidence):null;
+ const trendline=line?analyzeFalseBreak1H(hourly,line.price,side,line.price,line.price,trendlineEvidence,signalTime):null;
  const candidates=[horizontal,trendline].filter(Boolean);
  const priority={false:6,level_invalid:5,return_pending:4,held:3,waiting:1};
  const selected=candidates.sort((a,b)=>(priority[b.state]||0)-(priority[a.state]||0))[0]||horizontal;
@@ -1896,7 +1906,7 @@ function evaluateEntrySetup(symbol,base){
    activity1h:null,activityD:null,invalidated:false
   };
   c.levelEvidence=levelEvidence;
-  const falseBreak=analyzeFalseBreakContext1H(hourly,c.level,c.side,zoneLower,zoneUpper,hourlyTrendlines,levelEvidence);
+  const falseBreak=analyzeFalseBreakContext1H(hourly,c.level,c.side,zoneLower,zoneUpper,hourlyTrendlines,levelEvidence,c.time);
   falseBreak.breakoutDetected=(falseBreak.barsOutside||0)>0||falseBreak.state==="false";
   falseBreak.returnDetected=falseBreak.state==="false"||falseBreak.state==="return_pending";
   falseBreak.recoveryDetected=false;
@@ -1996,7 +2006,7 @@ function analyzeFormationMethodology({hourly,quarter,dailyDirection,hourlyDirect
  if(nearest&&roomPercent<1)contradictions.push("До ближайшего сильного препятствия менее 1% — ограниченный запас хода.");
  // Та же единая часовая проверка, что используется в карточке.
  const boundaryPrice=Number.isFinite(level)?level:null;
- const falseBreak=analyzeFalseBreakContext1H(h,boundaryPrice,side,levelLower,levelUpper,hourlyTrendlines);
+ const falseBreak=analyzeFalseBreakContext1H(h,boundaryPrice,side,levelLower,levelUpper,hourlyTrendlines,null,latest.t);
  // Фаза — характеристика последних закрытых 15m свечей, не самостоятельный сигнал.
  const recent=q.slice(-8),avgRange=recent.slice(0,-1).reduce((s,x)=>s+x.h-x.l,0)/Math.max(1,recent.length-1);
  const lastRange=latest.h-latest.l;
@@ -2657,7 +2667,7 @@ function analyze(symbol,force=false){
    closedHourly,tracked.level,tracked.side,
    Number.isFinite(tracked.levelLower)?tracked.levelLower:tracked.level,
    Number.isFinite(tracked.levelUpper)?tracked.levelUpper:tracked.level,
-   detect15mTrendline(closedHourly),tracked.levelEvidence||null
+   detect15mTrendline(closedHourly),tracked.levelEvidence||null,tracked.time
   );
   if(restoredFalseBreak.state==="false")tracked.falseBreak=restoredFalseBreak;
  }
