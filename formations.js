@@ -719,120 +719,108 @@ function detectMultipleApproach1H(source){
  if(bars.length<40)return [];
  const windowBars=bars.slice(-Math.min(240,bars.length));
  const candidates=[];
- const addCandidate=(kind,priceValue,index)=>{
-  if(!Number.isFinite(priceValue)||priceValue<=0)return;
-  const existing=candidates.find(x=>x.kind===kind&&Math.abs(x.price-priceValue)/priceValue<=.0025);
-  if(existing){existing.prices.push(priceValue);existing.indexes.push(index);}
-  else candidates.push({kind,price:priceValue,prices:[priceValue],indexes:[index]});
+ const addCandidate=(kind,value,index)=>{
+  if(!Number.isFinite(value)||value<=0)return;
+  let group=candidates.find(x=>x.kind===kind&&Math.abs(x.price-value)/value<=.0025);
+  if(!group){group={kind,prices:[],indexes:[]};candidates.push(group);}
+  group.prices.push(value);group.indexes.push(index);
+  group.price=group.prices.reduce((sum,x)=>sum+x,0)/group.prices.length;
  };
  for(let i=2;i<windowBars.length-2;i++){
   const bar=windowBars[i];
-  const high=bar.h>windowBars[i-1].h&&bar.h>=windowBars[i-2].h&&bar.h>=windowBars[i+1].h&&bar.h>windowBars[i+2].h;
-  const low=bar.l<windowBars[i-1].l&&bar.l<=windowBars[i-2].l&&bar.l<=windowBars[i+1].l&&bar.l<windowBars[i+2].l;
-  if(high)addCandidate("Сопротивление",bar.h,i);
-  if(low)addCandidate("Поддержка",bar.l,i);
+  if(bar.h>windowBars[i-1].h&&bar.h>=windowBars[i-2].h&&bar.h>=windowBars[i+1].h&&bar.h>windowBars[i+2].h)addCandidate("Сопротивление",bar.h,i);
+  if(bar.l<windowBars[i-1].l&&bar.l<=windowBars[i-2].l&&bar.l<=windowBars[i+1].l&&bar.l<windowBars[i+2].l)addCandidate("Поддержка",bar.l,i);
  }
  const results=[];
  for(const candidate of candidates){
-  const level=candidate.prices.reduce((sum,value)=>sum+value,0)/candidate.prices.length;
-  const kind=candidate.kind;
-  const isResistance=kind==="Сопротивление";
-  const zoneLower=level*(1-.016),zoneUpper=level*(1+.016);
+  const level=candidate.price,kind=candidate.kind,isResistance=kind==="Сопротивление";
   const contacts=[];
-  for(let i=0;i<windowBars.length;i++){
-   const bar=windowBars[i];
-   const bodyHigh=Math.max(bar.o,bar.c),bodyLow=Math.min(bar.o,bar.c);
-   let qualifies=false,interaction="";
-   if(isResistance){
-    const missPercent=Math.max(0,(level-bar.h)/level*100);
-    const wickPenetration=Math.max(0,(bar.h-level)/level*100);
-    const bodyIntrusion=Math.max(0,(bodyHigh-level)/level*100);
-    qualifies=(bar.h<level&&missPercent<=1.5)||(bar.h>=level&&wickPenetration<=1.6&&bodyIntrusion<=.8);
-    interaction=bar.h<level?"недолёт":"прокол/заход телом";
-   }else{
-    const missPercent=Math.max(0,(bar.l-level)/level*100);
-    const wickPenetration=Math.max(0,(level-bar.l)/level*100);
-    const bodyIntrusion=Math.max(0,(level-bodyLow)/level*100);
-    qualifies=(bar.l>level&&missPercent<=1.5)||(bar.l<=level&&wickPenetration<=1.6&&bodyIntrusion<=.8);
-    interaction=bar.l>level?"недолёт":"прокол/заход телом";
-   }
-   if(!qualifies)continue;
+  for(let i=1;i<windowBars.length;i++){
+   const bar=windowBars[i],bodyHigh=Math.max(bar.o,bar.c),bodyLow=Math.min(bar.o,bar.c);
+   const miss=isResistance?Math.max(0,(level-bar.h)/level*100):Math.max(0,(bar.l-level)/level*100);
+   const wick=isResistance?Math.max(0,(bar.h-level)/level*100):Math.max(0,(level-bar.l)/level*100);
+   const body=isResistance?Math.max(0,(bodyHigh-level)/level*100):Math.max(0,(level-bodyLow)/level*100);
+   const qualifies=(miss>0&&miss<=1.5)||(wick<=1.6&&body<=.8&&(isResistance?bar.h>=level:bar.l<=level));
    const before=windowBars[i-1];
-   if(!before)continue;
    const fromExpectedSide=isResistance?before.c<level:before.c>level;
-   if(!fromExpectedSide)continue;
-   contacts.push({index:i,interaction});
+   if(qualifies&&fromExpectedSide)contacts.push(i);
   }
   if(!contacts.length)continue;
-  // Один непрерывный эпизод контакта — один подход. Не используем минимальную
-  // дистанцию или фиксированное число свечей между самостоятельными подходами.
-  const episodes=[];
-  for(const contact of contacts){
-   const last=episodes[episodes.length-1];
-   if(last&&contact.index===last.end+1){
-    last.end=contact.index;
-    last.bars.push(contact);
-   }else{
-    episodes.push({start:contact.index,end:contact.index,bars:[contact]});
-   }
+  // Контактные свечи сначала собираются в непрерывные кластеры.
+  const clusters=[];
+  for(const index of contacts){
+   const last=clusters[clusters.length-1];
+   if(last&&index===last.end+1){last.end=index;last.indexes.push(index);}
+   else clusters.push({start:index,end:index,indexes:[index]});
   }
-  const validEpisodes=episodes.filter(episode=>{
-   const before=windowBars[episode.start-1];
-   return !!before&&(isResistance?before.c<level:before.c>level);
-  });
-  if(validEpisodes.length<3)continue;
-  const approachDetails=validEpisodes.map(episode=>{
+  // Кластеры разделяются на новые подходы только при наличии структурного
+  // разворота от уровня между ними. Минимальный процент отхода не задаётся.
+  const episodes=[];
+  for(const cluster of clusters){
+   const previous=episodes[episodes.length-1];
+   let structuralReturn=false;
+   if(previous){
+    const gap=windowBars.slice(previous.end+1,cluster.start);
+    for(let j=2;j<gap.length-2;j++){
+     const p=gap[j];
+     const pivotAway=isResistance
+      ?p.l<gap[j-1].l&&p.l<=gap[j-2].l&&p.l<=gap[j+1].l&&p.l<gap[j+2].l
+      :p.h>gap[j-1].h&&p.h>=gap[j-2].h&&p.h>=gap[j+1].h&&p.h>gap[j+2].h;
+     if(pivotAway){structuralReturn=true;break;}
+    }
+   }
+   if(previous&&!structuralReturn){
+    previous.end=cluster.end;
+    previous.indexes.push(...cluster.indexes);
+   }else episodes.push({...cluster,indexes:[...cluster.indexes]});
+  }
+  if(episodes.length<3)continue;
+  const approachDetails=episodes.map((episode,index)=>{
    const contactBars=windowBars.slice(episode.start,episode.end+1);
    const extreme=isResistance?Math.max(...contactBars.map(x=>x.h)):Math.min(...contactBars.map(x=>x.l));
    const after=windowBars.slice(episode.end+1,Math.min(windowBars.length,episode.end+7));
    const reaction=after.some(x=>isResistance?x.c<level:x.c>level);
    const maxPenetrationPercent=Math.max(0,isResistance?(extreme-level)/level*100:(level-extreme)/level*100);
+   // Выход закрытием за уровень с последующим возвратом — дополнительное
+   // подтверждение истории уровня, но не отдельный подход.
+   const follow=windowBars.slice(episode.end+1,Math.min(windowBars.length,episode.end+13));
+   const breakout=contactBars.some(x=>isResistance?x.c>level:x.c<level);
+   const returned=breakout&&follow.some(x=>isResistance?x.c<level:x.c>level);
    return {
     startTime:Math.floor(windowBars[episode.start].t/1000),
     endTime:Math.floor((windowBars[episode.end].t+3600000)/1000),
-    contactBars:episode.bars.length,
-    reaction,
-    maxPenetrationPercent
+    contactBars:episode.indexes.length,reaction,maxPenetrationPercent,
+    falseBreakout:returned
    };
   });
-  const consolidationEpisode=validEpisodes.find(x=>x.bars.length>=3);
+  const consolidationEpisode=episodes.find(x=>x.indexes.length>=3);
   const roundStep=level>=1000?100:level>=100?10:level>=10?1:level>=1?.1:.01;
   const roundDistance=Math.abs(level/roundStep-Math.round(level/roundStep))*roundStep/level;
-  const roundLevel=roundDistance<=.0015;
-  const latest=windowBars[windowBars.length-1];
+  const roundLevel=roundDistance<=.0015,latest=windowBars[windowBars.length-1];
   results.push({
-   type:"Многократный подход",
-   dir:isResistance?"Вниз":"Вверх",
-   level,
-   levelKind:kind,
-   levelLower:zoneLower,
-   levelUpper:zoneUpper,
-   approaches:validEpisodes.length,
-   levelEpisodes:approachDetails,
+   type:"Многократный подход",dir:isResistance?"Вниз":"Вверх",level,levelKind:kind,
+   levelLower:level*(1-.016),levelUpper:level*(1+.016),
+   approaches:episodes.length,levelEpisodes:approachDetails,
    rejections:approachDetails.filter(x=>x.reaction).length,
+   falseBreakouts:approachDetails.filter(x=>x.falseBreakout).length,
    consolidation:!!consolidationEpisode,
-   consolidationTouches:consolidationEpisode?.bars.length||0,
-   consolidationStartTime:consolidationEpisode?.startTime||null,
-   consolidationEndTime:consolidationEpisode?.endTime||null,
-   roundLevel,
-   roundDistancePercent:roundDistance*100,
-   time:latest.t+3600000,
-   startTime:approachDetails[0].startTime,
+   consolidationTouches:consolidationEpisode?.indexes.length||0,
+   consolidationStartTime:consolidationEpisode?Math.floor(windowBars[consolidationEpisode.start].t/1000):null,
+   consolidationEndTime:consolidationEpisode?Math.floor((windowBars[consolidationEpisode.end].t+3600000)/1000):null,
+   roundLevel,roundDistancePercent:roundDistance*100,
+   time:latest.t+3600000,startTime:approachDetails[0].startTime,
    endTime:Math.floor((latest.t+3600000)/1000),
-   markerTime:Math.floor((latest.t+3600000)/1000),
-   v:latest.v
+   markerTime:Math.floor((latest.t+3600000)/1000),v:latest.v
   });
  }
  results.sort((a,b)=>b.approaches-a.approaches||Number(b.consolidation)-Number(a.consolidation)||Math.abs(a.level-windowBars.at(-1).c)-Math.abs(b.level-windowBars.at(-1).c));
  const selected=[];
  for(const item of results){
   if(selected.some(x=>x.dir===item.dir&&Math.abs(x.level-item.level)/item.level<=.0025))continue;
-  selected.push(item);
-  if(selected.length>=6)break;
+  selected.push(item);if(selected.length>=6)break;
  }
  return selected;
 }
-
 function classifyDailyStructure(bars,highs,lows){
  const direction=(source)=>{
   const hs=pivots(source,"h",true,Math.max(2,source.length-180)),ls=pivots(source,"l",false,Math.max(2,source.length-180));
@@ -2596,7 +2584,8 @@ function scoreSignal(p,tf,bars){
   const rejectionBonus=Math.min(10,Math.max(0,p.rejections||0)*2);
   const consolidationBonus=p.consolidation?15:0;
   const roundBonus=p.roundLevel?5:0;
-  return Math.min(100,Math.round(50+approachBonus+rejectionBonus+consolidationBonus+roundBonus));
+  const falseBreakoutBonus=Math.min(10,Math.max(0,p.falseBreakouts||0)*5);
+  return Math.min(100,Math.round(50+approachBonus+rejectionBonus+consolidationBonus+roundBonus+falseBreakoutBonus));
  }
  if(p.type==="Излом тренда"){
   const base=30;
