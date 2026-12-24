@@ -2646,6 +2646,17 @@ function analyze(symbol,force=false){
   ?(setup&&setup.side!==previousSetup.side?setup:null)
   :candidate;
  let tracked=previousSetup?.invalidated&&!reversal?null:(nextCandidate||(!reversal?previousSetup:null));
+ // Recalculate legacy persisted confirmations that predate confirmationTime.
+ // This enriches the existing Supabase card without changing the signal itself.
+ if(tracked?.falseBreak?.state==="false"&&!Number.isFinite(tracked.falseBreak.confirmationTime)){
+  const restoredFalseBreak=analyzeFalseBreakContext1H(
+   closedHourly,tracked.level,tracked.side,
+   Number.isFinite(tracked.levelLower)?tracked.levelLower:tracked.level,
+   Number.isFinite(tracked.levelUpper)?tracked.levelUpper:tracked.level,
+   detect15mTrendline(closedHourly),tracked.levelEvidence||null
+  );
+  if(restoredFalseBreak.state==="false")tracked.falseBreak=restoredFalseBreak;
+ }
  // Older persisted entry snapshots may predate falseBreak diagnostics.
  // Rebuild the panel state from the latest closed 15m candles after restore.
  if(tracked&&!tracked.falseBreak){
