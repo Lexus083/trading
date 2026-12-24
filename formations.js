@@ -1486,12 +1486,35 @@ function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null,lev
  if(window.cryptoChartFalseBreakDebug===true){
   const bars=(source||[]).filter(x=>x&&x.closed&&[x.o,x.h,x.l,x.c,x.v].every(Number.isFinite));
   const last=bars.at(-1);
+  const returnIndex=Number.isFinite(result.returnTime)?bars.findIndex(x=>x.t===result.returnTime):-1;
+  const after=returnIndex>=0?bars.slice(returnIndex+1):[];
+  const consolidationPair=[];
+  if(result.confirmation==="consolidation"){
+   for(let j=1;j<after.length;j++){
+    const a=after[j-1],b=after[j];
+    const originalSide=side==="LONG"?x=>x.c<=(Number.isFinite(zoneLower)?zoneLower:level):x=>x.c>=(Number.isFinite(zoneUpper)?zoneUpper:level);
+    if(originalSide(a)&&originalSide(b)&&Math.max(a.l,b.l)<=Math.min(a.h,b.h)){
+     consolidationPair.push(a,b);break;
+    }
+   }
+  }
+  const candleInfo=x=>({time:new Date(x.t).toISOString(),open:x.o,high:x.h,low:x.l,close:x.c,volume:x.v});
   console.info("[CryptoChart][FALSE BREAKOUT CHECK]",{
    side,level,zoneLower,zoneUpper,
    sourceBars:(source||[]).length,closedHourlyBars:bars.length,
-   lastClosedCandle:last?{time:new Date(last.t).toISOString(),open:last.o,high:last.h,low:last.l,close:last.c}:null,
+   lastClosedCandle:last?candleInfo(last):null,
    levelEvidence,
-   result:{state:result.state,type:result.type,confirmed:result.confirmed,attempts:result.attempts,barsOutside:result.barsOutside,confirmation:result.confirmation,label:result.label,detail:result.detail}
+   result:{
+    state:result.state,type:result.type,confirmed:result.confirmed,attempts:result.attempts,
+    barsOutside:result.barsOutside,confirmation:result.confirmation,label:result.label,detail:result.detail,
+    returnTime:Number.isFinite(result.returnTime)?new Date(result.returnTime).toISOString():null,
+    confirmationStartTime:consolidationPair.length?new Date(consolidationPair[0].t).toISOString():null,
+    confirmationEndTime:consolidationPair.length?new Date(consolidationPair[1].t).toISOString():null,
+    consolidationCandles:consolidationPair.map(candleInfo),
+    closedCandlesAfterReturn:after.length,
+    closedCandlesAfterConfirmation:consolidationPair.length?after.filter(x=>x.t>consolidationPair[1].t).length:null,
+    candlesAfterReturn:after.map(candleInfo)
+   }
   });
  }
  return result;
