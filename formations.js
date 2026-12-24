@@ -2385,7 +2385,7 @@ function renderEntrySetups(){
   }
   main.appendChild(extraDetails);
   tr.title="Открыть график "+s.symbol;
-  tr.addEventListener("click",event=>{if(event.target.closest(".entry-extra-details"))return;if(window.openFormationOnChart)window.openFormationOnChart({symbol:s.symbol,tf:"15m",type:s.formation,dir:s.side==="LONG"?"Вверх":"Вниз",entryPrice:s.entryPrice,level:s.level,levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",side:s.side,startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),markerTime:Math.floor(s.time/1000)});});
+  tr.addEventListener("click",event=>{if(event.target.closest(".entry-extra-details"))return;if(window.openFormationOnChart)window.openFormationOnChart({...s,symbol:s.symbol,tf:"15m",type:s.formation,dir:s.side==="LONG"?"Вверх":"Вниз",levelType:s.side==="SHORT"?"СОПРОТИВЛЕНИЕ":"ПОДДЕРЖКА",startTime:Math.floor((s.time-24*3600000)/1000),endTime:Math.floor(s.time/1000),markerTime:Math.floor(s.time/1000)});});
   body.appendChild(tr);
  }
 }
