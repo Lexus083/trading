@@ -6597,7 +6597,7 @@ const expiresAt = new Date(
     if (item.symbol && item.symbol !== currentSymbol) return;
     clearFormationOverlay();
     const formationType = String(item.type || item.kind || "Точка входа");
-    const formationDir = item.type === "Многократный подход" ? (item.levelKind === "Сопротивление" ? "Реакция вниз" : item.levelKind === "Поддержка" ? "Реакция вверх" : item.dir || "—") : item.dir || (item.side === "SHORT" ? "Вниз" : item.side === "LONG" ? "Вверх" : "—");
+    const formationDir = item.type === "Многократный подход" ? "" : item.dir || (item.side === "SHORT" ? "Вниз" : item.side === "LONG" ? "Вверх" : "—");
     const formationTf = item.tf || currentInterval || "15m";
     item = { ...item, type: formationType, dir: formationDir, tf: formationTf };
     window.pendingCryptoFormation = item;
@@ -6670,7 +6670,7 @@ const expiresAt = new Date(
     const markerCandle = candleAtOrNearest(markerTime) || candles[candles.length-1];
     if (typeof LightweightCharts.createSeriesMarkers === "function") {
       const markers = [];
-      if (markerCandle) {
+      if (markerCandle && item.type !== "Многократный подход") {
         const up = item.dir === "Вверх";
         markers.push({
           time: markerCandle.time, position: up ? "belowBar" : "aboveBar",
@@ -6684,7 +6684,7 @@ const expiresAt = new Date(
           if (!approach) return;
           markers.push({
             time: approach.time,
-            position: item.dir === "Вверх" ? "belowBar" : "aboveBar",
+            position: item.levelKind === "Поддержка" ? "belowBar" : "aboveBar",
             color: "#f28c28",
             shape: "circle",
             text: "ПОДХОД " + (index + 1)
@@ -6725,7 +6725,8 @@ const expiresAt = new Date(
       badge.id = "formationChartLabel";
       badge.className = "formation-chart-label";
       const sourceTf = item.tf || currentInterval;
-      badge.textContent = "ФОРМАЦИЯ: " + item.type + " · " + item.dir +
+      badge.textContent = "ФОРМАЦИЯ: " + item.type +
+        (item.type === "Многократный подход" ? "" : " · " + item.dir) +
         " · график " + currentInterval + " · обнаружена на " + sourceTf;
       heading.appendChild(badge);
     }
