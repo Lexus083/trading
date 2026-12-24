@@ -1458,6 +1458,18 @@ function analyzeFalseBreak1HCore(source,level,side,zoneLower=null,zoneUpper=null
   const a=after[j-1],b=after[j];
   if(originalSide(a)&&originalSide(b)&&Math.max(a.l,b.l)<=Math.min(a.h,b.h)){consolidation=true;break;}
  }
+ let confirmationTime=null;
+ if(consolidation){
+  for(let j=1;j<after.length;j++){
+   const a=after[j-1],b=after[j];
+   if(originalSide(a)&&originalSide(b)&&Math.max(a.l,b.l)<=Math.min(a.h,b.h)){confirmationTime=b.t;break;}
+  }
+ }else if(impulse)confirmationTime=impulse.t;
+ else if(progressive){
+  for(let j=1;j<after.length;j++){
+   if(originalSide(after[j-1])&&originalSide(after[j])&&outward(after[j-1],after[j])){confirmationTime=after[j].t;break;}
+  }
+ }
  const confirmation=consolidation?"consolidation":impulse?"impulse":progressive?"directional_move":null;
  const type=attempts>=2?"complex_false_break":"simple_false_break";
  const ratio=ratioFor(outside);
@@ -1469,7 +1481,7 @@ function analyzeFalseBreak1HCore(source,level,side,zoneLower=null,zoneUpper=null
  });
  return attach({
   state:"false",type,confirmed:true,level,barsOutside:outside.length,attempts,
-  returnTime:bars[returnIndex].t,volumeRatio:ratio,label:attempts>=2?"Сложный ложный пробой подтверждён":"Простой ложный пробой подтверждён",
+  returnTime:bars[returnIndex].t,confirmationTime,volumeRatio:ratio,label:attempts>=2?"Сложный ложный пробой подтверждён":"Простой ложный пробой подтверждён",
   detail:"Возврат подтверждён признаком: "+(confirmation==="consolidation"?"проторговка":confirmation==="impulse"?"импульсная свеча":"уверенное движение от уровня")+".",
   confirmation,volumeContext:volumeContext(ratio)
  });
@@ -2225,7 +2237,7 @@ function renderEntrySetups(){
   const explanation=s.explanation||{};
   const fb=s.falseBreak||{breakoutDetected:false,returnDetected:false,recoveryDetected:false,state:"waiting",label:"Ожидание проверки",detail:"Для проверки используются закрытые часовые свечи. Ожидается обновление истории актива."};
   // Определяем историчность непосредственно из данных события, без внешней переменной состояния.
-  const historicalConfirmationTime=Date.parse(fb.confirmationEndTime||"");
+  const historicalConfirmationTime=Number.isFinite(fb.confirmationTime)?fb.confirmationTime:Date.parse(fb.confirmationEndTime||"");
   const historicalFalseBreak=fb.state==="false"&&Number.isFinite(historicalConfirmationTime)&&Number.isFinite(s.time)&&historicalConfirmationTime<s.time;
   const explanationBox=document.createElement("div");explanationBox.className="entry-explanation";
   const explanationTitle=document.createElement("div");explanationTitle.className="entry-field-label";explanationTitle.textContent="Почему точка заслуживает внимания";
