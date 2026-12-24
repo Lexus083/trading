@@ -1414,9 +1414,9 @@ function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null,lev
  // одного направленного движения отдельными попытками.
  let event=null,i=0;
  while(i<bars.length){
-  if(!closesBeyond(bars[i])){i++;continue;}
+  if(!beyond(bars[i])){i++;continue;}
   const start=i, outside=[];
-  while(i<bars.length&&closesBeyond(bars[i])){outside.push(bars[i]);i++;}
+  while(i<bars.length&&beyond(bars[i])){outside.push(bars[i]);i++;}
   if(!outside.length)continue;
   let attempts=1,hadPullback=false,legExtreme=outside[0].c;
   for(let j=1;j<outside.length;j++){
@@ -1431,7 +1431,7 @@ function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null,lev
    }
   }
   let returnIndex=-1;
-  for(let j=i;j<bars.length;j++){if(closesBack(bars[j])){returnIndex=j;break;}}
+  for(let j=start;j<bars.length;j++){if(closesBack(bars[j])){returnIndex=j;break;}}
   if(returnIndex>=0)event={start,outsideEnd:i-1,outside,attempts,returnIndex};
  }
  if(!event){
@@ -1449,7 +1449,7 @@ function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null,lev
  });
  let progressive=false;
  for(let j=1;j<after.length;j++){
-  if(originalSide(after[j-1])&&originalSide(after[j])&&outward(after[j],after[j-1])){progressive=true;break;}
+  if(originalSide(after[j-1])&&originalSide(after[j])&&outward(after[j-1],after[j])){progressive=true;break;}
  }
  // Проторговка фиксируется как минимум два закрытия на исходной стороне
  // с перекрывающимися диапазонами соседних свечей.
