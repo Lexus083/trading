@@ -6597,7 +6597,7 @@ const expiresAt = new Date(
     if (item.symbol && item.symbol !== currentSymbol) return;
     clearFormationOverlay();
     const formationType = String(item.type || item.kind || "Точка входа");
-    const formationDir = item.dir || (item.side === "SHORT" ? "Вниз" : item.side === "LONG" ? "Вверх" : "—");
+    const formationDir = item.type === "Многократный подход" ? (item.levelKind === "Сопротивление" ? "Реакция вниз" : item.levelKind === "Поддержка" ? "Реакция вверх" : item.dir || "—") : item.dir || (item.side === "SHORT" ? "Вниз" : item.side === "LONG" ? "Вверх" : "—");
     const formationTf = item.tf || currentInterval || "15m";
     item = { ...item, type: formationType, dir: formationDir, tf: formationTf };
     window.pendingCryptoFormation = item;
@@ -6639,7 +6639,7 @@ const expiresAt = new Date(
       }
       if (item.level != null && Number.isFinite(Number(item.level))) {
         const levelPrice = Number(item.level);
-        const levelColor = item.type === "Многократный подход" ? "#f0b90b" : item.side === "SHORT" ? "#f0b90b" : "#00c853";
+        const levelColor = item.type === "Многократный подход" ? "#f28c28" : item.side === "SHORT" ? "#f0b90b" : "#00c853";
         const levelLine = candleSeries.createPriceLine({
           price: levelPrice, color: levelColor, lineWidth: 2,
           lineStyle: LightweightCharts.LineStyle.Dotted,
@@ -6685,7 +6685,7 @@ const expiresAt = new Date(
           markers.push({
             time: approach.time,
             position: item.dir === "Вверх" ? "belowBar" : "aboveBar",
-            color: "#f0b90b",
+            color: "#f28c28",
             shape: "circle",
             text: "ПОДХОД " + (index + 1)
           });
