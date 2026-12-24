@@ -2257,22 +2257,31 @@ function renderEntrySetups(){
    explanationBox.appendChild(managementDetail);
   }
   addExplanationGroup("Факторы в пользу сценария",explanation.positives,"is-positive");
-  addExplanationGroup("Что противоречит входу",explanation.conflicts,"is-conflict");
+  const visibleConflicts=fbHistorical
+   ?(explanation.conflicts||[]).filter(x=>!/ложный пробой|возврат за пробитую границу/i.test(String(x)))
+   :explanation.conflicts;
+  addExplanationGroup("Что противоречит входу",visibleConflicts,"is-conflict");
   const cleanWatch=(explanation.watch||[]).filter(x=>!/^Расстояние от цены формирования до ближайшего препятствия:/.test(String(x))&&!/^Ближайшее препятствие не найдено среди рассчитанных зон/.test(String(x)));
   addExplanationGroup("Что ещё нужно наблюдать",cleanWatch,"is-watch");
   if(explanationBox.children.length>1)extraContent.appendChild(explanationBox);
   tr.appendChild(main);
   {
-   const fb=s.falseBreak||{breakoutDetected:false,returnDetected:false,recoveryDetected:false,state:"waiting",label:"Ожидание проверки",detail:"Для проверки используются закрытые свечи 15m. Ожидается обновление истории актива."};
+   const fb=s.falseBreak||{breakoutDetected:false,returnDetected:false,recoveryDetected:false,state:"waiting",label:"Ожидание проверки",detail:"Для проверки используются закрытые часовые свечи. Ожидается обновление истории актива."};
+   // Подтверждение, завершившееся до формирования текущей точки входа, сохраняем как историю.
+   // Оно не должно выглядеть как действующий фактор текущего сигнала.
+   const fbConfirmationTime=Date.parse(fb.confirmationEndTime||"");
+   const fbHistorical=fb.state==="false"&&Number.isFinite(fbConfirmationTime)&&Number.isFinite(s.time)&&fbConfirmationTime<s.time;
    const diagnostic=document.createElement("td");diagnostic.className="entry-diagnostics";
    const panel=document.createElement("div");panel.className="false-break-panel";
-   const heading=document.createElement("div");heading.className="false-break-heading";heading.textContent="ПРОВЕРКА ЛОЖНОГО ПРОБОЯ · 15m";panel.appendChild(heading);
-   const state=document.createElement("div");state.className="false-break-state state-"+fb.state;state.textContent=fb.label;panel.appendChild(state);
+   const heading=document.createElement("div");heading.className="false-break-heading";heading.textContent="ПРОВЕРКА ЛОЖНОГО ПРОБОЯ · 1H";panel.appendChild(heading);
+   const state=document.createElement("div");state.className="false-break-state "+(fbHistorical?"state-historical":"state-"+fb.state);state.textContent=fbHistorical?"Ложный пробой подтверждён ранее · исторический":fb.label;panel.appendChild(state);
    const steps=document.createElement("div");steps.className="false-break-steps";
    const step=(label,ok,known)=>{const item=document.createElement("div");item.className="false-break-step "+(ok?"is-done":known?"is-pending":"is-waiting");item.textContent=(ok?"✓ ":"○ ")+label;steps.appendChild(item);};
    step("Пробой",fb.breakoutDetected,true);step("Возврат за уровень",fb.returnDetected,fb.breakoutDetected);step("Повторное закрепление",fb.recoveryDetected,fb.returnDetected);
    panel.appendChild(steps);
-   const note=document.createElement("div");note.className="false-break-note";note.textContent=fb.detail;panel.appendChild(note);
+   const note=document.createElement("div");note.className="false-break-note";note.textContent=fbHistorical
+    ?"Событие подтверждено до формирования текущей точки входа. Сохранено в истории, но не учитывается как действующий фактор текущего сигнала."
+    :fb.detail;panel.appendChild(note);
    diagnostic.appendChild(panel);tr.appendChild(diagnostic);
   }
   const btc=document.createElement("div");btc.className="entry-btc-correlation";
