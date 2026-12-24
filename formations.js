@@ -441,14 +441,17 @@ async function restoreActiveEntrySetups(){
  return entryRestorePromise;
 }
 function detectHourlyTrendReversal(setup,hourlyBars){
- const bars=(hourlyBars||[]).filter(x=>x.closed&&Number.isFinite(x.c)&&Number.isFinite(x.t));
+ // Только полные UTC-часовые свечи, собранные ровно из 12 закрытых 5m-свечей.
+ const bars=(hourlyBars||[]).filter(x=>
+  x.closed&&Number.isFinite(x.c)&&Number.isFinite(x.t)&&
+  x.t%3600000===0&&x.count===12
+ );
  // Для подтверждённого пробоя с проторговкой контрольная линия — исходная зелёная линия входа.
  // Потеря пробоя фиксируется только закрытием 1H обратно за эту линию.
  const confirmedBreakout=setup?.stage==="Вход подтверждён"&&setup?.formation==="Пробой с проторговкой";
  const level=Number(confirmedBreakout?setup.entryPrice:(setup?.invalidationLevel??setup?.validityLevel));
- // Временная адресная диагностика BANKUSDT: покажет, какой именно параметр
- // мешает отмене LONG, без повторения одинаковых сообщений на каждом пересчёте.
- if(setup?.symbol==="BANKUSDT"){
+ // Адресная диагностика структуры свечей FETUSDT и BANKUSDT.
+ if(setup?.symbol==="FETUSDT"||setup?.symbol==="BANKUSDT"){
   const latest=bars.at(-1)||null,firstIndex=bars.findIndex(bar=>bar.t+3600000>setup.time);
   const entry=Number(setup.entryPrice);
   const diag={
@@ -457,7 +460,11 @@ function detectHourlyTrendReversal(setup,hourlyBars){
    invalidationLevel:Number.isFinite(level)?level:null,
    validityLevel:setup.validityLevel??null,
    hourlyBarsCount:bars.length,firstIndex,
-   latestClosed1h:latest?{time:latest.t,close:latest.c}:null,
+   latestClosed1h:latest?{time:latest.t,iso:new Date(latest.t).toISOString(),close:latest.c,count:latest.count,aligned:latest.t%3600000===0}:null,
+   recentHourlyBars:bars.slice(-5).map(bar=>({
+    time:bar.t,iso:new Date(bar.t).toISOString(),end:new Date(bar.t+3600000).toISOString(),
+    open:bar.o,high:bar.h,low:bar.l,close:bar.c,count:bar.count,closed:bar.closed
+   })),
    latestIsBelowInvalidation:Number.isFinite(level)&&latest?latest.c<level:null,
    expectedLongInvalidation:setup.side==="LONG"&&Number.isFinite(entry)&&Number.isFinite(level)&&latest
     ?{entryAtOrAboveLevel:entry>=level,closeBelowLevel:latest.c<level}:null
@@ -477,25 +484,17 @@ function detectHourlyTrendReversal(setup,hourlyBars){
  // В таком случае используем исходную сторону входа и последнюю закрытую 1H:
  // LONG был выше уровня, SHORT — ниже. Закрытие по другую сторону означает,
  // что уровень отмены уже пройден, даже если сама свеча пересечения вне истории.
+ // Без предыдущей закрытой 1H-свечи факт пересечения после сигнала
+ // доказать нельзя. Не отменяем сценарий только по текущему положению цены.
  const firstIndex=bars.findIndex(bar=>bar.t+3600000>setup.time);
- if(firstIndex===0){
-  const latest=bars.at(-1),entry=Number(setup.entryPrice);
-  if(setup.side==="LONG"&&Number.isFinite(entry)&&entry>=level&&latest.c<level){
-   return {reason:"Смена тренда: последняя закрытая часовая свеча ниже уровня отмены (свеча пересечения вне загруженной истории)",direction:"Вниз",bar:latest,level};
-  }
-  if(setup.side==="SHORT"&&Number.isFinite(entry)&&entry<=level&&latest.c>level){
-   return {reason:"Смена тренда: последняя закрытая часовая свеча выше уровня отмены (свеча пересечения вне загруженной истории)",direction:"Вверх",bar:latest,level};
-  }
-  return null;
- }
- if(firstIndex<0)return null;
+ if(firstIndex<=0)return null;
  for(let i=firstIndex;i<bars.length;i++){
   const previous=bars[i-1],bar=bars[i];
   if(setup.side==="LONG"&&previous.c>=level&&bar.c<level){
-   return {reason:"Смена тренда: часовая свеча закрылась ниже уровня отмены",direction:"Вниз",bar,level};
+   return {reason:"Смена тренда: полная UTC-часовая свеча закрылась ниже уровня отмены",direction:"Вниз",bar,level,previous,sourceCount:bar.count};
   }
   if(setup.side==="SHORT"&&previous.c<=level&&bar.c>level){
-   return {reason:"Смена тренда: часовая свеча закрылась выше уровня отмены",direction:"Вверх",bar,level};
+   return {reason:"Смена тренда: полная UTC-часовая свеча закрылась выше уровня отмены",direction:"Вверх",bar,level,previous,sourceCount:bar.count};
   }
  }
  return null;
@@ -2637,7 +2636,11 @@ function analyze(symbol,force=false){
   previousSetup.entryStatusLabel=reversal.reason;
   console.warn("[CryptoChart] Hourly invalidation detected; saving scenario:",{
    symbol,side:previousSetup.side,level:reversal.level,
-   close:reversal.bar.c,barTime:reversal.bar.t
+   previousClose:reversal.previous?.c??null,close:reversal.bar.c,
+   barStart:new Date(reversal.bar.t).toISOString(),
+   barEnd:new Date(reversal.bar.t+3600000).toISOString(),
+   source5mCandles:reversal.sourceCount??reversal.bar.count??null,
+   alignedUtcHour:reversal.bar.t%3600000===0
   });
   persistEntryScenarioInvalidation(previousSetup,reversal.bar);
   entrySetups.delete(symbol);
