@@ -573,9 +573,37 @@ async function persistEntryScenarioInvalidation(setup,candle){
     .maybeSingle();
   if(error)throw error;
   if(!data){
-   throw new Error("Supabase не обновил запись: активная строка не найдена по ключу "+[
-    setup.symbol,setup.side,setup.formation,signalTime
-   ].join(" | "));
+   // Повторный параллельный вызов может обнаружить, что первая операция
+   // уже перевела ту же запись в invalidated. Считаем это штатным случаем.
+   const {data:existing,error:lookupError}=await client.from("entry_signal_events")
+    .select("symbol,side,formation,signal_time,scenario_status,scenario_invalidated_at,scenario_invalidation_price")
+    .eq("user_id",entryUserId)
+    .eq("symbol",setup.symbol)
+    .eq("side",setup.side)
+    .eq("formation",setup.formation)
+    .eq("signal_time",signalTime)
+    .maybeSingle();
+   if(lookupError)throw lookupError;
+   if(existing?.scenario_status==="invalidated"){
+    console.info("[CryptoChart] Entry scenario was already invalidated; duplicate save skipped:",{
+     symbol:existing.symbol,side:existing.side,formation:existing.formation,
+     signalTime:existing.signal_time,invalidatedAt:existing.scenario_invalidated_at,
+     invalidationPrice:existing.scenario_invalidation_price
+    });
+    return true;
+   }
+   if(!existing){
+    // Кандидат мог быть отменён до публикации в БД. Не создаём запись автоматически.
+    console.warn("[CryptoChart] Entry invalidation not persisted: no matching Supabase row exists.",{
+     symbol:setup.symbol,side:setup.side,formation:setup.formation,signalTime
+    });
+    return false;
+   }
+   console.warn("[CryptoChart] Entry invalidation skipped: matching row is not active.",{
+    symbol:existing.symbol,side:existing.side,formation:existing.formation,
+    signalTime:existing.signal_time,status:existing.scenario_status
+   });
+   return false;
   }
   console.info("[CryptoChart] Entry scenario invalidation saved:",{
    symbol:data.symbol,side:data.side,formation:data.formation,
