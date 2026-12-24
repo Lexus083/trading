@@ -1521,7 +1521,17 @@ function analyzeFalseBreak1H(source,level,side,zoneLower=null,zoneUpper=null,lev
 }
 
 function analyzeFalseBreakContext1H(hourly,level,side,zoneLower,zoneUpper,trendlines=[],levelEvidence=null){
- const horizontal=analyzeFalseBreak1H(hourly,level,side,zoneLower,zoneUpper,levelEvidence);
+ // Горизонтальный ложный пробой проверяем только относительно уровня,
+ // который подтверждён актуальными рассчитанными зонами 1H / D.
+ // Сохранённый в старой формации уровень без такого совпадения не является
+ // основанием для текущего сигнала. Трендовые линии проверяются отдельно.
+ const horizontal=levelEvidence?.matched===true
+  ?analyzeFalseBreak1H(hourly,level,side,zoneLower,zoneUpper,levelEvidence)
+  :{
+   state:"waiting",type:"none",confirmed:false,level:Number.isFinite(level)?level:null,
+   barsOutside:0,attempts:0,volumeRatio:null,label:"Уровень не подтверждён актуальными зонами",
+   detail:"Проверка ложного пробоя по горизонтальному уровню пропущена: нет совпадения с рассчитанными зонами 1H / D."
+  };
  const expectedType=side==="LONG"?"Нисходящая":"Восходящая";
  const eligible=(trendlines||[]).filter(x=>x.type===expectedType&&Number.isFinite(x.price)&&x.price>0);
  // Если у линии есть метрики подтверждений, предпочитаем наиболее подтверждённую; не берём произвольную первую.
