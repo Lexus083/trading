@@ -2990,6 +2990,20 @@ function analyze(symbol,force=false){
   }
   entrySetups.set(symbol,tracked);
  }
+ // Передаём в локальный визуальный модуль только подтверждённые сценарии.
+ // Он самостоятельно отсекает повторные отправки по ключу сигнала.
+ if(tracked&&!tracked.invalidated&&tracked.stage==="Вход подтверждён"){
+  const visionBars=aggregate(base,3600000).filter(x=>x.closed).slice(-160);
+  if(visionBars.length>=30){
+   window.dispatchEvent(new CustomEvent("cryptochart:ollama-confirmed-entry",{
+    detail:{
+     symbol,
+     signalTime:tracked.time,
+     candles:visionBars.map(x=>({time:Math.floor(x.t/1000),open:x.o,high:x.h,low:x.l,close:x.c}))
+    }
+   }));
+  }
+ }
  // Активный сценарий не удаляется только из-за возраста; он остаётся до объективной отмены по защитному уровню.
  scheduleEntrySetupsRender();
  for(const [tf,ms] of TFS){
