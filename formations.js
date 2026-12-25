@@ -2860,6 +2860,20 @@ function analyze(symbol,force=false){
   entrySetups.set(symbol,nextCandidate);
   tracked=nextCandidate;
   publishEntrySignal(nextCandidate);
+  // Ollama is triggered only once, when a genuinely new confirmed setup appears.
+  // Repeated analyze() refreshes and sameSignal updates must never re-send the chart.
+  if(!sameSignal&&tracked.stage==="Вход подтверждён"&&!tracked.invalidated){
+   const visionBars=aggregate(base,3600000).filter(x=>x.closed).slice(-160);
+   if(visionBars.length>=30){
+    window.dispatchEvent(new CustomEvent("cryptochart:ollama-confirmed-entry",{
+     detail:{
+      symbol,
+      signalTime:tracked.time,
+      candles:visionBars.map(x=>({time:Math.floor(x.t/1000),open:x.o,high:x.h,low:x.l,close:x.c}))
+     }
+    }));
+   }
+  }
  }
  if(tracked){
   // Rehydrate older Supabase snapshots with the current diagnostic rules.
@@ -2989,20 +3003,6 @@ function analyze(symbol,force=false){
    tracked.explanation.watch.push("Возможная временная раскорреляция с BTC: самостоятельное движение актива может продолжиться, но важно наблюдать, не начнёт ли он снова следовать за BTC");
   }
   entrySetups.set(symbol,tracked);
- }
- // Передаём в локальный визуальный модуль только подтверждённые сценарии.
- // Он самостоятельно отсекает повторные отправки по ключу сигнала.
- if(tracked&&!tracked.invalidated&&tracked.stage==="Вход подтверждён"){
-  const visionBars=aggregate(base,3600000).filter(x=>x.closed).slice(-160);
-  if(visionBars.length>=30){
-   window.dispatchEvent(new CustomEvent("cryptochart:ollama-confirmed-entry",{
-    detail:{
-     symbol,
-     signalTime:tracked.time,
-     candles:visionBars.map(x=>({time:Math.floor(x.t/1000),open:x.o,high:x.h,low:x.l,close:x.c}))
-    }
-   }));
-  }
  }
  // Активный сценарий не удаляется только из-за возраста; он остаётся до объективной отмены по защитному уровню.
  scheduleEntrySetupsRender();
