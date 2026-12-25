@@ -304,6 +304,30 @@
     </section>
 
 
+    <section id="ollamaVisionWorkspace" class="ollama-vision-workspace">
+      <div class="entries-heading">
+        <div>
+          <h2>Визуальный анализ Ollama</h2>
+          <span id="ollamaVisionStatus">Ожидание подтверждённой точки входа · локальный режим</span>
+        </div>
+        <span id="ollamaVisionModel" class="ollama-vision-model">qwen3-vl:4b-instruct</span>
+      </div>
+      <div class="ollama-vision-meta" id="ollamaVisionMeta">Будут отправляться только точки со статусом «Вход подтверждён». Для анализа используется отдельный чистый график 1H без объёма и разметки CryptoChart.</div>
+      <div class="ollama-vision-preview-wrap">
+        <div class="ollama-vision-preview-heading">
+          <strong>Точное изображение, переданное Ollama</strong>
+          <a id="ollamaVisionOpenImage" class="ollama-vision-open hidden" target="_blank" rel="noopener">Открыть PNG</a>
+        </div>
+        <div id="ollamaVisionPreview" class="ollama-vision-preview">
+          <span>Здесь появится PNG, отправленный модели.</span>
+        </div>
+      </div>
+      <div class="ollama-vision-result-wrap">
+        <strong>Ответ модели</strong>
+        <pre id="ollamaVisionResult">Ожидание первого подтверждённого сигнала.</pre>
+      </div>
+    </section>
+
     <section id="statisticsWorkspace" class="statistics-workspace hidden">
       <div class="statistics-heading">
         <div>
@@ -452,5 +476,6 @@
   <script src="app.js?v=entry-description-1"></script>
   <script src="formations.js?v=invalidation-persist-idempotent-1"></script>
   <script src="pump-scanner.js?v=first-pass-1"></script>
+  <script src="ollama-vision.js?v=first-pass-1"></script>
 </body>
 </html>
