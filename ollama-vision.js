@@ -231,22 +231,6 @@
     }
   }
 
-    } catch (error) {
-      setStatus("Ошибка визуального анализа · " + signal.symbol);
-      if (result) result.textContent = error.message || String(error);
-      console.error("[CryptoChart Ollama]", error);
-    } finally {
-      chart.remove();
-      host.remove();
-      busy = false;
-      if (queued) {
-        const next = queued;
-        queued = null;
-        void processSignal(next);
-      }
-    }
-  }
-
   window.addEventListener("cryptochart:ollama-confirmed-entry", event => {
     if (location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
       setStatus("Ollama доступна только при локальном запуске CryptoChart.");
