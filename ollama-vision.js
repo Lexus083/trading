@@ -62,7 +62,12 @@
       handleScroll: false,
       handleScale: false
     });
+    const minPrice = Math.min(...candles.flatMap(c => [c.low, c.high]).filter(v => Number.isFinite(v) && v > 0));
+    const precision = Number.isFinite(minPrice)
+      ? Math.max(2, Math.min(8, Math.ceil(-Math.log10(minPrice)) + 2))
+      : 8;
     const series = chart.addSeries(LightweightCharts.CandlestickSeries, {
+      priceFormat: { type: "price", precision, minMove: Math.pow(10, -precision) },
       upColor: "#16a34a",
       downColor: "#dc2626",
       borderUpColor: "#16a34a",
@@ -97,7 +102,7 @@
       setStatus("График сформирован · отправка в Ollama…");
       if (result) result.textContent = "Ожидание ответа " + MODEL + "…";
 
-      const prompt = "Independently analyze this clean candlestick chart. The chart contains only price candles and time/price axes. Describe the visible market structure and current price behavior. Identify any technically meaningful scenario only when supported by visible evidence. Give arguments supporting it and evidence against it or uncertainties. Do not assume a trade direction, do not invent unseen levels, and do not give financial advice. If the chart does not support a reliable conclusion, say so. Return JSON with keys: chart_description (string), market_structure (string), candidates (array of objects with type, direction, evidence_for (array of strings), evidence_against (array of strings), confidence (low|medium|high)), uncertainties (array of strings), conclusion (string).";
+      const prompt = "You are a visual chart-pattern detector for a trading research tool. Your task is ONLY to identify and describe formations that are visibly present in this candlestick chart. Do NOT forecast, speculate, infer what price may do next, assign probabilities or confidence, recommend a trade, or choose LONG/SHORT. Do NOT describe a possible reversal or continuation unless an actual visible formation is already present; never turn a visual observation into a prediction. Detect and report only observable structures such as: repeated independent approaches to one horizontal level (count separate approaches; candles within one approach are not separate; nearby extrema from one wave count as one approach; report a count only when visually clear), consolidation/trading range near a level (describe visible boundaries), trend and price movement along its trendline, false breakout only when price visibly exits a level and returns, retest, impulse (visible start and end), stepwise movement, and accumulation structure. Do not invent levels or treat chart UI elements such as the current-price dotted line or price-scale labels as support/resistance. If a formation is not clearly visible, omit it or mark it unclear. For every detected formation provide its type, approximate time span, approximate price boundaries/level when readable, and the specific visible candle behavior that establishes it. Return JSON only with keys: chart_description (brief factual description), formations (array of objects with type, time_span, price_level_or_bounds, observations, approach_count), unclear_observations (array of strings). No candidates, direction forecasts, confidence scores, evidence-for/against scenarios, or conclusion about future price movement.";
       const response = await fetch("/api/ollama", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
