@@ -31,12 +31,14 @@
   }
 
   function createCleanChart(candles) {
+    const width = candles.length > 180 ? 2600 : 1800;
+    const height = candles.length > 180 ? 900 : 1000;
     const host = document.createElement("div");
-    host.style.cssText = "position:fixed;left:-20000px;top:0;width:1200px;height:680px;background:#fff;";
+    host.style.cssText = "position:fixed;left:-30000px;top:0;width:" + width + "px;height:" + height + "px;background:#fff;";
     document.body.appendChild(host);
     const chart = LightweightCharts.createChart(host, {
-      width: 1200,
-      height: 680,
+      width,
+      height,
       layout: {
         background: { type: LightweightCharts.ColorType.Solid, color: "#ffffff" },
         textColor: "#222222",
@@ -49,7 +51,7 @@
       rightPriceScale: {
         visible: true,
         borderColor: "#aaaaaa",
-        minimumWidth: 90
+        minimumWidth: 110
       },
       timeScale: {
         visible: true,
@@ -131,29 +133,104 @@
       setStatus("График сформирован · отправка в Ollama…");
       if (result) result.textContent = "Ожидание ответа " + MODEL + "…";
 
-      const prompt = "You are a strict visual detector of chart formations. Your ONLY job is to inspect the entire chart and report formations that are actually visible in the candles. Never forecast, speculate, predict a breakout or bounce, recommend a trade, choose LONG/SHORT, assign probabilities, or describe what price may do next. Examine the full visible history from left to right, not only the latest candles. Check these categories independently: (1) trend: identify direction only when a sequence of swing highs/lows or clear movement along a trendline supports it; (2) repeated approaches to a horizontal level: list each separate approach and count only independent approaches, never multiple candles or nearby extrema belonging to the same wave; (3) consolidation near a level: identify a bounded sideways area and give its upper/lower boundaries, do not label a long directional drift as one consolidation; (4) impulse: identify each distinct strong directional leg separately, with start/end and direction; (5) false breakout: report only if candles visibly move beyond an identifiable prior boundary and then return; (6) retest: report only when a previously established and visibly crossed level is tested again; (7) stepwise movement: require distinct directional legs separated by visible pauses, pullbacks or consolidations, not merely a run of same-color candles; (8) accumulation/range structure: give visible boundaries and evidence. The current-price dotted line and current-price label are chart overlays, not market levels; never use them as evidence for support, resistance, retest, breakout, or any formation. Do not invent exact prices or timestamps. For every detected formation give approximate start and end time using the axis, price bounds/level when readable, candle count or approach count when visually countable, and concrete candle evidence. If a category is absent, say not_detected; if the chart does not allow a reliable decision, say insufficient_data. Do not return an empty formations list without checking the categories. Return JSON only with keys chart_description (factual), category_checks (array with category, status equal to detected or not_detected or insufficient_data, and short reason), formations (array with type, time_span, price_level_or_bounds, candle_count, approach_count, observations), and unclear_observations (array). No forecasts, scenarios, confidence scores, or future conclusions.";
-      const response = await fetch("/api/ollama", {
+      const overviewPrompt = "STAGE 1 — OVERVIEW SCAN. Inspect the entire 500-candle chart from left to right. You are not allowed to forecast, speculate, recommend trades, or decide what price may do next. Identify ONLY visible candidate regions that deserve closer inspection for these formation categories: trend, repeated independent approaches to a horizontal level, consolidation near a level, impulse, false breakout, retest, stepwise movement, accumulation/range. Do not use the current-price line or label as a level. Do not claim a formation is confirmed at this stage. Return JSON only: chart_description (factual), candidate_windows (array; each item has category, start_index, end_index, reason). Indices are candle positions from 1 to " + candles.length + ", counted left to right. Select up to 6 distinct windows, usually 35–100 candles each, with enough surrounding context; windows may overlap when justified. Cover visually important areas across the full chart, not just the right edge. Also return categories_not_located (array).";
+      setStatus("Этап 1/2 · обзор всей истории · " + candles.length + " свечей…");
+      const overviewResponse = await fetch("/api/ollama", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: MODEL,
-          stream: false,
-          format: "json",
+          model: MODEL, stream: false, format: "json",
           options: { temperature: 0, num_predict: 900, num_ctx: 4096 },
-          messages: [{ role: "user", content: prompt, images: [png.slice(png.indexOf(",") + 1)] }]
+          messages: [{ role: "user", content: overviewPrompt, images: [png.slice(png.indexOf(",") + 1)] }]
         })
       });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || data.detail || ("HTTP " + response.status));
-      const content = data.message?.content || data.response || "";
-      if (!content) throw new Error("Ollama вернула пустой ответ.");
-      try {
-        const parsed = JSON.parse(content);
-        result.textContent = JSON.stringify(parsed, null, 2);
-      } catch {
-        result.textContent = content;
+      const overviewData = await overviewResponse.json().catch(() => ({}));
+      if (!overviewResponse.ok) throw new Error(overviewData.error || overviewData.detail || ("Overview HTTP " + overviewResponse.status));
+      const overviewText = overviewData.message?.content || overviewData.response || "";
+      if (!overviewText) throw new Error("Ollama не вернула обзор графика.");
+      let overview;
+      try { overview = JSON.parse(overviewText); }
+      catch { throw new Error("Некорректный JSON на первом этапе: " + overviewText.slice(0, 300)); }
+
+      const windows = (Array.isArray(overview.candidate_windows) ? overview.candidate_windows : [])
+        .slice(0, 6)
+        .map(item => {
+          const from = Math.max(1, Math.min(candles.length, Math.floor(Number(item.start_index) || 1)));
+          const to = Math.max(from, Math.min(candles.length, Math.floor(Number(item.end_index) || from)));
+          return { category: String(item.category || "formation"), reason: String(item.reason || ""), from, to };
+        })
+        .filter(item => item.to - item.from >= 12);
+      if (!windows.length) {
+        result.textContent = JSON.stringify({
+          stage_1_overview: overview,
+          stage_2_detail: "Модель не выделила участков для увеличенного просмотра."
+        }, null, 2);
+        setStatus("Анализ завершён · участки для второго этапа не выделены.");
+        return;
       }
-      setStatus("Анализ завершён · " + signal.symbol + " · " + new Date().toLocaleTimeString());
+
+      setStatus("Этап 2/2 · детальная проверка " + windows.length + " участков…");
+      const zoomImages = [];
+      const zoomLabels = [];
+      for (let index = 0; index < windows.length; index++) {
+        const windowInfo = windows[index];
+        const from = Math.max(0, windowInfo.from - 1);
+        const zoomCandles = candles.slice(from, windowInfo.to);
+        const zoom = createCleanChart(zoomCandles);
+        try {
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const zoomCanvas = zoom.chart.takeScreenshot();
+          if (!zoomCanvas || typeof zoomCanvas.toDataURL !== "function") continue;
+          const zoomPng = zoomCanvas.toDataURL("image/png");
+          zoomImages.push(zoomPng.slice(zoomPng.indexOf(",") + 1));
+          zoomLabels.push("Участок " + (index + 1) + ": " + windowInfo.category +
+            ", свечи " + windowInfo.from + "–" + windowInfo.to +
+            ", " + zoomCandles.length + " свечей. " + windowInfo.reason);
+        } finally {
+          zoom.chart.remove();
+          zoom.host.remove();
+        }
+      }
+      if (!zoomImages.length) throw new Error("Не удалось сформировать увеличенные графики.");
+      const detailPrompt = "STAGE 2 — DETAIL VERIFICATION. The first image is the full-history overview. The following images are enlarged candidate windows selected during stage 1. Inspect each enlarged image carefully and verify formations only from visible candle structure. Do not forecast, speculate, recommend trades, assign confidence, or infer future movement. Check: trend (swing structure / movement along a line); repeated approaches (count independent approaches only, not several candles in one approach); bounded consolidation near a level; separate impulse legs; false breakout only with visible exit beyond a prior boundary and return; retest only of a previously established and crossed level; stepwise movement only with distinct legs separated by pauses/pullbacks; accumulation/range boundaries. The current-price line/label is absent and must never be invented as a level. Correct any mistaken stage-1 candidate: it may be not_detected. Read prices from the visible right price scale and time from the bottom axis; if unreadable, say insufficient_data rather than guessing. For each window report category, detected/not_detected/insufficient_data, approximate time span, price boundaries/level, candle count, independent approach count when applicable, and concrete visible evidence. Return JSON only with keys: stage_1_overview (brief factual summary), stage_2_details (array of objects with window, category, status, time_span, price_level_or_bounds, candle_count, approach_count, observations), and additional_formations (array for clearly visible formations not covered by candidate windows). No forecasts or trading conclusions. Window order: " + zoomLabels.join(" | ");
+      const detailResponse = await fetch("/api/ollama", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: MODEL, stream: false, format: "json",
+          options: { temperature: 0, num_predict: 1400, num_ctx: 8192 },
+          messages: [{ role: "user", content: detailPrompt, images: zoomImages }]
+        })
+      });
+      const detailData = await detailResponse.json().catch(() => ({}));
+      if (!detailResponse.ok) throw new Error(detailData.error || detailData.detail || ("Detail HTTP " + detailResponse.status));
+      const detailText = detailData.message?.content || detailData.response || "";
+      if (!detailText) throw new Error("Ollama не вернула детальный анализ.");
+      try {
+        result.textContent = JSON.stringify({
+          overview: overview,
+          detailed_analysis: JSON.parse(detailText)
+        }, null, 2);
+      } catch {
+        result.textContent = detailText;
+      }
+      setStatus("Двухэтапный анализ завершён · " + signal.symbol + " · " + new Date().toLocaleTimeString());
+    } catch (error) {
+      setStatus("Ошибка визуального анализа · " + signal.symbol);
+      if (result) result.textContent = error.message || String(error);
+      console.error("[CryptoChart Ollama]", error);
+    } finally {
+      chart.remove();
+      host.remove();
+      busy = false;
+      if (queued) {
+        const next = queued;
+        queued = null;
+        void processSignal(next);
+      }
+    }
+  }
+
     } catch (error) {
       setStatus("Ошибка визуального анализа · " + signal.symbol);
       if (result) result.textContent = error.message || String(error);
