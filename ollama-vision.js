@@ -145,7 +145,7 @@
         })
       });
       const overviewData = await overviewResponse.json().catch(() => ({}));
-      if (!overviewResponse.ok) throw new Error(overviewData.error || overviewData.detail || ("Overview HTTP " + overviewResponse.status));
+      if (!overviewResponse.ok) throw new Error([overviewData.error, overviewData.detail].filter(Boolean).join(" | ") || ("Overview HTTP " + overviewResponse.status));
       const overviewText = overviewData.message?.content || overviewData.response || "";
       if (!overviewText) throw new Error("Ollama не вернула обзор графика.");
       let overview;
@@ -203,7 +203,7 @@
         })
       });
       const detailData = await detailResponse.json().catch(() => ({}));
-      if (!detailResponse.ok) throw new Error(detailData.error || detailData.detail || ("Detail HTTP " + detailResponse.status));
+      if (!detailResponse.ok) throw new Error([detailData.error, detailData.detail].filter(Boolean).join(" | ") || ("Detail HTTP " + detailResponse.status));
       const detailText = detailData.message?.content || detailData.response || "";
       if (!detailText) throw new Error("Ollama не вернула детальный анализ.");
       try {
