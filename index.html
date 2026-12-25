@@ -282,7 +282,26 @@
       <p class="volume-footnote">Первая версия: исторические импульсы вверх и последующие удерживаемые диапазоны на 5m. Это поиск структур для дальнейшей проверки, а не сигнал на вход. Фаза BTC не является фильтром.</p>
     </section>
 
-    <section id="entriesWorkspace    <section id="ollamaVisionWorkspace" class="ollama-vision-workspace">
+    <section id="entriesWorkspace" class="entries-workspace hidden">
+      <div class="entries-heading">
+        <div>
+          <h2>Анализ точек входа LONG / SHORT</h2>
+          <span id="entriesStatus">Ожидание рыночных данных...</span>
+        </div>
+        <button id="refreshEntries" class="secondary-button" type="button">Обновить</button>
+      </div>
+      <div class="entries-summary">
+        <span id="entriesCount">Кандидатов: 0</span>
+        <span>Уровни 1H · трендовые 15m · глобальный контекст D · закрытые свечи</span>
+      </div>
+      <div class="entries-table-wrap">
+        <table class="entries-table">
+          <thead><tr><th>Актив</th><th>Направление</th><th>Стадия</th><th>Формация</th><th>Контекст D</th><th>Контекст 1H</th><th>Цена входа</th><th>Сила уровня</th><th>Запас хода: мин. / сред. / макс.</th><th>Риск до защиты</th><th>Оценка</th><th>Подтверждение</th></tr></thead>
+          <tbody id="entriesBody"><tr><td colspan="12" class="volume-empty">Сканер запускается после загрузки истории.</td></tr></tbody>
+        </table>
+      </div>
+      <p class="volume-footnote">Сканер показывает тип входной формации и подтверждения по закрытым свечам. Ранний импульсный пробой помечается отдельно. Это аналитические сигналы, не торговые операции.</p>
+    <section id="ollamaVisionWorkspace" class="ollama-vision-workspace">
       <div class="entries-heading">
         <div>
           <h2>Визуальный анализ Ollama</h2>
@@ -305,25 +324,6 @@
         <pre id="ollamaVisionResult">Ожидание первого подтверждённого сигнала.</pre>
       </div>
     </section>
-" class="entries-workspace hidden">
-      <div class="entries-heading">
-        <div>
-          <h2>Анализ точек входа LONG / SHORT</h2>
-          <span id="entriesStatus">Ожидание рыночных данных...</span>
-        </div>
-        <button id="refreshEntries" class="secondary-button" type="button">Обновить</button>
-      </div>
-      <div class="entries-summary">
-        <span id="entriesCount">Кандидатов: 0</span>
-        <span>Уровни 1H · трендовые 15m · глобальный контекст D · закрытые свечи</span>
-      </div>
-      <div class="entries-table-wrap">
-        <table class="entries-table">
-          <thead><tr><th>Актив</th><th>Направление</th><th>Стадия</th><th>Формация</th><th>Контекст D</th><th>Контекст 1H</th><th>Цена входа</th><th>Сила уровня</th><th>Запас хода: мин. / сред. / макс.</th><th>Риск до защиты</th><th>Оценка</th><th>Подтверждение</th></tr></thead>
-          <tbody id="entriesBody"><tr><td colspan="12" class="volume-empty">Сканер запускается после загрузки истории.</td></tr></tbody>
-        </table>
-      </div>
-      <p class="volume-footnote">Сканер показывает тип входной формации и подтверждения по закрытым свечам. Ранний импульсный пробой помечается отдельно. Это аналитические сигналы, не торговые операции.</p>
     </section>
 
 
