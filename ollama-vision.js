@@ -3,7 +3,7 @@
 
   const MODEL = "qwen3-vl:4b-instruct";
   const TIMEFRAME = "1h";
-  const MAX_CANDLES = 160;
+  const TARGET_CANDLES = 500;
   const sent = new Set();
   let busy = false;
   let queued = null;
@@ -80,13 +80,40 @@
     return { host, chart };
   }
 
+  async function loadVisionHistory(symbol, fallbackCandles) {
+    const query = "/api/binance/fapi/v1/klines?symbol=" +
+      encodeURIComponent(symbol) + "&interval=1h&limit=" + TARGET_CANDLES;
+    const response = await fetch(query, { method: "GET", cache: "no-store" });
+    if (!response.ok) throw new Error("Binance history HTTP " + response.status);
+    const raw = await response.json();
+    if (!Array.isArray(raw)) throw new Error("Binance вернула некорректную историю.");
+    const now = Date.now();
+    const candles = raw
+      .filter(row => Array.isArray(row) && Number(row[6]) < now)
+      .map(row => ({
+        time: Math.floor(Number(row[0]) / 1000),
+        open: Number(row[1]),
+        high: Number(row[2]),
+        low: Number(row[3]),
+        close: Number(row[4])
+      }))
+      .filter(c => Number.isFinite(c.time) &&
+        [c.open, c.high, c.low, c.close].every(v => Number.isFinite(v) && v > 0))
+      .sort((a, b) => a.time - b.time);
+    if (candles.length >= 30) return candles.slice(-TARGET_CANDLES);
+    if (Array.isArray(fallbackCandles) && fallbackCandles.length >= 30) {
+      return fallbackCandles.slice(-TARGET_CANDLES);
+    }
+    throw new Error("Недостаточно закрытых часовых свечей: " + candles.length);
+  }
+
   async function processSignal(signal) {
-    if (!signal || !Array.isArray(signal.candles) || signal.candles.length < 30) return;
+    if (!signal || !signal.symbol) return;
     const key = [signal.symbol, signal.signalTime].join("|");
     if (sent.has(key)) return;
     sent.add(key);
 
-    const candles = signal.candles.slice(-MAX_CANDLES);
+    const candles = await loadVisionHistory(signal.symbol, signal.candles);
     const { host, chart } = createCleanChart(candles);
     try {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -97,7 +124,7 @@
       const bytes = Math.round((png.length * 3) / 4);
       if (meta) meta.textContent =
         signal.symbol + " · " + TIMEFRAME + " · " + candles.length +
-        " закрытых свечей · PNG " + (bytes / 1024).toFixed(1) +
+        " закрытых часовых свечей · PNG " + (bytes / 1024).toFixed(1) +
         " КБ · белый фон · только OHLC · без объёма и разметки CryptoChart.";
       setStatus("График сформирован · отправка в Ollama…");
       if (result) result.textContent = "Ожидание ответа " + MODEL + "…";
