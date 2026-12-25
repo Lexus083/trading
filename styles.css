@@ -1409,3 +1409,71 @@ select:focus {
   accent-color: var(--accent);
   cursor: pointer;
 }
+
+
+/* Local Ollama visual-analysis panel */
+.ollama-vision-workspace {
+  margin-top: 22px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.ollama-vision-workspace h2 { margin: 0 0 6px; font-size: 19px; }
+.ollama-vision-model {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ollama-vision-meta {
+  margin: 12px 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ollama-vision-preview-wrap,
+.ollama-vision-result-wrap {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel2);
+}
+.ollama-vision-preview-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+.ollama-vision-open { color: var(--accent); font-size: 12px; }
+.ollama-vision-preview {
+  min-height: 170px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  border-radius: 6px;
+  background: #fff;
+  color: #555;
+}
+.ollama-vision-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 620px;
+  object-fit: contain;
+}
+.ollama-vision-result-wrap > strong { font-size: 13px; }
+.ollama-vision-result-wrap pre {
+  margin: 10px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font: 13px/1.55 Consolas, monospace;
+}
+@media (max-width: 700px) {
+  .ollama-vision-workspace { padding: 12px; }
+  .ollama-vision-preview-heading { align-items: flex-start; flex-direction: column; }
+}
