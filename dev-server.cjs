@@ -26,6 +26,50 @@ const MIME = {
   ".woff2": "font/woff2"
 };
 
+async function proxyOllama(req, res) {
+  let raw = "";
+  for await (const chunk of req) {
+    raw += chunk.toString("utf8");
+    if (raw.length > 20 * 1024 * 1024) {
+      res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ error: "Ollama request is too large." }));
+      return;
+    }
+  }
+  let payload;
+  try { payload = JSON.parse(raw || "{}"); }
+  catch {
+    res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ error: "Invalid JSON request." }));
+    return;
+  }
+  if (!payload || typeof payload !== "object" || !Array.isArray(payload.messages)) {
+    res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ error: "A messages array is required." }));
+    return;
+  }
+  try {
+    const upstream = await fetch("http://127.0.0.1:11434/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(180000)
+    });
+    const body = Buffer.from(await upstream.arrayBuffer());
+    res.writeHead(upstream.status, {
+      "Content-Type": upstream.headers.get("content-type") || "application/json",
+      "Cache-Control": "no-store"
+    });
+    res.end(body);
+  } catch (error) {
+    res.writeHead(502, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({
+      error: "Не удалось подключиться к Ollama на http://127.0.0.1:11434.",
+      detail: error.message
+    }));
+  }
+}
+
 async function proxyBinance(req, res, requestUrl) {
   const apiPath = requestUrl.pathname.slice("/api/binance".length) + requestUrl.search;
   if (!apiPath.startsWith("/fapi/")) {
@@ -84,6 +128,16 @@ async function proxyBinance(req, res, requestUrl) {
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+    if (url.pathname === "/api/ollama") {
+      if (req.method !== "POST") {
+        res.writeHead(405, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
+      await proxyOllama(req, res);
+      return;
+    }
+
     if (url.pathname.startsWith("/api/binance")) {
       if (req.method !== "GET") {
         res.writeHead(405);
