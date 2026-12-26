@@ -124,6 +124,8 @@
     const key = [signal.symbol, signal.signalTime].join("|");
     if (sent.has(key)) return;
     sent.add(key);
+    let archiveSessionId = null;
+    let archiveDirectory = null;
 
     const candles = await loadVisionHistory(signal.symbol, signal.candles);
     const { host, chart } = createCleanChart(candles);
@@ -132,6 +134,12 @@
       const canvas = chart.takeScreenshot();
       if (!canvas || typeof canvas.toDataURL !== "function") throw new Error("Lightweight Charts не смог создать PNG.");
       const png = canvas.toDataURL("image/png");
+      archiveSessionId = new Date().toISOString().replace(/[-:]/g, "").replace(/\\.\\d{3}Z$/, "Z");
+      archiveDirectory = signal.symbol + "/" + archiveSessionId;
+      await saveArchive(signal.symbol, archiveSessionId, [
+        { name: "overview.png", encoding: "base64", content: png.slice(png.indexOf(",") + 1) },
+        { name: "metadata.json", content: JSON.stringify({ symbol: signal.symbol, timeframe: TIMEFRAME, model: MODEL, signalTime: signal.signalTime || null, candleCount: candles.length, createdAt: new Date().toISOString() }, null, 2) }
+      ]);
       showImage(png);
       const bytes = Math.round((png.length * 3) / 4);
       if (meta) meta.textContent =
