@@ -16,18 +16,14 @@
   const result = byId("ollamaVisionResult");
   const openImage = byId("ollamaVisionOpenImage");
 
-  async function postOllama(payload, label) {
+  async function retryFetch(input, init) {
     let lastError;
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
-        return await fetch("/api/ollama", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
+        return await fetch(input, init);
       } catch (error) {
         lastError = error;
-        console.warn("[CryptoChart Ollama] " + label + " connection attempt " + attempt + "/3 failed:", error);
+        console.warn("[CryptoChart Ollama] connection attempt " + attempt + "/3 failed:", error);
         if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 5000 * attempt));
       }
     }
@@ -478,7 +474,7 @@
       };
       const overviewPrompt = "STAGE 1 — WHOLE-CHART BASELINE. Inspect the complete chart from left to right. Describe only visible OHLC structure: broad price areas, visible horizontal boundaries, sustained movements, ranges, impulses, pauses, reactions and possible repeated interactions. Do not forecast, speculate, recommend trades, infer sentiment, or propose bullish/bearish scenarios. Do not claim a formation is confirmed from this overview alone. The chart has no volume bars or indicators: never mention volume or indicators. Do not treat the current-price marker as a meaningful level. Return a factual whole-chart description, approximate visible price areas if readable, a chronological list of notable structural regions using approximate x coordinates 0–1000, and questions that need checking in detail. Do not limit observations to six regions. Return JSON only: chart_description, visible_price_areas, structural_observations, items_to_verify.";
       setStatus("Этап 1/3 · первичный обзор всей истории · " + candles.length + " свечей…");
-      const overviewResponse = await fetch("/api/ollama", {
+      const overviewResponse = await retryFetch("/api/ollama", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -575,7 +571,7 @@
         let detailError = null;
         setStatus("Этап 2/3 · полное покрытие · участок " + (index + 1) + "/" + uniqueWindows.length + " · " + windowInfo.startTime + " — " + windowInfo.endTime);
         try {
-          const detailResponse = await fetch("/api/ollama", {
+          const detailResponse = await retryFetch("/api/ollama", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -655,7 +651,7 @@
       });
       const finalPrompt = "STAGE 3 — FINAL WHOLE-CHART RECONCILIATION. You are now seeing the ORIGINAL COMPLETE chart again, plus the detailed findings from all overlapping segments. The complete chart contains " + candles.length + " candles. Segment findings (JSON): " + JSON.stringify(compactFindings) +
         ". Segment category_checks are normalized to arrays. Treat any segment with validation='needs_review' as requiring caution, not as a confirmed negative. Re-examine the entire chart from left to right. Do not merely repeat segment outputs. Reconcile them against the full visual context. Merge duplicate formations caused by overlapping windows; do not count the same approach twice. Connect independent visits to the same horizontal price band even if they occur in different segments. Check whether any level/formation described in a segment is inconsistent with the full chart. Review the newest rightmost candles as carefully as the oldest. Identify factual structures only: levels/bands and approximate price, independent approach count, approach side, visible reaction, break and return, consolidation near level, trend structure, impulse legs, stepwise legs and range boundaries. For repeated approaches list each distinct visit with global candle indexes and actual date/time. Do not predict price direction, invent scenarios, recommend trades, or infer sentiment. No volume or indicators are present. Do not treat current-price marker as a level. If segment analysis failed, explicitly list that period as unverified; do not pretend it was checked. Return JSON only with: whole_chart_summary (factual), levels [{price_band,first_seen_global_candle,last_seen_global_candle,visits:[{start_candle,end_candle,approach_side,reaction}],observations}], formations [{type,start_candle,end_candle,price_level_or_bounds,observations,evidence,source_segments}], category_checks, merged_duplicates, contradictions_or_corrections, unverified_periods, coverage_complete (boolean). All global candle positions must be 1–" + candles.length + ".";
-      const finalResponse = await fetch("/api/ollama", {
+      const finalResponse = await retryFetch("/api/ollama", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
