@@ -295,8 +295,11 @@
           progress: (index + 1) + "/" + zoomImages.length
         }, null, 2);
       }
-            setStatus("Двухэтапный анализ завершён · " + signal.symbol + " · " + new Date().toLocaleTimeString());
+            const archiveSummary = { symbol: signal.symbol, timeframe: TIMEFRAME, model: MODEL, sessionId: archiveSessionId, overview, detailed_analysis: detailedResults, completedAt: new Date().toISOString() };
+      await saveArchive(signal.symbol, archiveSessionId, [{ name: "summary.json", content: JSON.stringify(archiveSummary, null, 2) }]);
+      setStatus("Двухэтапный анализ завершён · " + signal.symbol + " · архив: ollama-archive/" + archiveDirectory);
     } catch (error) {
+      if (archiveSessionId) await saveArchive(signal.symbol, archiveSessionId, [{ name: "error.json", content: JSON.stringify({ symbol: signal.symbol, error: error.message || String(error), at: new Date().toISOString() }, null, 2) }]);
       setStatus("Ошибка визуального анализа · " + signal.symbol);
       if (result) result.textContent = error.message || String(error);
       console.error("[CryptoChart Ollama]", error);
