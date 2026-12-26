@@ -70,6 +70,44 @@ async function proxyOllama(req, res) {
   }
 }
 
+async function saveOllamaArchive(req, res) {
+  let raw = "";
+  for await (const chunk of req) {
+    raw += chunk.toString("utf8");
+    if (raw.length > 60 * 1024 * 1024) {
+      res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ error: "Archive request exceeds 60 MB." }));
+      return;
+    }
+  }
+  let payload;
+  try { payload = JSON.parse(raw || "{}"); }
+  catch { res.writeHead(400); res.end(JSON.stringify({ error: "Invalid archive JSON." })); return; }
+  const safePart = value => String(value || "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80);
+  const symbol = safePart(payload.symbol);
+  const sessionId = safePart(payload.sessionId);
+  if (!symbol || !sessionId || !Array.isArray(payload.files) || !payload.files.length) {
+    res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ error: "symbol, sessionId and files are required." })); return;
+  }
+  try {
+    const directory = path.join(ROOT, "ollama-archive", symbol, sessionId);
+    await fs.promises.mkdir(directory, { recursive: true });
+    const saved = [];
+    for (const file of payload.files) {
+      const name = safePart(path.basename(String(file.name || "")));
+      if (!/^[a-zA-Z0-9_-]+\\.(png|json|txt)$/i.test(name)) continue;
+      const data = file.encoding === "base64" ? Buffer.from(String(file.content || ""), "base64") : Buffer.from(String(file.content || ""), "utf8");
+      await fs.promises.writeFile(path.join(directory, name), data);
+      saved.push(name);
+    }
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(JSON.stringify({ ok: true, directory: path.relative(ROOT, directory), saved }));
+  } catch (error) {
+    res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ error: "Archive write failed.", detail: error.message }));
+  }
+}
 async function proxyBinance(req, res, requestUrl) {
   const apiPath = requestUrl.pathname.slice("/api/binance".length) + requestUrl.search;
   if (!apiPath.startsWith("/fapi/")) {
@@ -135,6 +173,12 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       await proxyOllama(req, res);
+      return;
+    }
+
+    if (url.pathname === "/api/ollama/archive") {
+      if (req.method !== "POST") { res.writeHead(405); res.end("Method not allowed"); return; }
+      await saveOllamaArchive(req, res);
       return;
     }
 
