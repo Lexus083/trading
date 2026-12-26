@@ -192,29 +192,35 @@
         }
       }
       if (!zoomImages.length) throw new Error("Не удалось сформировать увеличенные графики.");
-      const detailPrompt = "STAGE 2 — DETAIL VERIFICATION. The first image is the full-history overview. The following images are enlarged candidate windows selected during stage 1. Inspect each enlarged image carefully and verify formations only from visible candle structure. Do not forecast, speculate, recommend trades, assign confidence, or infer future movement. Check: trend (swing structure / movement along a line); repeated approaches (count independent approaches only, not several candles in one approach); bounded consolidation near a level; separate impulse legs; false breakout only with visible exit beyond a prior boundary and return; retest only of a previously established and crossed level; stepwise movement only with distinct legs separated by pauses/pullbacks; accumulation/range boundaries. The current-price line/label is absent and must never be invented as a level. Correct any mistaken stage-1 candidate: it may be not_detected. Read prices from the visible right price scale and time from the bottom axis; if unreadable, say insufficient_data rather than guessing. For each window report category, detected/not_detected/insufficient_data, approximate time span, price boundaries/level, candle count, independent approach count when applicable, and concrete visible evidence. Return JSON only with keys: stage_1_overview (brief factual summary), stage_2_details (array of objects with window, category, status, time_span, price_level_or_bounds, candle_count, approach_count, observations), and additional_formations (array for clearly visible formations not covered by candidate windows). No forecasts or trading conclusions. Window order: " + zoomLabels.join(" | ");
-      const detailResponse = await fetch("/api/ollama", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: MODEL, stream: false, format: "json",
-          options: { temperature: 0, num_predict: 1400, num_ctx: 8192 },
-          messages: [{ role: "user", content: detailPrompt, images: zoomImages }]
-        })
-      });
-      const detailData = await detailResponse.json().catch(() => ({}));
-      if (!detailResponse.ok) throw new Error([detailData.error, detailData.detail].filter(Boolean).join(" | ") || ("Detail HTTP " + detailResponse.status));
-      const detailText = detailData.message?.content || detailData.response || "";
-      if (!detailText) throw new Error("Ollama не вернула детальный анализ.");
-      try {
-        result.textContent = JSON.stringify({
+      const detailedResults = [];
+      for (let index = 0; index < zoomImages.length; index++) {
+        setStatus("Этап 2/2 · проверка участка " + (index + 1) + " из " + zoomImages.length + "…");
+        const detailPrompt = "STAGE 2 — DETAIL VERIFICATION. Inspect this ONE enlarged candidate window. Candidate label: " + zoomLabels[index] + ". Verify formations only from visible candle structure. Do not forecast, speculate, recommend trades, assign confidence, or infer future movement. Check: trend (swing structure / movement along a line); repeated approaches (count independent approaches only, not several candles in one approach); bounded consolidation near a level; separate impulse legs; false breakout only with visible exit beyond a prior boundary and return; retest only of a previously established and crossed level; stepwise movement only with distinct legs separated by pauses/pullbacks; accumulation/range boundaries. The current-price line/label is absent and must never be invented as a level. This is only a candidate, it may be not_detected. Read prices from the visible right price scale and time from the bottom axis; if unreadable, say insufficient_data rather than guessing. Report category, status (detected/not_detected/insufficient_data), approximate time span, price boundaries/level, candle count, independent approach count when applicable, and concrete visible evidence. Return JSON only with keys: window, category_checks (array with category, status, reason), formations (array with type, time_span, price_level_or_bounds, candle_count, approach_count, observations), unclear_observations. No forecasts or trading conclusions.";
+        try {
+          const detailResponse = await fetch("/api/ollama", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: MODEL, stream: false, format: "json",
+              options: { temperature: 0, num_predict: 700, num_ctx: 8192 },
+              messages: [{ role: "user", content: detailPrompt, images: [zoomImages[index]] }]
+            })
+          });
+          const detailData = await detailResponse.json().catch(() => ({}));
+          if (!detailResponse.ok) throw new Error([detailData.error, detailData.detail].filter(Boolean).join(" | ") || ("Detail HTTP " + detailResponse.status));
+          const detailText = detailData.message?.content || detailData.response || "";
+          if (!detailText) throw new Error("Пустой ответ Ollama.");
+          detailedResults.push({ candidate: zoomLabels[index], analysis: JSON.parse(detailText) });
+        } catch (error) {
+          detailedResults.push({ candidate: zoomLabels[index], error: error.message || String(error) });
+        }
+        if (result) result.textContent = JSON.stringify({
           overview: overview,
-          detailed_analysis: JSON.parse(detailText)
+          detailed_analysis: detailedResults,
+          progress: (index + 1) + "/" + zoomImages.length
         }, null, 2);
-      } catch {
-        result.textContent = detailText;
       }
-      setStatus("Двухэтапный анализ завершён · " + signal.symbol + " · " + new Date().toLocaleTimeString());
+            setStatus("Двухэтапный анализ завершён · " + signal.symbol + " · " + new Date().toLocaleTimeString());
     } catch (error) {
       setStatus("Ошибка визуального анализа · " + signal.symbol);
       if (result) result.textContent = error.message || String(error);
