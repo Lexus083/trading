@@ -120,6 +120,206 @@
     throw new Error("Недостаточно закрытых часовых свечей: " + candles.length);
   }
 
+  function normalizeAndValidateAnalysis(analysis, cropCandles, sourceWindow) {
+    const problems = [];
+    if (!analysis || typeof analysis !== "object" || Array.isArray(analysis)) {
+      return { ok: false, problems: ["Ответ второго этапа не является JSON-объектом."], analysis: null };
+    }
+    if (!Array.isArray(analysis.observations)) problems.push("Нет массива observations.");
+    if (!Array.isArray(analysis.category_checks)) problems.push("Нет массива category_checks.");
+    if (!Array.isArray(analysis.formations)) problems.push("Нет массива formations.");
+    if (problems.length) return { ok: false, problems, analysis };
+
+    const pad = value => String(value).padStart(2, "0");
+    const formatTimestamp = timestamp => {
+      const d = new Date(timestamp * 1000);
+      return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+        " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+    };
+    const allowedStatuses = new Set(["detected", "not_detected", "insufficient_data"]);
+    analysis.category_checks = analysis.category_checks.map(check => {
+      if (!check || typeof check.category !== "string" || !allowedStatuses.has(check.status)) {
+        problems.push("Некорректная запись category_checks.");
+        return { ...(check || {}), verification_status: "invalid" };
+      }
+      return { ...check, verification_status: "valid" };
+    });
+
+    analysis.formations = analysis.formations.map((formation, formationIndex) => {
+      const itemProblems = [];
+      if (!formation || typeof formation !== "object") {
+        problems.push("Формация " + (formationIndex + 1) + ": неверный формат.");
+        return { type: "unknown", verification_status: "invalid", verification_problems: ["Неверный формат записи."] };
+      }
+      const first = Number(formation.start_candle);
+      const last = Number(formation.end_candle);
+      if (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 || last < first || last > cropCandles.length) {
+        itemProblems.push("Границы свечей вне локального диапазона 1–" + cropCandles.length + ".");
+      }
+      if (typeof formation.type !== "string" || !formation.type.trim()) itemProblems.push("Не указан тип формации.");
+      if (typeof formation.observations !== "string" || formation.observations.trim().length < 12) {
+        itemProblems.push("Нет конкретного наблюдаемого объяснения.");
+      }
+      const type = String(formation.type || "").toLowerCase();
+      if (type.includes("repeated") || type.includes("approach") || type.includes("подход")) {
+        const visits = Array.isArray(formation.visits) ? formation.visits : [];
+        if (visits.length < 2) itemProblems.push("Для повторных подходов не указаны минимум два отдельных визита (visits).");
+        for (const visit of visits) {
+          const a = Number(visit.start_candle), b = Number(visit.end_candle);
+          if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b < a || b > cropCandles.length) {
+            itemProblems.push("Диапазон одного из подходов невалиден.");
+            break;
+          }
+        }
+      }
+      if (type.includes("false") || type.includes("ложн")) {
+        const evidence = formation.evidence || {};
+        if (![evidence.prior_boundary, evidence.excursion_beyond, evidence.return_inside].every(v => typeof v === "string" && v.trim())) {
+          itemProblems.push("Ложный пробой не доказан: нужны граница до пробоя, выход за неё и возврат внутрь.");
+        }
+      }
+      if (type.includes("retest") || type.includes("ретест")) {
+        const evidence = formation.evidence || {};
+        if (![evidence.prior_level_event, evidence.return_approach, evidence.approach_side].every(v => typeof v === "string" && v.trim())) {
+          itemProblems.push("Ретест не доказан: нужны предыдущее событие у уровня, повторный подход и сторона подхода.");
+        }
+      }
+      if (type.includes("stepwise") || type.includes("ступен")) {
+        const legs = Array.isArray(formation.legs) ? formation.legs : [];
+        if (legs.length < 2) itemProblems.push("Для ступенчатого движения нужны минимум две отдельные ноги с паузой/откатом между ними.");
+      }
+      if (itemProblems.length) problems.push("Формация " + (formationIndex + 1) + ": " + itemProblems.join(" "));
+      const validRange = Number.isInteger(first) && Number.isInteger(last) && first >= 1 && last >= first && last <= cropCandles.length;
+      return {
+        ...formation,
+        ...(validRange ? {
+          start_candle: first,
+          end_candle: last,
+          start_time: formatTimestamp(cropCandles[first - 1].time),
+          end_time: formatTimestamp(cropCandles[last - 1].time),
+          candle_count: last - first + 1
+        } : {}),
+        verification_status: itemProblems.length ? "needs_review" : "verified",
+        verification_problems: itemProblems
+      };
+    });
+
+    for (const check of analysis.category_checks) {
+      if (check.status === "detected" && !analysis.formations.some(f =>
+        String(f.type || "").toLowerCase().includes(String(check.category).toLowerCase().split(" ")[0]))) {
+        problems.push("Категория «" + check.category + "» отмечена detected, но соответствующая формация не найдена.");
+      }
+    }
+    return { ok: problems.length === 0, problems, analysis };
+  }
+
+  function renderVisualFindings(overviewPng, overview, detailedResults, zoomImages, zoomCandlesMeta) {
+    const root = byId("ollamaVisionFindings");
+    if (!root) return;
+    root.replaceChildren();
+    const make = (tag, className, text) => {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    };
+    const overviewCard = make("section", "ollama-finding-card");
+    overviewCard.appendChild(make("h3", "", "Общий график · участки, выбранные на первом этапе"));
+    const overviewFrame = make("div", "ollama-finding-image-frame");
+    const overviewImg = make("img");
+    overviewImg.src = overviewPng;
+    overviewImg.alt = "Общий график с выбранными Ollama участками";
+    overviewFrame.appendChild(overviewImg);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 1000 400");
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.classList.add("ollama-finding-overlay");
+    (Array.isArray(overview?.candidate_windows) ? overview.candidate_windows : []).slice(0, 6).forEach((w, i) => {
+      const x = Math.max(0, Math.min(1000, Number(w.start_x)));
+      const right = Math.max(x, Math.min(1000, Number(w.end_x)));
+      if (!Number.isFinite(x) || !Number.isFinite(right)) return;
+      const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      rect.setAttribute("x", String(x));
+      rect.setAttribute("y", "4");
+      rect.setAttribute("width", String(Math.max(2, right - x)));
+      rect.setAttribute("height", "392");
+      rect.setAttribute("fill", "rgba(240,185,11,0.10)");
+      rect.setAttribute("stroke", "#d49b00");
+      rect.setAttribute("stroke-width", "2");
+      svg.appendChild(rect);
+      const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      label.setAttribute("x", String(Math.min(x + 5, 920)));
+      label.setAttribute("y", "22");
+      label.setAttribute("font-size", "15");
+      label.setAttribute("font-weight", "bold");
+      label.setAttribute("fill", "#8a5a00");
+      label.textContent = String(i + 1);
+      svg.appendChild(label);
+    });
+    overviewFrame.appendChild(svg);
+    overviewCard.appendChild(overviewFrame);
+    root.appendChild(overviewCard);
+
+    detailedResults.forEach((entry, index) => {
+      const card = make("section", "ollama-finding-card");
+      card.appendChild(make("h3", "", "Участок " + (index + 1) + " · " + (entry.candidate || "без названия")));
+      if (entry.error || !entry.analysis) {
+        card.appendChild(make("p", "ollama-finding-warning", "Участок не обработан: " + (entry.error || "нет анализа")));
+        root.appendChild(card);
+        return;
+      }
+      const imageFrame = make("div", "ollama-finding-image-frame");
+      const img = make("img");
+      img.src = "data:image/png;base64," + (zoomImages[index] || "");
+      img.alt = "Увеличенный график участка " + (index + 1);
+      imageFrame.appendChild(img);
+      const overlay = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      overlay.setAttribute("viewBox", "0 0 1000 400");
+      overlay.setAttribute("preserveAspectRatio", "none");
+      overlay.classList.add("ollama-finding-overlay");
+      (entry.analysis.formations || []).forEach((formation, fIndex) => {
+        const a = Number(formation.start_candle), b = Number(formation.end_candle);
+        const count = zoomCandlesMeta[index]?.length || 1;
+        if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b < a || b > count) return;
+        const x = 38 + ((a - 1) / count) * 910;
+        const width = Math.max(4, ((b - a + 1) / count) * 910);
+        const verified = formation.verification_status === "verified";
+        const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        rect.setAttribute("x", String(x));
+        rect.setAttribute("y", "4");
+        rect.setAttribute("width", String(Math.min(width, 958 - x)));
+        rect.setAttribute("height", "392");
+        rect.setAttribute("fill", verified ? "rgba(14,203,129,0.13)" : "rgba(240,185,11,0.14)");
+        rect.setAttribute("stroke", verified ? "#0a9f68" : "#c58b00");
+        rect.setAttribute("stroke-width", "2");
+        rect.setAttribute("stroke-dasharray", verified ? "none" : "7 4");
+        overlay.appendChild(rect);
+        const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        label.setAttribute("x", String(Math.min(x + 4, 900)));
+        label.setAttribute("y", String(20 + (fIndex % 5) * 17));
+        label.setAttribute("font-size", "13");
+        label.setAttribute("font-weight", "bold");
+        label.setAttribute("fill", verified ? "#08764f" : "#8a5a00");
+        label.textContent = String(fIndex + 1);
+        overlay.appendChild(label);
+      });
+      imageFrame.appendChild(overlay);
+      card.appendChild(imageFrame);
+      (entry.analysis.formations || []).forEach((formation, fIndex) => {
+        const statusText = formation.verification_status === "verified" ? "Проверка структуры пройдена" : "Требует проверки";
+        const detail = make("div", "ollama-finding-detail");
+        detail.appendChild(make("strong", "", (fIndex + 1) + ". " + (formation.type || "Формация") + " · " + statusText));
+        detail.appendChild(make("p", "", "Свечи " + (formation.start_candle ?? "?") + "–" + (formation.end_candle ?? "?") +
+          (formation.start_time ? " · " + formation.start_time + " — " + formation.end_time : "")));
+        detail.appendChild(make("p", "", formation.observations || "Модель не дала описания."));
+        if (formation.verification_problems?.length) detail.appendChild(make("p", "ollama-finding-warning", formation.verification_problems.join(" ")));
+        card.appendChild(detail);
+      });
+      if (!entry.analysis.formations?.length) card.appendChild(make("p", "ollama-finding-muted", "Модель не обнаружила формаций в этом участке."));
+      root.appendChild(card);
+    });
+  }
+
   async function processSignal(signal) {
     if (!signal || !signal.symbol) return;
     const key = [signal.symbol, signal.signalTime].join("|");
