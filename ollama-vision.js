@@ -21,6 +21,7 @@
       const response = await fetch("/api/ollama/archive", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbol, sessionId, files }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || data.error || ("Archive HTTP " + response.status));
+      if (!data.ok || !Array.isArray(data.saved) || !data.saved.length) throw new Error("Archive did not save files: " + JSON.stringify(data));
       return data;
     } catch (error) { console.error("[CryptoChart Ollama archive]", error); return { ok: false, error: error.message || String(error) }; }
   }
