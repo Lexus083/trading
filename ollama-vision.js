@@ -16,6 +16,14 @@
   const result = byId("ollamaVisionResult");
   const openImage = byId("ollamaVisionOpenImage");
 
+  async function saveArchive(symbol, sessionId, files) {
+    try {
+      const response = await fetch("/api/ollama/archive", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbol, sessionId, files }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || data.error || ("Archive HTTP " + response.status));
+      return data;
+    } catch (error) { console.error("[CryptoChart Ollama archive]", error); return { ok: false, error: error.message || String(error) }; }
+  }
   function setStatus(message) {
     if (status) status.textContent = message;
   }
