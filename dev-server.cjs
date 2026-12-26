@@ -53,7 +53,7 @@ async function proxyOllama(req, res) {
       method: "POST",
       headers: { "Content-Type": "application/json", "Accept": "application/json" },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(180000)
+      signal: AbortSignal.timeout(600000)
     });
     const body = Buffer.from(await upstream.arrayBuffer());
     res.writeHead(upstream.status, {
