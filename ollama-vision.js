@@ -18,16 +18,21 @@
 
   async function retryFetch(input, init) {
     let lastError;
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    const maxAttempts = 5;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        return await fetch(input, init);
+        const response = await fetch(input, init);
+        if (![502, 503, 504].includes(response.status) || attempt === maxAttempts) return response;
+        const detail = await response.clone().text().catch(() => "");
+        lastError = new Error("HTTP " + response.status + (detail ? ": " + detail.slice(0, 240) : ""));
+        console.warn("[CryptoChart Ollama] retryable HTTP response", attempt + "/" + maxAttempts, lastError.message);
       } catch (error) {
         lastError = error;
-        console.warn("[CryptoChart Ollama] connection attempt " + attempt + "/3 failed:", error);
-        if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 5000 * attempt));
+        console.warn("[CryptoChart Ollama] connection attempt " + attempt + "/" + maxAttempts + " failed:", error);
       }
+      if (attempt < maxAttempts) await new Promise(resolve => setTimeout(resolve, 5000 * attempt));
     }
-    throw new Error("Ollama connection failed after 3 attempts: " + (lastError?.message || String(lastError)));
+    throw new Error("Ollama connection failed after " + maxAttempts + " attempts: " + (lastError?.message || String(lastError)));
   }
 
   async function saveArchive(symbol, sessionId, files) {
@@ -158,6 +163,20 @@
       if (analysis.formations && typeof analysis.formations === "object") analysis.formations = Object.values(analysis.formations);
       else analysis.formations = [];
     }
+    if (!Array.isArray(analysis.line_annotations)) analysis.line_annotations = [];
+    analysis.line_annotations = analysis.line_annotations.map((line, index) => {
+      const price = Number(line?.price);
+      const first = Number(line?.start_candle);
+      const last = Number(line?.end_candle);
+      const valid = line && line.type === "horizontal_level" && Number.isFinite(price) && price > 0 &&
+        Number.isInteger(first) && Number.isInteger(last) && first >= 1 && last >= first && last <= cropCandles.length;
+      if (!valid) problems.push("Линия " + (index + 1) + ": некорректная цена или диапазон свечей.");
+      return {
+        ...line, price,
+        start_candle: first, end_candle: last,
+        verification_status: valid ? "verified" : "needs_review"
+      };
+    });
     if (problems.length) return { ok: false, problems, analysis };
 
     const statusAliases = {
@@ -196,6 +215,12 @@
       }
       return { ...check, verification_status: "valid" };
     });
+
+    analysis.line_annotations = analysis.line_annotations.map(line => ({
+      ...line,
+      start_time: Number.isInteger(line.start_candle) && cropCandles[line.start_candle - 1] ? formatTimestamp(cropCandles[line.start_candle - 1].time) : null,
+      end_time: Number.isInteger(line.end_candle) && cropCandles[line.end_candle - 1] ? formatTimestamp(cropCandles[line.end_candle - 1].time) : null
+    }));
 
     analysis.formations = analysis.formations.map((formation, formationIndex) => {
       const itemProblems = [];
