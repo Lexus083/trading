@@ -231,7 +231,7 @@
     return { ok: problems.length === 0, problems, analysis };
   }
 
-  function renderVisualFindings(overviewPng, overview, detailedResults, zoomImages, zoomCandlesMeta) {
+  function renderVisualFindings(overviewPng, overview, detailedResults, zoomImages, zoomCandlesMeta, finalReview, totalCandles) {
     const root = byId("ollamaVisionFindings");
     if (!root) return;
     root.replaceChildren();
@@ -252,35 +252,73 @@
     svg.setAttribute("viewBox", "0 0 1000 400");
     svg.setAttribute("preserveAspectRatio", "none");
     svg.classList.add("ollama-finding-overlay");
-    (Array.isArray(overview?.candidate_windows) ? overview.candidate_windows : []).slice(0, 6).forEach((w, i) => {
-      const x = Math.max(0, Math.min(1000, Number(w.start_x)));
-      const right = Math.max(x, Math.min(1000, Number(w.end_x)));
+    detailedResults.forEach((entry, i) => {
+      const x = ((Number(entry.source_from) - 1) / Math.max(1, totalCandles)) * 1000;
+      const right = (Number(entry.source_to) / Math.max(1, totalCandles)) * 1000;
       if (!Number.isFinite(x) || !Number.isFinite(right)) return;
+      const failed = entry.status === "not_processed";
       const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
       rect.setAttribute("x", String(x));
       rect.setAttribute("y", "4");
       rect.setAttribute("width", String(Math.max(2, right - x)));
       rect.setAttribute("height", "392");
-      rect.setAttribute("fill", "rgba(240,185,11,0.10)");
-      rect.setAttribute("stroke", "#d49b00");
+      rect.setAttribute("fill", failed ? "rgba(220,38,38,0.10)" : "rgba(240,185,11,0.08)");
+      rect.setAttribute("stroke", failed ? "#dc2626" : "#d49b00");
       rect.setAttribute("stroke-width", "2");
+      rect.setAttribute("stroke-dasharray", failed ? "7 4" : "none");
       svg.appendChild(rect);
       const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
       label.setAttribute("x", String(Math.min(x + 5, 920)));
       label.setAttribute("y", "22");
       label.setAttribute("font-size", "15");
       label.setAttribute("font-weight", "bold");
-      label.setAttribute("fill", "#8a5a00");
+      label.setAttribute("fill", failed ? "#b91c1c" : "#8a5a00");
       label.textContent = String(i + 1);
+      svg.appendChild(label);
+    });
+    (Array.isArray(finalReview?.formations) ? finalReview.formations : []).forEach((formation, i) => {
+      const a = Number(formation.start_candle), b = Number(formation.end_candle);
+      if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b < a || b > totalCandles) return;
+      const x = ((a - 1) / totalCandles) * 1000;
+      const right = (b / totalCandles) * 1000;
+      const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      rect.setAttribute("x", String(x));
+      rect.setAttribute("y", "5");
+      rect.setAttribute("width", String(Math.max(2, right - x)));
+      rect.setAttribute("height", "390");
+      rect.setAttribute("fill", "rgba(14,203,129,0.13)");
+      rect.setAttribute("stroke", "#0a9f68");
+      rect.setAttribute("stroke-width", "2");
+      rect.setAttribute("stroke-dasharray", "5 3");
+      svg.appendChild(rect);
+      const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      label.setAttribute("x", String(Math.min(x + 3, 930)));
+      label.setAttribute("y", String(38 + (i % 5) * 15));
+      label.setAttribute("font-size", "12");
+      label.setAttribute("font-weight", "bold");
+      label.setAttribute("fill", "#08764f");
+      label.textContent = "F" + (i + 1);
       svg.appendChild(label);
     });
     overviewFrame.appendChild(svg);
     overviewCard.appendChild(overviewFrame);
     root.appendChild(overviewCard);
 
+    const finalCard = make("section", "ollama-finding-card");
+    finalCard.appendChild(make("h3", "", "Итоговая сверка всего графика"));
+    finalCard.appendChild(make("p", "", finalReview?.whole_chart_summary || "Итоговое описание не предоставлено."));
+    if (Array.isArray(finalReview?.levels)) finalReview.levels.forEach((level, index) => {
+      const visits = Array.isArray(level.visits) ? level.visits.length : 0;
+      finalCard.appendChild(make("p", "", "Уровень " + (index + 1) + ": " + (level.price_band || "цена не определена") + " · самостоятельных подходов: " + visits + " · " + (level.observations || "")));
+    });
+    if (Array.isArray(finalReview?.unverified_periods) && finalReview.unverified_periods.length) {
+      finalCard.appendChild(make("p", "ollama-finding-warning", "Непроверенные периоды: " + JSON.stringify(finalReview.unverified_periods)));
+    }
+    root.appendChild(finalCard);
+
     detailedResults.forEach((entry, index) => {
       const card = make("section", "ollama-finding-card");
-      card.appendChild(make("h3", "", "Участок " + (index + 1) + " · " + (entry.candidate || "без названия")));
+      card.appendChild(make("h3", "", "Участок " + (entry.index || index + 1) + " · " + (entry.start_time || "") + " — " + (entry.end_time || "")));
       if (entry.error || !entry.analysis) {
         card.appendChild(make("p", "ollama-finding-warning", "Участок не обработан: " + (entry.error || "нет анализа")));
         root.appendChild(card);
@@ -577,10 +615,16 @@
         throw new Error("Некорректный JSON финального анализа: " + finalText.slice(0, 300));
       }
       await saveArchive(signal.symbol, archiveSessionId, [{ name: "stage-3-final.json", content: JSON.stringify(finalReview, null, 2) }]);
-      const archiveSummary = { symbol: signal.symbol, timeframe: TIMEFRAME, model: MODEL, sessionId: archiveSessionId, overview, detailed_analysis: detailedResults, completedAt: new Date().toISOString() };
+      const archiveSummary = {
+        symbol: signal.symbol, timeframe: TIMEFRAME, model: MODEL, sessionId: archiveSessionId,
+        overview, coverage_plan: uniqueWindows.map(w => ({ index: w.index, from_candle: w.from + 1, to_candle: w.to, start_time: w.startTime, end_time: w.endTime })),
+        detailed_analysis: detailedResults, final_review: finalReview, completedAt: new Date().toISOString()
+      };
       await saveArchive(signal.symbol, archiveSessionId, [{ name: "summary.json", content: JSON.stringify(archiveSummary, null, 2) }]);
-      renderVisualFindings(png, overview, detailedResults, zoomImages, zoomCandlesMeta);
-      setStatus("Двухэтапный анализ завершён · " + signal.symbol + " · визуальные отметки и проверка доступны ниже · архив: ollama-archive/" + archiveDirectory);
+      renderVisualFindings(png, overview, detailedResults, zoomImages, zoomCandlesMeta, finalReview, candles.length);
+      const failedCount = detailedResults.filter(entry => entry.status === "not_processed").length;
+      setStatus("Трёхэтапный анализ завершён · " + signal.symbol + " · проверено участков: " + (detailedResults.length - failedCount) + "/" + detailedResults.length + (failedCount ? " · есть непроверенные участки" : " · вся история покрыта") + " · архив: ollama-archive/" + archiveDirectory);
+      if (result) result.textContent = JSON.stringify({ overview, coverage_plan: archiveSummary.coverage_plan, detailed_analysis: detailedResults, final_review: finalReview }, null, 2);
     } catch (error) {
       if (archiveSessionId) await saveArchive(signal.symbol, archiveSessionId, [{ name: "error.json", content: JSON.stringify({ symbol: signal.symbol, error: error.message || String(error), at: new Date().toISOString() }, null, 2) }]);
       setStatus("Ошибка визуального анализа · " + signal.symbol);
