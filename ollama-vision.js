@@ -312,7 +312,7 @@
     return { ok: problems.length === 0, problems, analysis };
   }
 
-  function renderVisualFindings(overviewPng, overview, detailedResults, zoomImages, zoomCandlesMeta, finalReview, totalCandles) {
+  function renderVisualFindings(overviewPng, overview, detailedResults, zoomImages, zoomCandlesMeta, finalReview, totalCandles, fullCandles) {
     const root = byId("ollamaVisionFindings");
     if (!root) return;
     root.replaceChildren();
@@ -321,6 +321,34 @@
       if (className) node.className = className;
       if (text !== undefined) node.textContent = text;
       return node;
+    };
+    const priceRange = list => {
+      const values = (list || []).flatMap(c => [Number(c.low), Number(c.high)]).filter(Number.isFinite);
+      return values.length ? { min: Math.min(...values), max: Math.max(...values) } : { min: 0, max: 1 };
+    };
+    const priceToY = (price, range) => {
+      const span = Math.max(1e-12, range.max - range.min);
+      return 8 + ((range.max - Number(price)) / span) * 365;
+    };
+    const addLevelLine = (svgNode, line, range, from, to, color) => {
+      const price = Number(line.price);
+      if (!Number.isFinite(price) || price <= 0) return;
+      const x1 = Math.max(0, Math.min(1000, ((Number(from) - 1) / Math.max(1, totalCandles)) * 1000));
+      const x2 = Math.max(x1 + 2, Math.min(1000, (Number(to) / Math.max(1, totalCandles)) * 1000));
+      const y = priceToY(price, range);
+      const el = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      el.setAttribute("x1", String(x1)); el.setAttribute("x2", String(x2));
+      el.setAttribute("y1", String(y)); el.setAttribute("y2", String(y));
+      el.setAttribute("stroke", color || "#d97706"); el.setAttribute("stroke-width", "2.4");
+      el.setAttribute("stroke-dasharray", "8 4");
+      svgNode.appendChild(el);
+      const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      label.setAttribute("x", String(Math.min(x1 + 4, 900)));
+      label.setAttribute("y", String(Math.max(12, y - 5)));
+      label.setAttribute("font-size", "12"); label.setAttribute("font-weight", "bold");
+      label.setAttribute("fill", color || "#b45309");
+      label.textContent = (line.label || "Уровень") + " · " + price;
+      svgNode.appendChild(label);
     };
     const overviewCard = make("section", "ollama-finding-card");
     overviewCard.appendChild(make("h3", "", "Общий график · полное покрытие истории пятью перекрывающимися участками"));
@@ -381,6 +409,22 @@
       label.textContent = "F" + (i + 1);
       svg.appendChild(label);
     });
+    const overviewRange = priceRange(fullCandles);
+    const allLines = [
+      ...(Array.isArray(finalReview?.line_annotations) ? finalReview.line_annotations : []),
+      ...detailedResults.flatMap(entry => (entry.analysis?.line_annotations || []).map(line => ({
+        ...line, start_candle: Number(entry.source_from) + Number(line.start_candle) - 1,
+        end_candle: Number(entry.source_from) + Number(line.end_candle) - 1
+      })))
+    ];
+    const uniqueLines = [];
+    const lineKeys = new Set();
+    allLines.forEach(line => {
+      const key = [Number(line.price).toFixed(8), Number(line.start_candle), Number(line.end_candle)].join("|");
+      if (lineKeys.has(key)) return;
+      lineKeys.add(key); uniqueLines.push(line);
+    });
+    uniqueLines.forEach(line => addLevelLine(svg, line, overviewRange, line.start_candle, line.end_candle, "#d97706"));
     overviewFrame.appendChild(svg);
     overviewCard.appendChild(overviewFrame);
     root.appendChild(overviewCard);
@@ -440,6 +484,26 @@
         label.textContent = String(fIndex + 1);
         overlay.appendChild(label);
       });
+      const localRange = priceRange(zoomCandlesMeta[index]);
+      (entry.analysis.line_annotations || []).forEach(line => {
+        const price = Number(line.price), first = Number(line.start_candle), last = Number(line.end_candle);
+        if (!Number.isFinite(price) || !Number.isInteger(first) || !Number.isInteger(last)) return;
+        const x1 = 38 + ((first - 1) / Math.max(1, zoomCandlesMeta[index].length)) * 910;
+        const x2 = 38 + (last / Math.max(1, zoomCandlesMeta[index].length)) * 910;
+        const y = priceToY(price, localRange);
+        const el = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        el.setAttribute("x1", String(x1)); el.setAttribute("x2", String(x2));
+        el.setAttribute("y1", String(y)); el.setAttribute("y2", String(y));
+        el.setAttribute("stroke", "#d97706"); el.setAttribute("stroke-width", "2.6");
+        el.setAttribute("stroke-dasharray", "8 4"); overlay.appendChild(el);
+        const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        label.setAttribute("x", String(Math.min(x1 + 4, 900)));
+        label.setAttribute("y", String(Math.max(12, y - 5)));
+        label.setAttribute("font-size", "12"); label.setAttribute("font-weight", "bold");
+        label.setAttribute("fill", "#b45309");
+        label.textContent = (line.label || "Уровень") + " · " + price;
+        overlay.appendChild(label);
+      });
       imageFrame.appendChild(overlay);
       card.appendChild(imageFrame);
       (entry.analysis.formations || []).forEach((formation, fIndex) => {
@@ -452,7 +516,14 @@
         if (formation.verification_problems?.length) detail.appendChild(make("p", "ollama-finding-warning", formation.verification_problems.join(" ")));
         card.appendChild(detail);
       });
-      if (!entry.analysis.formations?.length) card.appendChild(make("p", "ollama-finding-muted", "Модель не обнаружила формаций в этом участке."));
+      (entry.analysis.line_annotations || []).forEach(line => {
+        card.appendChild(make("p", "ollama-finding-detail", "Горизонтальная линия: " + (line.label || "уровень") +
+          " · цена " + line.price + " · свечи " + line.start_candle + "–" + line.end_candle +
+          (line.reason ? " · " + line.reason : "")));
+      });
+      if (!entry.analysis.formations?.length && !(entry.analysis.line_annotations || []).length) {
+        card.appendChild(make("p", "ollama-finding-muted", "В этом участке подтверждённые формации и уровни не указаны."));
+      }
       root.appendChild(card);
     });
   }
