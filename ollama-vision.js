@@ -242,7 +242,7 @@
       return node;
     };
     const overviewCard = make("section", "ollama-finding-card");
-    overviewCard.appendChild(make("h3", "", "Общий график · участки, выбранные на первом этапе"));
+    overviewCard.appendChild(make("h3", "", "Общий график · полное покрытие истории пятью перекрывающимися участками"));
     const overviewFrame = make("div", "ollama-finding-image-frame");
     const overviewImg = make("img");
     overviewImg.src = overviewPng;
@@ -623,7 +623,7 @@
       await saveArchive(signal.symbol, archiveSessionId, [{ name: "summary.json", content: JSON.stringify(archiveSummary, null, 2) }]);
       renderVisualFindings(png, overview, detailedResults, zoomImages, zoomCandlesMeta, finalReview, candles.length);
       const failedCount = detailedResults.filter(entry => entry.status === "not_processed").length;
-      setStatus("Трёхэтапный анализ завершён · " + signal.symbol + " · проверено участков: " + (detailedResults.length - failedCount) + "/" + detailedResults.length + (failedCount ? " · есть непроверенные участки" : " · вся история покрыта") + " · архив: ollama-archive/" + archiveDirectory);
+      setStatus("Трёхэтапный анализ завершён · " + signal.symbol + " · проверено участков: " + (detailedResults.length - failedCount) + "/" + detailedResults.length + (failedCount ? " · есть непроверенные участки" : " · вся история покрыта") + " · итоговая сверка выполнена · архив: ollama-archive/" + archiveDirectory);
       if (result) result.textContent = JSON.stringify({ overview, coverage_plan: archiveSummary.coverage_plan, detailed_analysis: detailedResults, final_review: finalReview }, null, 2);
     } catch (error) {
       if (archiveSessionId) await saveArchive(signal.symbol, archiveSessionId, [{ name: "error.json", content: JSON.stringify({ symbol: signal.symbol, error: error.message || String(error), at: new Date().toISOString() }, null, 2) }]);
