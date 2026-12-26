@@ -565,7 +565,7 @@
       const formatCandleTime = candle => {
         const d = new Date(Number(candle.time) * 1000);
         const pad = value => String(value).padStart(2, "0");
-        return pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " +
+        return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " +
           pad(d.getHours()) + ":" + pad(d.getMinutes());
       };
       const overviewPrompt = "ЭТАП 1 — ОБЗОР ВСЕГО ГРАФИКА. Изучи весь график слева направо. Весь ответ ОБЯЗАТЕЛЬНО на русском языке. Описывай только видимую структуру OHLC: ценовые области, горизонтальные границы, устойчивые движения, диапазоны, импульсы, паузы, реакции и возможные повторные взаимодействия с уровнями. Не прогнозируй, не фантазируй, не рекомендуй сделки, не описывай настроение и не предлагай бычьи/медвежьи сценарии. На этом этапе не объявляй формации подтверждёнными. На графике нет объёма и индикаторов — не упоминай их. Текущую ценовую метку не считай значимым уровнем. Верни фактическое описание полного графика, приблизительные видимые ценовые области, хронологический список заметных структурных участков с координатами x от 0 до 1000 и вопросы для детальной проверки. Не ограничивайся шестью участками. Верни только JSON: chart_description, visible_price_areas, structural_observations, items_to_verify.";
@@ -727,6 +727,8 @@
         }, null, 2);
       }
 
+      // Show all segment results immediately; the final pass may still fail independently.
+      renderVisualFindings(png, overview, detailedResults, zoomImages, zoomCandlesMeta, null, candles.length, candles);
       // Final whole-chart pass: reconcile findings from all segments, deduplicate overlaps and restore global context.
       setStatus("Этап 3/3 · повторный анализ всего графика с учётом всех участков…");
       const compactFindings = detailedResults.map(entry => {
@@ -800,6 +802,7 @@
         " · итоговая сверка выполнена · архив: ollama-archive/" + archiveDirectory);
       if (result) result.textContent = JSON.stringify({ overview, coverage_plan: archiveSummary.coverage_plan, detailed_analysis: detailedResults, final_review: finalReview }, null, 2);
     } catch (error) {
+      sent.delete(key);
       if (archiveSessionId) await saveArchive(signal.symbol, archiveSessionId, [{ name: "error.json", content: JSON.stringify({ symbol: signal.symbol, error: error.message || String(error), at: new Date().toISOString() }, null, 2) }]);
       setStatus("Ошибка визуального анализа · " + signal.symbol);
       if (result) result.textContent = error.message || String(error);
