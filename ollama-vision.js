@@ -16,6 +16,24 @@
   const result = byId("ollamaVisionResult");
   const openImage = byId("ollamaVisionOpenImage");
 
+  async function postOllama(payload, label) {
+    let lastError;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        return await fetch("/api/ollama", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+      } catch (error) {
+        lastError = error;
+        console.warn("[CryptoChart Ollama] " + label + " connection attempt " + attempt + "/3 failed:", error);
+        if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 5000 * attempt));
+      }
+    }
+    throw new Error("Ollama connection failed after 3 attempts: " + (lastError?.message || String(lastError)));
+  }
+
   async function saveArchive(symbol, sessionId, files) {
     try {
       const response = await fetch("/api/ollama/archive", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbol, sessionId, files }) });
@@ -148,6 +166,7 @@
 
     const statusAliases = {
       detected: "detected", found: "detected", present: "detected",
+      exactly_detected: "detected", "exactly detected": "detected", "clearly detected": "detected",
       not_detected: "not_detected", "not found": "not_detected", absent: "not_detected",
       insufficient_data: "insufficient_data", unclear: "insufficient_data", uncertain: "insufficient_data"
     };
