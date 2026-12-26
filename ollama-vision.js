@@ -164,13 +164,21 @@
       if (type.includes("repeated") || type.includes("approach") || type.includes("подход")) {
         const visits = Array.isArray(formation.visits) ? formation.visits : [];
         if (visits.length < 2) itemProblems.push("Для повторных подходов не указаны минимум два отдельных визита (visits).");
+        const visitRanges = [];
         for (const visit of visits) {
           const a = Number(visit.start_candle), b = Number(visit.end_candle);
           if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b < a || b > cropCandles.length) {
             itemProblems.push("Диапазон одного из подходов невалиден.");
             break;
           }
+          if (typeof visit.price_band !== "string" || !visit.price_band.trim()) itemProblems.push("Для каждого подхода не указана общая ценовая область.");
+          visitRanges.push([a, b]);
         }
+        visitRanges.sort((a, b) => a[0] - b[0]);
+        for (let i = 1; i < visitRanges.length; i++) {
+          if (visitRanges[i][0] <= visitRanges[i - 1][1]) itemProblems.push("Подходы перекрываются: несколько свечей одной попытки могли быть посчитаны отдельно.");
+        }
+        if (Number(formation.approach_count) !== visits.length) itemProblems.push("approach_count не совпадает с количеством отдельных visits.");
       }
       if (type.includes("false") || type.includes("ложн")) {
         const evidence = formation.evidence || {};
@@ -187,6 +195,12 @@
       if (type.includes("stepwise") || type.includes("ступен")) {
         const legs = Array.isArray(formation.legs) ? formation.legs : [];
         if (legs.length < 2) itemProblems.push("Для ступенчатого движения нужны минимум две отдельные ноги с паузой/откатом между ними.");
+        const legRanges = legs.map(leg => [Number(leg.start_candle), Number(leg.end_candle)]);
+        if (legRanges.some(([a, b]) => !Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b < a || b > cropCandles.length)) {
+          itemProblems.push("У ступенчатого движения некорректные границы одной из ног.");
+        }
+        legRanges.sort((a, b) => a[0] - b[0]);
+        for (let i = 1; i < legRanges.length; i++) if (legRanges[i][0] <= legRanges[i - 1][1]) itemProblems.push("Ноги ступенчатого движения перекрываются; разделяющая пауза не выделена.");
       }
       if (itemProblems.length) problems.push("Формация " + (formationIndex + 1) + ": " + itemProblems.join(" "));
       const validRange = Number.isInteger(first) && Number.isInteger(last) && first >= 1 && last >= first && last <= cropCandles.length;
@@ -483,7 +497,7 @@
           if (!detailText) throw lastDetailError || new Error("Пустой ответ Ollama после трёх попыток.");
           const parsedAnalysis = JSON.parse(detailText);
           const validation = normalizeAndValidateAnalysis(parsedAnalysis, zoomCandlesMeta[index], windows[index]);
-          const analysis = validation.analysis || { observations: [], category_checks: [], formations: [], unclear_observations: ["Ответ модели не является объектом анализа."] };
+          const analysis = validation.analysis && typeof validation.analysis === "object" ? validation.analysis : { observations: [], category_checks: [], formations: [], unclear_observations: ["Ответ модели не является объектом анализа."] };
           if (!validation.ok) analysis.validation_warnings = validation.problems;
           detailedResults.push({ candidate: zoomLabels[index], analysis, validation: validation.ok ? "passed" : "needs_review", validation_problems: validation.problems });
           await saveArchive(signal.symbol, archiveSessionId, [{ name: "region-" + String(index + 1).padStart(2, "0") + ".json", content: JSON.stringify({ candidate: zoomLabels[index], rawResponse: detailText, analysis }, null, 2) }]);
