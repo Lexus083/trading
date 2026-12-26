@@ -125,10 +125,43 @@
     if (!analysis || typeof analysis !== "object" || Array.isArray(analysis)) {
       return { ok: false, problems: ["Ответ второго этапа не является JSON-объектом."], analysis: null };
     }
-    if (!Array.isArray(analysis.observations)) problems.push("Нет массива observations.");
-    if (!Array.isArray(analysis.category_checks)) problems.push("Нет массива category_checks.");
-    if (!Array.isArray(analysis.formations)) problems.push("Нет массива formations.");
+    if (!Array.isArray(analysis.observations)) {
+      if (typeof analysis.observations === "string" && analysis.observations.trim()) {
+        analysis.observations = [analysis.observations.trim()];
+      } else {
+        analysis.observations = [];
+      }
+    }
+    // Qwen sometimes returns category_checks as a key/value object instead of the requested array.
+    if (analysis.category_checks && !Array.isArray(analysis.category_checks) && typeof analysis.category_checks === "object") {
+      analysis.category_checks = Object.entries(analysis.category_checks).map(([category, value]) => {
+        if (value && typeof value === "object") return { category, ...value };
+        return { category, status: String(value).toLowerCase().replace(/[ -]+/g, "_") };
+      });
+    }
+    if (!Array.isArray(analysis.category_checks)) problems.push("Нет category_checks в поддерживаемом формате.");
+    if (!Array.isArray(analysis.formations)) {
+      if (analysis.formations && typeof analysis.formations === "object") analysis.formations = Object.values(analysis.formations);
+      else analysis.formations = [];
+    }
     if (problems.length) return { ok: false, problems, analysis };
+
+    const statusAliases = {
+      detected: "detected", found: "detected", present: "detected",
+      not_detected: "not_detected", "not found": "not_detected", absent: "not_detected",
+      insufficient_data: "insufficient_data", unclear: "insufficient_data", uncertain: "insufficient_data"
+    };
+    analysis.category_checks = analysis.category_checks.map(check => {
+      if (typeof check === "string") {
+        const match = check.match(/^(.+?)\\s*[:=]\\s*(detected|not_detected|insufficient_data)$/i);
+        if (match) check = { category: match[1].trim(), status: match[2].toLowerCase() };
+      }
+      if (check && typeof check === "object") {
+        const rawStatus = String(check.status ?? check.result ?? "").toLowerCase().replace(/[ -]+/g, "_");
+        check = { ...check, status: statusAliases[rawStatus] || rawStatus };
+      }
+      return check;
+    });
 
     const pad = value => String(value).padStart(2, "0");
     const formatTimestamp = timestamp => {
@@ -228,6 +261,10 @@
         problems.push("Категория «" + check.category + "» отмечена detected, но соответствующая формация не найдена.");
       }
     }
+    if (analysis.formations.length === 0 && analysis.observations.length === 0) {
+      problems.push("Модель не описала ни одной наблюдаемой особенности графика; отсутствие формаций не подтверждено фактическими наблюдениями.");
+    }
+    if (analysis.observations.length > 8) analysis.observations = analysis.observations.slice(0, 8);
     return { ok: problems.length === 0, problems, analysis };
   }
 
@@ -510,7 +547,7 @@
           "; " + windowInfo.candles.length + " свечей.";
         const detailPrompt = "STAGE 2 — DETAILED STRUCTURE CHECK. " + segmentLabel +
           " Inspect this crop carefully, but remember it is one overlapping part of a larger continuous chart. Use LOCAL candle indexes only: first crop candle=1, last=" + windowInfo.candles.length +
-          ". No forecasts, predictions, trade recommendations, sentiment or confidence scores. Describe only visible facts. The chart has no volume bars or indicators. Check independently: (1) sustained trend — sequence of swing highs/lows, not a single impulse; (2) repeated independent approaches — at least two visits to the same approximate horizontal price band separated by a visible departure; count visits, not candles, and give each visit's local candle range and approach side; (3) consolidation near a level — bounded candle activity with repeated reactions at the same boundary; (4) impulse — one distinct directional leg; (5) false breakout — pre-existing boundary, excursion beyond it and return inside; (6) retest — a prior level break/departure and later approach to that same level from the opposite side; a generic pullback is not a retest; (7) stepwise movement — at least two distinct legs separated by a visible pause or pullback; (8) range — repeated oscillations between visible upper and lower boundaries. Do not call every pause accumulation. Do not duplicate one structure under synonyms. For every detected formation provide type, local start_candle/end_candle, price_level_or_bounds, observations with concrete visible evidence. For repeated approaches provide approach_count and visits [{start_candle,end_candle,price_band,approach_side}]. For false breakout provide evidence {prior_boundary,excursion_beyond,return_inside}. For retest provide evidence {prior_level_event,return_approach,approach_side}. For stepwise movement provide legs [{start_candle,end_candle,direction}] and state the separating pause/pullback. If evidence is insufficient, use insufficient_data or not_detected; do not invent values. Category checks must use detected/not_detected/insufficient_data and detected categories must have matching formation records. Return JSON only: window, observations (max 6), category_checks, formations, unclear_observations.";
+          ". No forecasts, predictions, trade recommendations, sentiment or confidence scores. Describe only visible facts. The chart has no volume bars or indicators. IMPORTANT: do not return empty observations just because no textbook formation is confirmed. First list 2–6 concrete visible facts about price structure (swings, pauses, reactions, boundaries, impulses, pullbacks), each with local candle range and approximate price. Then check independently: (1) sustained trend — sequence of swing highs/lows, not a single impulse; (2) repeated independent approaches — at least two visits to the same approximate horizontal price band separated by a visible departure; count visits, not candles, and give each visit's local candle range and approach side; (3) consolidation near a level — bounded candle activity with repeated reactions at the same boundary; (4) impulse — one distinct directional leg; (5) false breakout — pre-existing boundary, excursion beyond it and return inside; (6) retest — a prior level break/departure and later approach to that same level from the opposite side; a generic pullback is not a retest; (7) stepwise movement — at least two distinct legs separated by a visible pause or pullback; (8) range — repeated oscillations between visible upper and lower boundaries. Do not call every pause accumulation. Do not duplicate one structure under synonyms. For every detected formation provide type, local start_candle/end_candle, price_level_or_bounds, observations with concrete visible evidence. For repeated approaches provide approach_count and visits [{start_candle,end_candle,price_band,approach_side}]. For false breakout provide evidence {prior_boundary,excursion_beyond,return_inside}. For retest provide evidence {prior_level_event,return_approach,approach_side}. For stepwise movement provide legs [{start_candle,end_candle,direction}] and state the separating pause/pullback. If evidence is insufficient, use insufficient_data or not_detected; do not invent values. category_checks MUST be an array of objects [{category,status}], where status is exactly detected, not_detected, or insufficient_data. Never return category_checks as an object. If none detected, formations must be [] but observations must still contain visible facts. Return JSON only: window, observations (2–6 items), category_checks, formations, unclear_observations.";
         let detailText = "";
         let detailError = null;
         setStatus("Этап 2/3 · полное покрытие · участок " + (index + 1) + "/" + uniqueWindows.length + " · " + windowInfo.startTime + " — " + windowInfo.endTime);
