@@ -247,21 +247,32 @@
       const detailedResults = [];
       for (let index = 0; index < zoomImages.length; index++) {
         setStatus("Этап 2/2 · проверка участка " + (index + 1) + " из " + zoomImages.length + "…");
-        const detailPrompt = "STAGE 2: inspect ONLY this enlarged crop. This crop contains N candles. Use LOCAL candle indexes only: first visible candle = 1, last visible candle = N. Never use indexes from the full chart or overview. Describe visible structures only. No forecasts, trading advice, direction predictions, or confidence scores. Do not force the candidate category: confirm it only when defining visual evidence is present; otherwise mark not_detected or insufficient_data. Check categories independently. TREND: sustained sequence of higher highs/higher lows or lower highs/lower lows, or a clearly sustained directional path; distinguish a trend from one impulse leg. IMPULSE: one clearly directional, relatively fast price leg compared with nearby candles; mark only the leg, not the surrounding trend. STEPWISE MOVEMENT: at least two distinct directional legs in the same general progression, separated by visible pullbacks or pauses; one impulse plus its immediate pause is insufficient. REPEATED APPROACHES: at least two independent visits to the SAME approximate horizontal price band; each visit must be separated by a visible departure. Count visits, not candles. State the local candle range of each visit. CONSOLIDATION NEAR A LEVEL: multiple candles remain in a bounded narrow area and show repeated reactions near the same boundary; a few small candles alone are insufficient. RANGE/ACCUMULATION: repeated oscillation between identifiable upper and lower boundaries; do not call every sideways pause accumulation. FALSE BREAKOUT: identify the pre-existing boundary, excursion beyond it, and return inside; without all three, do not detect. RETEST: identify a prior break or departure from a level, then a later approach to that same level from the opposite side; a generic pullback is not a retest. Do not confuse false breakout with retest. Separate different structures into separate entries; do not label one structure with several synonyms. For every detected formation give exact local start_candle and end_candle, approximate price level/bounds if readable, and one concise evidence sentence referring to visible candle behavior. Repeated approaches must include approach_count and distinct visit ranges in observations; other types set approach_count null. Impulse and stepwise movement may include leg_count; otherwise leg_count null. Do not invent price values; use null if unreadable. Every detected category must have at least one matching formation entry. If evidence is insufficient, do not fabricate a formation. Return JSON only: window, observations (max 5 concise factual items), category_checks (category, status exactly detected/not_detected/insufficient_data, reason), formations (type, start_candle, end_candle, price_level_or_bounds, approach_count, leg_count, observations), unclear_observations. No time_span, no global candle indexes, no dates/times in formation positions.";
+        const detailPrompt = "Crop candle count: " + zoomCandlesMeta[index].length + ". Candidate window: " + zoomLabels[index] + ". " + "STAGE 2: inspect ONLY this enlarged crop. This crop contains N candles. Use LOCAL candle indexes only: first visible candle = 1, last visible candle = N. Never use indexes from the full chart or overview. Describe visible structures only. No forecasts, trading advice, direction predictions, or confidence scores. Do not force the candidate category: confirm it only when defining visual evidence is present; otherwise mark not_detected or insufficient_data. Check categories independently. TREND: sustained sequence of higher highs/higher lows or lower highs/lower lows, or a clearly sustained directional path; distinguish a trend from one impulse leg. IMPULSE: one clearly directional, relatively fast price leg compared with nearby candles; mark only the leg, not the surrounding trend. STEPWISE MOVEMENT: at least two distinct directional legs in the same general progression, separated by visible pullbacks or pauses; one impulse plus its immediate pause is insufficient. REPEATED APPROACHES: at least two independent visits to the SAME approximate horizontal price band; each visit must be separated by a visible departure. Count visits, not candles. State the local candle range of each visit. CONSOLIDATION NEAR A LEVEL: multiple candles remain in a bounded narrow area and show repeated reactions near the same boundary; a few small candles alone are insufficient. RANGE/ACCUMULATION: repeated oscillation between identifiable upper and lower boundaries; do not call every sideways pause accumulation. FALSE BREAKOUT: identify the pre-existing boundary, excursion beyond it, and return inside; without all three, do not detect. RETEST: identify a prior break or departure from a level, then a later approach to that same level from the opposite side; a generic pullback is not a retest. Do not confuse false breakout with retest. Separate different structures into separate entries; do not label one structure with several synonyms. For every detected formation give exact local start_candle and end_candle, approximate price level/bounds if readable, and one concise evidence sentence referring to visible candle behavior. Repeated approaches must include approach_count and distinct visit ranges in observations; other types set approach_count null. Impulse and stepwise movement may include leg_count; otherwise leg_count null. Do not invent price values; use null if unreadable. Every detected category must have at least one matching formation entry. If evidence is insufficient, do not fabricate a formation. Return JSON only: window, observations (max 5 concise factual items), category_checks (category, status exactly detected/not_detected/insufficient_data, reason), formations (type, start_candle, end_candle, price_level_or_bounds, approach_count, leg_count, observations), unclear_observations. No time_span, no global candle indexes, no dates/times in formation positions.";
         try {
-          const detailResponse = await fetch("/api/ollama", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              model: MODEL, stream: false, format: "json",
-              options: { temperature: 0, num_predict: 1400, num_ctx: 8192 },
-              messages: [{ role: "user", content: detailPrompt, images: [zoomImages[index]] }]
-            })
-          });
-          const detailData = await detailResponse.json().catch(() => ({}));
-          if (!detailResponse.ok) throw new Error([detailData.error, detailData.detail].filter(Boolean).join(" | ") || ("Detail HTTP " + detailResponse.status));
-          const detailText = detailData.message?.content || detailData.response || "";
-          if (!detailText) throw new Error("Пустой ответ Ollama.");
+          let detailText = "";
+          let lastDetailError = null;
+          for (let attempt = 1; attempt <= 3; attempt++) {
+            try {
+              const detailResponse = await fetch("/api/ollama", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  model: MODEL, stream: false, format: "json",
+                  options: { temperature: 0, num_predict: 1200, num_ctx: 12288 },
+                  messages: [{ role: "user", content: detailPrompt, images: [zoomImages[index]] }]
+                })
+              });
+              const detailData = await detailResponse.json().catch(() => ({}));
+              if (!detailResponse.ok) throw new Error([detailData.error, detailData.detail].filter(Boolean).join(" | ") || ("Detail HTTP " + detailResponse.status));
+              detailText = detailData.message?.content || detailData.response || "";
+              if (!detailText) throw new Error("Пустой ответ Ollama.");
+              break;
+            } catch (error) {
+              lastDetailError = error;
+              if (attempt < 3) await new Promise(resolve => setTimeout(resolve, attempt * 1500));
+            }
+          }
+          if (!detailText) throw lastDetailError || new Error("Пустой ответ Ollama после трёх попыток.");
           const analysis = JSON.parse(detailText);
           const cropCandles = zoomCandlesMeta[index];
           const formatTimestamp = timestamp => {
@@ -274,14 +285,7 @@
             analysis.formations = analysis.formations.map(formation => {
               let rawFirst = Number(formation.start_candle);
               let rawLast = Number(formation.end_candle);
-              // Some model replies reuse the full-chart candle indexes. Convert them
-              // to this crop's local indexes only when both endpoints fit its source range.
-              if (Number.isInteger(rawFirst) && Number.isInteger(rawLast) &&
-                  (rawFirst < 1 || rawLast > cropCandles.length) &&
-                  rawFirst >= windows[index].from && rawLast <= windows[index].to) {
-                rawFirst -= windows[index].from - 1;
-                rawLast -= windows[index].from - 1;
-              }
+              // Strictly accept crop-local candle indexes only; never guess or remap global indexes.
               if (!Number.isInteger(rawFirst) || !Number.isInteger(rawLast) ||
                   rawFirst < 1 || rawLast < rawFirst || rawLast > cropCandles.length) {
                 return { ...formation, timestamp_error: "Invalid candle positions; crop range 1–" + cropCandles.length + ", source range " + windows[index].from + "–" + windows[index].to };
