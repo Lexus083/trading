@@ -1477,3 +1477,20 @@ select:focus {
   .ollama-vision-workspace { padding: 12px; }
   .ollama-vision-preview-heading { align-items: flex-start; flex-direction: column; }
 }
+
+
+/* Visual review of Ollama-detected formations */
+.ollama-vision-findings-wrap { margin-top: 14px; padding: 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel2); }
+.ollama-vision-findings-heading { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; font-size: 13px; }
+.ollama-vision-findings-heading span { color: var(--muted); font-size: 11px; line-height: 1.45; }
+.ollama-vision-findings { display: grid; gap: 14px; }
+.ollama-finding-card { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+.ollama-finding-card h3 { margin: 0 0 10px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.ollama-finding-image-frame { position: relative; width: 100%; overflow: hidden; border-radius: 6px; background: #fff; }
+.ollama-finding-image-frame img { display: block; width: 100%; height: auto; }
+.ollama-finding-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ollama-finding-detail { margin-top: 9px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2); font-size: 12px; line-height: 1.5; }
+.ollama-finding-detail strong { display: block; }
+.ollama-finding-detail p { margin: 5px 0 0; overflow-wrap: anywhere; }
+.ollama-finding-warning { color: #d69a16; }
+.ollama-finding-muted { margin: 4px 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
