@@ -283,8 +283,11 @@
             });
           }
           detailedResults.push({ candidate: zoomLabels[index], analysis });
+          await saveArchive(signal.symbol, archiveSessionId, [{ name: "region-" + String(index + 1).padStart(2, "0") + ".json", content: JSON.stringify({ candidate: zoomLabels[index], rawResponse: detailText, analysis }, null, 2) }]);
         } catch (error) {
-          detailedResults.push({ candidate: zoomLabels[index], error: error.message || String(error) });
+          const failure = { candidate: zoomLabels[index], error: error.message || String(error) };
+          detailedResults.push(failure);
+          await saveArchive(signal.symbol, archiveSessionId, [{ name: "region-" + String(index + 1).padStart(2, "0") + ".json", content: JSON.stringify(failure, null, 2) }]);
         }
         if (result) result.textContent = JSON.stringify({
           overview: overview,
