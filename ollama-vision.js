@@ -157,8 +157,12 @@
         if (match) check = { category: match[1].trim(), status: match[2].toLowerCase() };
       }
       if (check && typeof check === "object") {
-        const rawStatus = String(check.status ?? check.result ?? "").toLowerCase().replace(/[ -]+/g, "_");
-        check = { ...check, status: statusAliases[rawStatus] || rawStatus };
+        const rawValue = check.status ?? check.result;
+        const rawStatus = String(rawValue ?? "").toLowerCase().replace(/[ -]+/g, "_");
+        const normalizedStatus = typeof rawValue === "boolean"
+          ? (rawValue ? "detected" : "not_detected")
+          : (statusAliases[rawStatus] || rawStatus);
+        check = { ...check, status: normalizedStatus };
       }
       return check;
     });
@@ -631,7 +635,7 @@
         };
       });
       const finalPrompt = "STAGE 3 — FINAL WHOLE-CHART RECONCILIATION. You are now seeing the ORIGINAL COMPLETE chart again, plus the detailed findings from all overlapping segments. The complete chart contains " + candles.length + " candles. Segment findings (JSON): " + JSON.stringify(compactFindings) +
-        ". Re-examine the entire chart from left to right. Do not merely repeat segment outputs. Reconcile them against the full visual context. Merge duplicate formations caused by overlapping windows; do not count the same approach twice. Connect independent visits to the same horizontal price band even if they occur in different segments. Check whether any level/formation described in a segment is inconsistent with the full chart. Review the newest rightmost candles as carefully as the oldest. Identify factual structures only: levels/bands and approximate price, independent approach count, approach side, visible reaction, break and return, consolidation near level, trend structure, impulse legs, stepwise legs and range boundaries. For repeated approaches list each distinct visit with global candle indexes and actual date/time. Do not predict price direction, invent scenarios, recommend trades, or infer sentiment. No volume or indicators are present. Do not treat current-price marker as a level. If segment analysis failed, explicitly list that period as unverified; do not pretend it was checked. Return JSON only with: whole_chart_summary (factual), levels [{price_band,first_seen_global_candle,last_seen_global_candle,visits:[{start_candle,end_candle,approach_side,reaction}],observations}], formations [{type,start_candle,end_candle,price_level_or_bounds,observations,evidence,source_segments}], category_checks, merged_duplicates, contradictions_or_corrections, unverified_periods, coverage_complete (boolean). All global candle positions must be 1–" + candles.length + ".";
+        ". Segment category_checks are normalized to arrays. Treat any segment with validation='needs_review' as requiring caution, not as a confirmed negative. Re-examine the entire chart from left to right. Do not merely repeat segment outputs. Reconcile them against the full visual context. Merge duplicate formations caused by overlapping windows; do not count the same approach twice. Connect independent visits to the same horizontal price band even if they occur in different segments. Check whether any level/formation described in a segment is inconsistent with the full chart. Review the newest rightmost candles as carefully as the oldest. Identify factual structures only: levels/bands and approximate price, independent approach count, approach side, visible reaction, break and return, consolidation near level, trend structure, impulse legs, stepwise legs and range boundaries. For repeated approaches list each distinct visit with global candle indexes and actual date/time. Do not predict price direction, invent scenarios, recommend trades, or infer sentiment. No volume or indicators are present. Do not treat current-price marker as a level. If segment analysis failed, explicitly list that period as unverified; do not pretend it was checked. Return JSON only with: whole_chart_summary (factual), levels [{price_band,first_seen_global_candle,last_seen_global_candle,visits:[{start_candle,end_candle,approach_side,reaction}],observations}], formations [{type,start_candle,end_candle,price_level_or_bounds,observations,evidence,source_segments}], category_checks, merged_duplicates, contradictions_or_corrections, unverified_periods, coverage_complete (boolean). All global candle positions must be 1–" + candles.length + ".";
       const finalResponse = await fetch("/api/ollama", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -660,7 +664,11 @@
       await saveArchive(signal.symbol, archiveSessionId, [{ name: "summary.json", content: JSON.stringify(archiveSummary, null, 2) }]);
       renderVisualFindings(png, overview, detailedResults, zoomImages, zoomCandlesMeta, finalReview, candles.length);
       const failedCount = detailedResults.filter(entry => entry.status === "not_processed").length;
-      setStatus("Трёхэтапный анализ завершён · " + signal.symbol + " · проверено участков: " + (detailedResults.length - failedCount) + "/" + detailedResults.length + (failedCount ? " · есть непроверенные участки" : " · вся история покрыта") + " · итоговая сверка выполнена · архив: ollama-archive/" + archiveDirectory);
+      const reviewCount = detailedResults.filter(entry => entry.validation === "needs_review").length;
+      setStatus("Трёхэтапный анализ завершён · " + signal.symbol + " · обработано участков: " + (detailedResults.length - failedCount) + "/" + detailedResults.length +
+        (failedCount ? " · не обработано: " + failedCount : " · покрытие истории полное") +
+        (reviewCount ? " · требуют проверки: " + reviewCount : " · формат ответов проверен") +
+        " · итоговая сверка выполнена · архив: ollama-archive/" + archiveDirectory);
       if (result) result.textContent = JSON.stringify({ overview, coverage_plan: archiveSummary.coverage_plan, detailed_analysis: detailedResults, final_review: finalReview }, null, 2);
     } catch (error) {
       if (archiveSessionId) await saveArchive(signal.symbol, archiveSessionId, [{ name: "error.json", content: JSON.stringify({ symbol: signal.symbol, error: error.message || String(error), at: new Date().toISOString() }, null, 2) }]);
