@@ -313,8 +313,17 @@
         </div>
       </div>
       <div class="ollama-vision-result-wrap">
-        <strong>Ответ модели</strong>
+        <strong>Ответ модели и техническая проверка</strong>
         <pre id="ollamaVisionResult">Ожидание первого подтверждённого сигнала.</pre>
+      </div>
+      <div class="ollama-vision-findings-wrap">
+        <div class="ollama-vision-findings-heading">
+          <strong>Что Ollama нашла на графике</strong>
+          <span>Зелёная рамка — структура прошла формальную проверку. Жёлтая пунктирная — требует ручной проверки.</span>
+        </div>
+        <div id="ollamaVisionFindings" class="ollama-vision-findings">
+          <p class="ollama-finding-muted">После анализа здесь появится общий график с выбранными участками и увеличенные фрагменты с отметками найденных формаций.</p>
+        </div>
       </div>
     </section>
       <div class="entries-table-wrap">
@@ -478,6 +487,6 @@
   <script src="app.js?v=entry-description-1"></script>
   <script src="formations.js?v=ollama-confirmed-entry-1"></script>
   <script src="pump-scanner.js?v=first-pass-1"></script>
-  <script src="ollama-vision.js?v=first-pass-1"></script>
+  <script src="ollama-vision.js?v=formation-visual-review-2"></script>
 </body>
 </html>
