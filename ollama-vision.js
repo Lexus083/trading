@@ -354,7 +354,7 @@
       setStatus("График сформирован · отправка в Ollama…");
       if (result) result.textContent = "Ожидание ответа " + MODEL + "…";
 
-      const overviewPrompt = "STAGE 1 — OVERVIEW SCAN. Inspect the entire chart from left to right. Do not forecast, speculate, recommend trades, or decide what price may do next. Identify up to 6 candidate regions for closer inspection: trend, repeated independent approaches to a horizontal level, consolidation near a level, impulse, false breakout, retest, stepwise movement, accumulation/range. Do not use the current-price line or label as a level. Do not confirm formations yet. IMPORTANT COORDINATE RULE: Do NOT report candle numbers, dates, day labels, times, or price values as horizontal positions. For each candidate, estimate its horizontal start and end position across the CANDLE PLOT AREA only, from left edge = 0 to right edge = 1000. Return start_x and end_x as integers from 0 to 1000. Each window should cover a meaningful region about 7%–25% of the chart width (roughly 35–125 candles), including surrounding context. If unsure, estimate the visual horizontal position; never substitute axis date labels. Return JSON only: chart_description (factual), candidate_windows (array with category, start_x, end_x, reason), categories_not_located (array).";
+      const overviewPrompt = "STAGE 1 — OVERVIEW SCAN. Inspect the entire chart from left to right. Describe only visible OHLC candle structure. The chart has NO volume bars and NO indicators: never mention volume, volume increase, indicators, or hidden data. Do not forecast, speculate, recommend trades, infer sentiment, or propose a bullish/bearish scenario. Your only task is to locate candidate visual formations for closer inspection, not to confirm them. Candidate types: sustained trend, repeated independent approaches to the same horizontal price band, consolidation near a level, impulse leg, false breakout, retest, stepwise movement, range. A pause is not automatically accumulation; a pullback is not automatically a retest; one impulse is not stepwise movement; multiple candles in one visit are not multiple approaches. Do not use the current-price line or label as a level. Return at most 6 distinct candidate regions. COORDINATES: use only the candle plot area from left edge 0 to right edge 1000; start_x and end_x must be integers 0–1000, start_x < end_x. Never use date labels, times, or candle indexes as x coordinates. Each region should be 5%–22% of plot width and include enough context to see the approach and reaction. Do not create overlapping duplicate windows for the same structure. Return JSON only with chart_description (factual, no assumptions), candidate_windows (category,start_x,end_x,reason), categories_not_located (array).";
       setStatus("Этап 1/2 · обзор всей истории · " + candles.length + " свечей…");
       const overviewResponse = await fetch("/api/ollama", {
         method: "POST",
@@ -377,14 +377,17 @@
       }
       await saveArchive(signal.symbol, archiveSessionId, [{ name: "stage-1.json", content: JSON.stringify(overview, null, 2) }]);
 
-      const windows = (Array.isArray(overview.candidate_windows) ? overview.candidate_windows : [])
+      if (!overview || typeof overview !== "object" || !Array.isArray(overview.candidate_windows)) {
+        throw new Error("Первый этап вернул неполный JSON: отсутствует candidate_windows.");
+      }
+      const windows = overview.candidate_windows
         .slice(0, 6)
         .map(item => {
-          const startX = Math.max(0, Math.min(1000, Number(item.start_x)));
-          const endX = Math.max(0, Math.min(1000, Number(item.end_x)));
-          if (!Number.isFinite(startX) || !Number.isFinite(endX)) return null;
-          const left = Math.min(startX, endX);
-          const right = Math.max(startX, endX);
+          const startX = Number(item?.start_x);
+          const endX = Number(item?.end_x);
+          if (!Number.isInteger(startX) || !Number.isInteger(endX) || startX < 0 || endX > 1000 || startX >= endX) return null;
+          const left = startX;
+          const right = endX;
           let from = Math.max(1, Math.floor(left / 1000 * candles.length) + 1);
           let to = Math.min(candles.length, Math.ceil(right / 1000 * candles.length));
           if (to - from + 1 < 35) {
@@ -403,6 +406,7 @@
           stage_2_detail: "Модель не выделила участков для увеличенного просмотра."
         }, null, 2);
         setStatus("Анализ завершён · участки для второго этапа не выделены.");
+        renderVisualFindings(png, overview, [], [], []);
         return;
       }
 
@@ -473,34 +477,11 @@
             }
           }
           if (!detailText) throw lastDetailError || new Error("Пустой ответ Ollama после трёх попыток.");
-          const analysis = JSON.parse(detailText);
-          const cropCandles = zoomCandlesMeta[index];
-          const formatTimestamp = timestamp => {
-            const d = new Date(timestamp * 1000);
-            const pad = value => String(value).padStart(2, "0");
-            return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
-              " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
-          };
-          if (Array.isArray(analysis.formations)) {
-            analysis.formations = analysis.formations.map(formation => {
-              let rawFirst = Number(formation.start_candle);
-              let rawLast = Number(formation.end_candle);
-              // Strictly accept crop-local candle indexes only; never guess or remap global indexes.
-              if (!Number.isInteger(rawFirst) || !Number.isInteger(rawLast) ||
-                  rawFirst < 1 || rawLast < rawFirst || rawLast > cropCandles.length) {
-                return { ...formation, timestamp_error: "Invalid candle positions; crop range 1–" + cropCandles.length + ", source range " + windows[index].from + "–" + windows[index].to };
-              }
-              return {
-                ...formation,
-                start_candle: rawFirst,
-                end_candle: rawLast,
-                start_time: formatTimestamp(cropCandles[rawFirst - 1].time),
-                end_time: formatTimestamp(cropCandles[rawLast - 1].time),
-                candle_count: rawLast - rawFirst + 1
-              };
-            });
-          }
-          detailedResults.push({ candidate: zoomLabels[index], analysis });
+          const parsedAnalysis = JSON.parse(detailText);
+          const validation = normalizeAndValidateAnalysis(parsedAnalysis, zoomCandlesMeta[index], windows[index]);
+          const analysis = validation.analysis;
+          if (!validation.ok) analysis.validation_warnings = validation.problems;
+          detailedResults.push({ candidate: zoomLabels[index], analysis, validation: validation.ok ? "passed" : "needs_review", validation_problems: validation.problems });
           await saveArchive(signal.symbol, archiveSessionId, [{ name: "region-" + String(index + 1).padStart(2, "0") + ".json", content: JSON.stringify({ candidate: zoomLabels[index], rawResponse: detailText, analysis }, null, 2) }]);
         } catch (error) {
           const failure = { candidate: zoomLabels[index], error: error.message || String(error) };
@@ -515,7 +496,8 @@
       }
             const archiveSummary = { symbol: signal.symbol, timeframe: TIMEFRAME, model: MODEL, sessionId: archiveSessionId, overview, detailed_analysis: detailedResults, completedAt: new Date().toISOString() };
       await saveArchive(signal.symbol, archiveSessionId, [{ name: "summary.json", content: JSON.stringify(archiveSummary, null, 2) }]);
-      setStatus("Двухэтапный анализ завершён · " + signal.symbol + " · архив: ollama-archive/" + archiveDirectory);
+      renderVisualFindings(png, overview, detailedResults, zoomImages, zoomCandlesMeta);
+      setStatus("Двухэтапный анализ завершён · " + signal.symbol + " · визуальные отметки и проверка доступны ниже · архив: ollama-archive/" + archiveDirectory);
     } catch (error) {
       if (archiveSessionId) await saveArchive(signal.symbol, archiveSessionId, [{ name: "error.json", content: JSON.stringify({ symbol: signal.symbol, error: error.message || String(error), at: new Date().toISOString() }, null, 2) }]);
       setStatus("Ошибка визуального анализа · " + signal.symbol);
