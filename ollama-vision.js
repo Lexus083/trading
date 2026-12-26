@@ -219,7 +219,7 @@
     });
 
     for (const check of analysis.category_checks) {
-      const categoryWords = String(check.category).toLowerCase().split(/[\\s/]+/).filter(Boolean);
+      const categoryWords = String(check.category).toLowerCase().split(/[\s/]+/).filter(Boolean);
       if (check.status === "detected" && !analysis.formations.some(f => {
         const type = String(f.type || "").toLowerCase();
         return categoryWords.some(word => type.includes(word) || word.includes(type)) ||
