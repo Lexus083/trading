@@ -184,6 +184,7 @@
       setStatus("Этап 2/2 · детальная проверка " + windows.length + " участков…");
       const zoomImages = [];
       const zoomLabels = [];
+      const zoomCandlesMeta = [];
       for (let index = 0; index < windows.length; index++) {
         const windowInfo = windows[index];
         const from = Math.max(0, windowInfo.from - 1);
@@ -195,9 +196,19 @@
           if (!zoomCanvas || typeof zoomCanvas.toDataURL !== "function") continue;
           const zoomPng = zoomCanvas.toDataURL("image/png");
           zoomImages.push(zoomPng.slice(zoomPng.indexOf(",") + 1));
+          const formatCandleTime = candle => {
+            const d = new Date(Number(candle.time) * 1000);
+            const pad = value => String(value).padStart(2, "0");
+            return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+              " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+          };
           zoomLabels.push("Участок " + (index + 1) + ": " + windowInfo.category +
-            ", свечи " + windowInfo.from + "–" + windowInfo.to +
-            ", " + zoomCandles.length + " свечей. " + windowInfo.reason);
+            ", исходные свечи " + windowInfo.from + "–" + windowInfo.to +
+            ", " + zoomCandles.length + " свечей, временные границы участка " +
+            formatCandleTime(zoomCandles[0]) + " — " +
+            formatCandleTime(zoomCandles[zoomCandles.length - 1]) +
+            ". " + windowInfo.reason);
+          zoomCandlesMeta.push(zoomCandles);
         } finally {
           zoom.chart.remove();
           zoom.host.remove();
@@ -207,7 +218,7 @@
       const detailedResults = [];
       for (let index = 0; index < zoomImages.length; index++) {
         setStatus("Этап 2/2 · проверка участка " + (index + 1) + " из " + zoomImages.length + "…");
-        const detailPrompt = "STAGE 2 — DETAIL VERIFICATION. Inspect this ONE enlarged candidate window. Candidate label: " + zoomLabels[index] + ". Verify formations only from visible candle structure. Do not forecast, speculate, recommend trades, assign confidence, or infer future movement. Check: trend (swing structure / movement along a line); repeated approaches (count independent approaches only, not several candles in one approach); bounded consolidation near a level; separate impulse legs; false breakout only with visible exit beyond a prior boundary and return; retest only of a previously established and crossed level; stepwise movement only with distinct legs separated by pauses/pullbacks; accumulation/range boundaries. The current-price line/label is absent and must never be invented as a level. This is only a candidate, it may be not_detected. Read prices from the visible right price scale and time from the bottom axis; if unreadable, say insufficient_data rather than guessing. Report category, status (detected/not_detected/insufficient_data), approximate time span, price boundaries/level, candle count, independent approach count when applicable, and concrete visible evidence. Return JSON only with keys: window, category_checks (array with category, status, reason), formations (array with type, time_span, price_level_or_bounds, candle_count, approach_count, observations), unclear_observations. No forecasts or trading conclusions.";
+        const detailPrompt = "STAGE 2 — DETAIL VERIFICATION. Inspect this ONE enlarged candidate window. Candidate label and exact source candle timestamps: " + zoomLabels[index] + ". Do not forecast, speculate, recommend trades, assign confidence, or infer future movement. Verify only visible candle formations. Check independently: trend (swing structure / movement along a line); repeated approaches to ONE horizontal level; bounded consolidation; each separate impulse leg; false breakout only with visible exit beyond a prior boundary and return; retest only of a previously established and crossed level; stepwise movement only with distinct directional legs separated by pauses/pullbacks; accumulation/range boundaries. The current-price line/label is absent and must never be invented as a level. IMPORTANT COUNTING: approach_count is ONLY the number of independent approaches to the SAME horizontal level. Never use it for impulse legs, candles, swings, or steps. For impulse and stepwise movement, report separate items/legs and use leg_count if useful; keep approach_count null unless actual independent level approaches are detected. Do not combine several different structures into one formation. Use local candle positions within this crop (1 = first candle, " + zoomCandlesMeta[index].length + " = last candle) as start_candle and end_candle for EACH formation. Do not guess dates or times from the axis. The application will convert these candle positions into exact calendar timestamps. Read price boundaries from the price scale only when legible; otherwise set price_level_or_bounds to null and explain in unclear_observations. Return JSON only with keys: window, category_checks (array with category, status detected/not_detected/insufficient_data, reason), formations (array with type, start_candle, end_candle, price_level_or_bounds, approach_count, leg_count, observations), unclear_observations. No time_span field, no forecasts, no trading conclusions.";
         try {
           const detailResponse = await fetch("/api/ollama", {
             method: "POST",
@@ -222,7 +233,27 @@
           if (!detailResponse.ok) throw new Error([detailData.error, detailData.detail].filter(Boolean).join(" | ") || ("Detail HTTP " + detailResponse.status));
           const detailText = detailData.message?.content || detailData.response || "";
           if (!detailText) throw new Error("Пустой ответ Ollama.");
-          detailedResults.push({ candidate: zoomLabels[index], analysis: JSON.parse(detailText) });
+          const analysis = JSON.parse(detailText);
+          const cropCandles = zoomCandlesMeta[index];
+          const formatTimestamp = timestamp => {
+            const d = new Date(timestamp * 1000);
+            const pad = value => String(value).padStart(2, "0");
+            return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+              " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+          };
+          if (Array.isArray(analysis.formations)) {
+            analysis.formations = analysis.formations.map(formation => {
+              const first = Math.max(1, Math.min(cropCandles.length, Math.floor(Number(formation.start_candle) || 1)));
+              const last = Math.max(first, Math.min(cropCandles.length, Math.floor(Number(formation.end_candle) || first)));
+              return {
+                ...formation,
+                start_time: formatTimestamp(cropCandles[first - 1].time),
+                end_time: formatTimestamp(cropCandles[last - 1].time),
+                candle_count: last - first + 1
+              };
+            });
+          }
+          detailedResults.push({ candidate: zoomLabels[index], analysis });
         } catch (error) {
           detailedResults.push({ candidate: zoomLabels[index], error: error.message || String(error) });
         }
