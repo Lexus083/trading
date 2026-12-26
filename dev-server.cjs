@@ -95,7 +95,7 @@ async function saveOllamaArchive(req, res) {
     await fs.promises.mkdir(directory, { recursive: true });
     const saved = [];
     for (const file of payload.files) {
-      const name = safePart(path.basename(String(file.name || "")));
+      const name = path.basename(String(file.name || ""));
       if (!/^[a-zA-Z0-9_-]+\\.(png|json|txt)$/i.test(name)) continue;
       const data = file.encoding === "base64" ? Buffer.from(String(file.content || ""), "base64") : Buffer.from(String(file.content || ""), "utf8");
       await fs.promises.writeFile(path.join(directory, name), data);
