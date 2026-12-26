@@ -128,9 +128,13 @@
     let archiveSessionId = null;
     let archiveDirectory = null;
 
-    const candles = await loadVisionHistory(signal.symbol, signal.candles);
-    const { host, chart } = createCleanChart(candles);
+    let host = null;
+    let chart = null;
     try {
+      const candles = await loadVisionHistory(signal.symbol, signal.candles);
+      const createdChart = createCleanChart(candles);
+      host = createdChart.host;
+      chart = createdChart.chart;
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const canvas = chart.takeScreenshot();
       if (!canvas || typeof canvas.toDataURL !== "function") throw new Error("Lightweight Charts не смог создать PNG.");
@@ -315,8 +319,8 @@
       if (result) result.textContent = error.message || String(error);
       console.error("[CryptoChart Ollama]", error);
     } finally {
-      chart.remove();
-      host.remove();
+      if (chart) chart.remove();
+      if (host) host.remove();
       busy = false;
       if (queued) {
         const next = queued;
