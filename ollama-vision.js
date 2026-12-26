@@ -669,13 +669,31 @@
           period: entry.start_time + " — " + entry.end_time,
           category_checks: entry.analysis.category_checks,
           formations: entry.analysis.formations,
+          line_annotations: entry.analysis.line_annotations || [],
           observations: entry.analysis.observations,
           validation: entry.validation,
           validation_problems: entry.validation_problems
         };
       });
-      const finalPrompt = "STAGE 3 — FINAL WHOLE-CHART RECONCILIATION. You are now seeing the ORIGINAL COMPLETE chart again, plus the detailed findings from all overlapping segments. The complete chart contains " + candles.length + " candles. Segment findings (JSON): " + JSON.stringify(compactFindings) +
-        ". Segment category_checks are normalized to arrays. Treat any segment with validation='needs_review' as requiring caution, not as a confirmed negative. Re-examine the entire chart from left to right. Do not merely repeat segment outputs. Reconcile them against the full visual context. Merge duplicate formations caused by overlapping windows; do not count the same approach twice. Connect independent visits to the same horizontal price band even if they occur in different segments. Check whether any level/formation described in a segment is inconsistent with the full chart. Review the newest rightmost candles as carefully as the oldest. Identify factual structures only: levels/bands and approximate price, independent approach count, approach side, visible reaction, break and return, consolidation near level, trend structure, impulse legs, stepwise legs and range boundaries. For repeated approaches list each distinct visit with global candle indexes and actual date/time. Do not predict price direction, invent scenarios, recommend trades, or infer sentiment. No volume or indicators are present. Do not treat current-price marker as a level. If segment analysis failed, explicitly list that period as unverified; do not pretend it was checked. Return JSON only with: whole_chart_summary (factual), levels [{price_band,first_seen_global_candle,last_seen_global_candle,visits:[{start_candle,end_candle,approach_side,reaction}],observations}], formations [{type,start_candle,end_candle,price_level_or_bounds,observations,evidence,source_segments}], category_checks, merged_duplicates, contradictions_or_corrections, unverified_periods, coverage_complete (boolean). All global candle positions must be 1–" + candles.length + ".";
+      const failedSegments = detailedResults.filter(entry => entry.status === "not_processed");
+      if (failedSegments.length) {
+        const partialSummary = {
+          symbol: signal.symbol, timeframe: TIMEFRAME, model: MODEL, sessionId: archiveSessionId,
+          overview, coverage_plan: uniqueWindows.map(w => ({ index: w.index, from_candle: w.from + 1, to_candle: w.to, start_time: w.startTime, end_time: w.endTime })),
+          detailed_analysis: detailedResults, final_review: null, coverage_complete: false,
+          unverified_periods: failedSegments.map(entry => ({ segment: entry.index, start_time: entry.start_time, end_time: entry.end_time, error: entry.error })),
+          savedAt: new Date().toISOString()
+        };
+        await saveArchive(signal.symbol, archiveSessionId, [{ name: "summary.json", content: JSON.stringify(partialSummary, null, 2) }]);
+        renderVisualFindings(png, overview, detailedResults, zoomImages, zoomCandlesMeta, null, candles.length, candles);
+        setStatus("Анализ частичный · " + signal.symbol + " · обработано " + (uniqueWindows.length - failedSegments.length) + "/" + uniqueWindows.length +
+          " · финальная сверка НЕ запускалась · пропущенные участки сохранены в архиве: " + archiveDirectory);
+        if (result) result.textContent = JSON.stringify(partialSummary, null, 2);
+        return;
+      }
+      setStatus("Этап 3/3 · итоговая сверка всего графика на русском языке…");
+      const finalPrompt = "ЭТАП 3 — ИТОГОВАЯ СВЕРКА ВСЕГО ГРАФИКА. Перед тобой исходный полный график из " + candles.length + " свечей и результаты детальной проверки всех перекрывающихся участков. Результаты участков (JSON): " + JSON.stringify(compactFindings) +
+        ". Весь ответ ОБЯЗАТЕЛЬНО на русском языке, включая описания, подписи и пояснения. Повторно изучи весь график слева направо, не просто копируй результаты участков. Сверь каждую находку с общим контекстом. Объединяй дубли из перекрывающихся окон; один и тот же подход не считай дважды. Связывай самостоятельные визиты к одной ценовой зоне, даже если они находятся в разных окнах. Проверь, не противоречат ли локальные выводы полному графику. Особенно внимательно проверь самые последние свечи справа. Фиксируй только наблюдаемую структуру: ценовые уровни/зоны, количество самостоятельных подходов, сторону каждого подхода, реакцию цены, пробой и возврат, проторговку у уровня, трендовую структуру, импульсные и ступенчатые движения, границы диапазонов. Не прогнозируй, не придумывай сценарии и не давай торговых рекомендаций. На графике нет объёма и индикаторов. Текущую ценовую метку не считай уровнем. Для каждого явно наблюдаемого горизонтального уровня верни line_annotations: [{type:'horizontal_level',price:число,start_candle:глобальный_номер,end_candle:глобальный_номер,label:'подпись по-русски',reason:'фактическое обоснование'}]. Линия должна покрывать период, где уровень формировался/тестировался, а не произвольный участок. Если уровень не подтверждён, не рисуй его. Для формаций верни глобальные номера свечей и фактические временные границы. Все номера свечей глобальные от 1 до " + candles.length + ". Верни только JSON с полями: whole_chart_summary, levels [{price_band,first_seen_global_candle,last_seen_global_candle,visits:[{start_candle,end_candle,approach_side,reaction}],observations}], formations [{type,start_candle,end_candle,price_level_or_bounds,observations,evidence,source_segments}], line_annotations, category_checks, merged_duplicates, contradictions_or_corrections, unverified_periods, coverage_complete (boolean). Укажи coverage_complete=true только если все участки действительно обработаны.";
       const finalResponse = await retryFetch("/api/ollama", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
