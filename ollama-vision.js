@@ -133,7 +133,7 @@
       setStatus("График сформирован · отправка в Ollama…");
       if (result) result.textContent = "Ожидание ответа " + MODEL + "…";
 
-      const overviewPrompt = "STAGE 1 — OVERVIEW SCAN. Inspect the entire 500-candle chart from left to right. You are not allowed to forecast, speculate, recommend trades, or decide what price may do next. Identify ONLY visible candidate regions that deserve closer inspection for these formation categories: trend, repeated independent approaches to a horizontal level, consolidation near a level, impulse, false breakout, retest, stepwise movement, accumulation/range. Do not use the current-price line or label as a level. Do not claim a formation is confirmed at this stage. Return JSON only: chart_description (factual), candidate_windows (array; each item has category, start_index, end_index, reason). Indices are candle positions from 1 to " + candles.length + ", counted left to right. Select up to 6 distinct windows, usually 35–100 candles each, with enough surrounding context; windows may overlap when justified. Cover visually important areas across the full chart, not just the right edge. Also return categories_not_located (array).";
+      const overviewPrompt = "STAGE 1 — OVERVIEW SCAN. Inspect the entire chart from left to right. Do not forecast, speculate, recommend trades, or decide what price may do next. Identify up to 6 candidate regions for closer inspection: trend, repeated independent approaches to a horizontal level, consolidation near a level, impulse, false breakout, retest, stepwise movement, accumulation/range. Do not use the current-price line or label as a level. Do not confirm formations yet. IMPORTANT COORDINATE RULE: Do NOT report candle numbers, dates, day labels, times, or price values as horizontal positions. For each candidate, estimate its horizontal start and end position across the CANDLE PLOT AREA only, from left edge = 0 to right edge = 1000. Return start_x and end_x as integers from 0 to 1000. Each window should cover a meaningful region about 7%–25% of the chart width (roughly 35–125 candles), including surrounding context. If unsure, estimate the visual horizontal position; never substitute axis date labels. Return JSON only: chart_description (factual), candidate_windows (array with category, start_x, end_x, reason), categories_not_located (array).";
       setStatus("Этап 1/2 · обзор всей истории · " + candles.length + " свечей…");
       const overviewResponse = await fetch("/api/ollama", {
         method: "POST",
@@ -155,11 +155,23 @@
       const windows = (Array.isArray(overview.candidate_windows) ? overview.candidate_windows : [])
         .slice(0, 6)
         .map(item => {
-          const from = Math.max(1, Math.min(candles.length, Math.floor(Number(item.start_index) || 1)));
-          const to = Math.max(from, Math.min(candles.length, Math.floor(Number(item.end_index) || from)));
+          const startX = Math.max(0, Math.min(1000, Number(item.start_x)));
+          const endX = Math.max(0, Math.min(1000, Number(item.end_x)));
+          if (!Number.isFinite(startX) || !Number.isFinite(endX)) return null;
+          const left = Math.min(startX, endX);
+          const right = Math.max(startX, endX);
+          let from = Math.max(1, Math.floor(left / 1000 * candles.length) + 1);
+          let to = Math.min(candles.length, Math.ceil(right / 1000 * candles.length));
+          if (to - from + 1 < 35) {
+            const center = Math.round((from + to) / 2);
+            from = Math.max(1, center - 17);
+            to = Math.min(candles.length, from + 34);
+            from = Math.max(1, to - 34);
+          }
+          if (to - from + 1 < 20) return null;
           return { category: String(item.category || "formation"), reason: String(item.reason || ""), from, to };
         })
-        .filter(item => item.to - item.from >= 12);
+        .filter(Boolean);
       if (!windows.length) {
         result.textContent = JSON.stringify({
           stage_1_overview: overview,
