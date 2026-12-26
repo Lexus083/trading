@@ -268,14 +268,24 @@
           };
           if (Array.isArray(analysis.formations)) {
             analysis.formations = analysis.formations.map(formation => {
-              const rawFirst = Number(formation.start_candle);
-              const rawLast = Number(formation.end_candle);
+              let rawFirst = Number(formation.start_candle);
+              let rawLast = Number(formation.end_candle);
+              // Some model replies reuse the full-chart candle indexes. Convert them
+              // to this crop's local indexes only when both endpoints fit its source range.
+              if (Number.isInteger(rawFirst) && Number.isInteger(rawLast) &&
+                  (rawFirst < 1 || rawLast > cropCandles.length) &&
+                  rawFirst >= windows[index].from && rawLast <= windows[index].to) {
+                rawFirst -= windows[index].from - 1;
+                rawLast -= windows[index].from - 1;
+              }
               if (!Number.isInteger(rawFirst) || !Number.isInteger(rawLast) ||
                   rawFirst < 1 || rawLast < rawFirst || rawLast > cropCandles.length) {
-                return { ...formation, timestamp_error: "Invalid local candle positions; expected 1–" + cropCandles.length };
+                return { ...formation, timestamp_error: "Invalid candle positions; crop range 1–" + cropCandles.length + ", source range " + windows[index].from + "–" + windows[index].to };
               }
               return {
                 ...formation,
+                start_candle: rawFirst,
+                end_candle: rawLast,
                 start_time: formatTimestamp(cropCandles[rawFirst - 1].time),
                 end_time: formatTimestamp(cropCandles[rawLast - 1].time),
                 candle_count: rawLast - rawFirst + 1
