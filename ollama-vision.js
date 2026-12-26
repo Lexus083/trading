@@ -166,7 +166,11 @@
       if (!overviewText) throw new Error("Ollama не вернула обзор графика.");
       let overview;
       try { overview = JSON.parse(overviewText); }
-      catch { throw new Error("Некорректный JSON на первом этапе: " + overviewText.slice(0, 300)); }
+      catch {
+        await saveArchive(signal.symbol, archiveSessionId, [{ name: "stage-1-raw.txt", content: overviewText }]);
+        throw new Error("Некорректный JSON на первом этапе: " + overviewText.slice(0, 300));
+      }
+      await saveArchive(signal.symbol, archiveSessionId, [{ name: "stage-1.json", content: JSON.stringify(overview, null, 2) }]);
 
       const windows = (Array.isArray(overview.candidate_windows) ? overview.candidate_windows : [])
         .slice(0, 6)
@@ -212,6 +216,11 @@
           if (!zoomCanvas || typeof zoomCanvas.toDataURL !== "function") continue;
           const zoomPng = zoomCanvas.toDataURL("image/png");
           zoomImages.push(zoomPng.slice(zoomPng.indexOf(",") + 1));
+          await saveArchive(signal.symbol, archiveSessionId, [{
+            name: "region-" + String(index + 1).padStart(2, "0") + ".png",
+            encoding: "base64",
+            content: zoomPng.slice(zoomPng.indexOf(",") + 1)
+          }]);
           const formatCandleTime = candle => {
             const d = new Date(Number(candle.time) * 1000);
             const pad = value => String(value).padStart(2, "0");
