@@ -578,7 +578,7 @@
         return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " +
           pad(d.getHours()) + ":" + pad(d.getMinutes());
       };
-      const overviewPrompt = "ЭТАП 1 — ОБЗОР ВСЕГО ГРАФИКА. Изучи весь график слева направо. Весь ответ ОБЯЗАТЕЛЬНО на русском языке. Описывай только видимую структуру OHLC: ценовые области, горизонтальные границы, устойчивые движения, диапазоны, импульсы, паузы, реакции и возможные повторные взаимодействия с уровнями. Не прогнозируй, не фантазируй, не рекомендуй сделки, не описывай настроение и не предлагай бычьи/медвежьи сценарии. На этом этапе не объявляй формации подтверждёнными. На графике нет объёма и индикаторов — не упоминай их. Текущую ценовую метку не считай значимым уровнем. Верни фактическое описание полного графика, приблизительные видимые ценовые области, хронологический список заметных структурных участков с координатами x от 0 до 1000 и вопросы для детальной проверки. Не ограничивайся шестью участками. Верни только JSON: chart_description, visible_price_areas, structural_observations, items_to_verify.";
+      const overviewPrompt = "ЭТАП 1 — ОБЗОР ВСЕГО ГРАФИКА. Проанализируй изображение слева направо как последовательность свечей. Это обзор, не прогноз. Весь ответ только на русском. Не выдумывай уровни и не называй формации подтверждёнными. Обязательно опиши не менее 3 РАЗНЫХ наблюдаемых структурных эпизодов в хронологическом порядке. Для каждого эпизода укажи x_start и x_end в шкале 0–1000, приблизительный ценовой диапазон, что цена делала до эпизода, что происходило внутри и чем эпизод завершился. Различай импульс, откат, боковое движение, повторные реакции на одну область и пробой с возвратом. Не повторяй один и тот же диапазон цены в разных полях. visible_price_areas — список различных ценовых зон, только если границы действительно читаются. structural_observations — массив объектов {x_start,x_end,price_band,structure,description}; items_to_verify — конкретные вопросы по этим участкам. Если координаты или цена неразличимы, ставь null и объясняй неопределённость, но не подменяй наблюдения копированием диапазона. Верни только JSON с полями chart_description, visible_price_areas, structural_observations, items_to_verify.";
       setStatus("Этап 1/3 · первичный обзор всей истории · " + candles.length + " свечей…");
       const overviewResponse = await retryFetch("/api/ollama", {
         method: "POST",
@@ -599,6 +599,54 @@
         await saveArchive(signal.symbol, archiveSessionId, [{ name: "stage-1-raw.txt", content: overviewText }]);
         throw new Error("Некорректный JSON первичного обзора: " + overviewText.slice(0, 300));
       }
+      const overviewQuality = value => {
+        const items = Array.isArray(value?.structural_observations) ? value.structural_observations : [];
+        const distinct = new Set(items.map(item => {
+          const raw = typeof item === "string" ? item : JSON.stringify(item || {});
+          return raw.toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+        }).filter(Boolean));
+        const areas = Array.isArray(value?.visible_price_areas) ? value.visible_price_areas : [];
+        const distinctAreas = new Set(areas.map(item => String(typeof item === "object" ? item.price_band || item.range || JSON.stringify(item) : item).toLowerCase().replace(/\\s+/g, " ").trim()).filter(Boolean));
+        return {
+          ok: typeof value?.chart_description === "string" && value.chart_description.trim().length >= 60 && items.length >= 3 && distinct.size >= 3,
+          problems: [
+            !(typeof value?.chart_description === "string" && value.chart_description.trim().length >= 60) ? "Краткое или отсутствующее описание всего графика." : null,
+            items.length < 3 || distinct.size < 3 ? "Менее трёх различных структурных наблюдений; возможны повторы одного диапазона." : null,
+            areas.length > 1 && distinctAreas.size < 2 ? "Ценовые области дублируют друг друга." : null
+          ].filter(Boolean)
+        };
+      };
+      let overviewCheck = overviewQuality(overview);
+      if (!overviewCheck.ok) {
+        setStatus("Этап 1/3 · повторный запрос: первичный обзор недостаточно содержательный…");
+        const overviewRetryPrompt = overviewPrompt + " Предыдущий ответ не прошёл проверку: " + overviewCheck.problems.join(" ") +
+          " Повтори анализ изображения, не копируй прежние формулировки. Нужны минимум три самостоятельных участка графика с различающимся содержанием. Не заполняй поля одинаковыми диапазонами.";
+        const retryResponse = await retryFetch("/api/ollama", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: MODEL, stream: false, format: "json",
+            options: { temperature: 0, num_predict: 1500, num_ctx: 12288 },
+            messages: [{ role: "user", content: overviewRetryPrompt, images: [png.slice(png.indexOf(",") + 1)] }] })
+        });
+        const retryData = await retryResponse.json().catch(() => ({}));
+        if (!retryResponse.ok) throw new Error("Повтор Stage 1 HTTP " + retryResponse.status);
+        const retryText = retryData.message?.content || retryData.response || "";
+        if (retryText) {
+          try {
+            const retryOverview = JSON.parse(retryText);
+            const retryCheck = overviewQuality(retryOverview);
+            if (retryCheck.ok) {
+              overview = retryOverview;
+              overviewCheck = retryCheck;
+            } else {
+              overviewCheck = retryCheck;
+              overview.retry_problems = retryCheck.problems;
+              overview.retry_response = retryOverview;
+            }
+          } catch { overview.retry_raw_response = retryText; }
+        }
+      }
+      overview._quality = overviewCheck.ok ? "passed" : "needs_review";
+      overview._quality_problems = overviewCheck.problems;
       overviewForArchive = overview;
       await saveArchive(signal.symbol, archiveSessionId, [{ name: "stage-1.json", content: JSON.stringify(overview, null, 2) }]);
 
@@ -696,6 +744,40 @@
           detailText = detailData.message?.content || detailData.response || "";
           if (!detailText) throw new Error("Пустой ответ Ollama.");
           let parsedAnalysis = JSON.parse(detailText);
+          const hasUsefulObservations = value => {
+            const observations = Array.isArray(value?.observations) ? value.observations : [];
+            const distinct = new Set(observations.map(item => String(item || "").toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim()).filter(item => item.length >= 18));
+            const checks = Array.isArray(value?.category_checks) ? value.category_checks : [];
+            return distinct.size >= 2 && checks.length >= 5;
+          };
+          if (!hasUsefulObservations(parsedAnalysis)) {
+            setStatus("Этап 2/3 · повторная проверка участка " + (index + 1) + ": ответ слишком общий или пустой…");
+            const focusedRetryPrompt = "Повторно проанализируй приложенный график этого участка. Предыдущий ответ был пустым или не содержал фактических наблюдений. Не повторяй его. Ответ только на русском. Сначала перечисли минимум 3 РАЗНЫХ наблюдаемых факта: локальный диапазон свечей, движение цены и приблизительная ценовая область. Затем оцени каждую категорию отдельно: тренд, повторные самостоятельные подходы, проторговка у уровня, импульс, ложный пробой, ретест, ступенчатое движение, диапазон. Для каждой верни status detected/not_detected/insufficient_data и краткое evidence. Не называй отсутствие данных отсутствием формации. Не выдумывай цену, номера свечей или события. Если факт невозможно определить, укажи insufficient_data. Если категория detected, добавь formation с локальными номерами свечей и конкретным обоснованием. Горизонтальные линии добавляй только для читаемых ценовых уровней с точными локальными номерами свечей. JSON: {window,observations,category_checks,formations,line_annotations,unclear_observations}.";
+            const focusedResponse = await retryFetch("/api/ollama", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ model: MODEL, stream: false, format: "json",
+                options: { temperature: 0, num_predict: 1800, num_ctx: 12288 },
+                messages: [{ role: "user", content: focusedRetryPrompt, images: [imageBase64] }] })
+            });
+            const focusedData = await focusedResponse.json().catch(() => ({}));
+            if (!focusedResponse.ok) throw new Error("Повтор Stage 2 HTTP " + focusedResponse.status);
+            const focusedText = focusedData.message?.content || focusedData.response || "";
+            if (focusedText) {
+              try {
+                const focusedAnalysis = JSON.parse(focusedText);
+                if (hasUsefulObservations(focusedAnalysis)) {
+                  await saveArchive(signal.symbol, archiveSessionId, [{
+                    name: "region-" + String(windowInfo.index).padStart(2, "0") + "-retry.json",
+                    content: JSON.stringify({ original: parsedAnalysis, retry: focusedAnalysis }, null, 2)
+                  }]);
+                  parsedAnalysis = focusedAnalysis;
+                  detailText = focusedText;
+                } else {
+                  parsedAnalysis.retry_quality_problems = ["Повторный ответ также не содержит минимум двух различных наблюдений и пяти проверок категорий."];
+                }
+              } catch { parsedAnalysis.retry_raw_response = focusedText; }
+            }
+          }
           const hasDetectedCategory = Array.isArray(parsedAnalysis.category_checks)
             ? parsedAnalysis.category_checks.some(check => String(check?.status || "").toLowerCase() === "detected")
             : parsedAnalysis.category_checks && Object.values(parsedAnalysis.category_checks).some(value => String(value?.status || value).toLowerCase() === "detected");
@@ -896,6 +978,14 @@
     busy = true;
     void processSignal(signal);
   });
+
+  window.testOllamaVision = symbol => {
+    const normalized = String(symbol || "ADAUSDT").trim().toUpperCase();
+    if (!/^[A-Z0-9]{3,30}$/.test(normalized)) throw new Error("Некорректный символ.");
+    window.dispatchEvent(new CustomEvent("cryptochart:ollama-confirmed-entry", {
+      detail: { symbol: normalized, signalTime: "manual-test-" + Date.now(), candles: [] }
+    }));
+  };
 
   if (location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
     setStatus("Локальная Ollama не подключена: открой CryptoChart через node dev-server.cjs.");
