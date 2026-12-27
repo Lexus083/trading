@@ -599,7 +599,7 @@
         if (promptView) promptView.textContent = "Модель: " + model + "\nРежим: короткая проверка совместимости, 80 свечей\n\n" + quickPrompt;
         const quickResponse = await retryFetch("/api/ollama", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ model, stream: false, options: { temperature: 0, num_predict: 160, num_ctx: 4096 },
+          body: JSON.stringify({ model, stream: false, think: false, options: { temperature: 0, num_predict: 512, num_ctx: 4096 },
             messages: [{ role: "user", content: quickPrompt, images: [png.slice(png.indexOf(",") + 1)] }] })
         });
         const quickRawResponse = await quickResponse.text();
@@ -659,8 +659,8 @@
       const overviewImage = png.slice(png.indexOf(",") + 1);
       const overviewNarrativeResponse = await retryFetch("/api/ollama", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: model, stream: false,
-          options: { temperature: 0, num_predict: 420, num_ctx: 8192 },
+        body: JSON.stringify({ model: model, stream: false, think: false,
+          options: { temperature: 0, num_predict: 700, num_ctx: 8192 },
           messages: [{ role: "user", content: overviewNarrativePrompt, images: [overviewImage] }] })
       });
       const overviewRawResponse = await overviewNarrativeResponse.text();
@@ -810,8 +810,8 @@
         try {
           const detailNarrativeResponse = await retryFetch("/api/ollama", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ model: model, stream: false,
-              options: { temperature: 0, num_predict: 420, num_ctx: 8192 },
+            body: JSON.stringify({ model: model, stream: false, think: false,
+              options: { temperature: 0, num_predict: 700, num_ctx: 8192 },
               messages: [{ role: "user", content: detailNarrativePrompt, images: [imageBase64] }] })
           });
           const detailNarrativeData = await detailNarrativeResponse.json().catch(() => ({}));
@@ -834,8 +834,8 @@
           setStatus("Этап 2Б/3 · классификация участка " + (index + 1) + "/" + uniqueWindows.length + "…");
           const detailResponse = await retryFetch("/api/ollama", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ model: model, stream: false, format: "json",
-              options: { temperature: 0, num_predict: 650, num_ctx: 8192 },
+            body: JSON.stringify({ model: model, stream: false, think: false, format: "json",
+              options: { temperature: 0, num_predict: 1200, num_ctx: 8192 },
               messages: [{ role: "user", content: detailPrompt, images: buildVisionImages(imageBase64, referenceImages) }] })
           });
           const detailData = await detailResponse.json().catch(() => ({}));
@@ -854,7 +854,7 @@
             const focusedRetryPrompt = "Повторно проанализируй приложенный график этого участка. Предыдущий ответ был пустым или не содержал фактических наблюдений. Не повторяй его. Ответ только на русском. Сначала перечисли минимум 3 РАЗНЫХ наблюдаемых факта: локальный диапазон свечей, движение цены и приблизительная ценовая область. Затем оцени каждую категорию отдельно: тренд, повторные отдельные подходы, проторговка у уровня, импульс, ложный пробой, ретест, ступенчатое движение, диапазон. Для каждой верни status detected/not_detected/insufficient_data и краткое evidence. Не называй отсутствие данных отсутствием формации. Не выдумывай цену, номера свечей или события. Если факт невозможно определить, укажи insufficient_data. Если категория detected, добавь formation с локальными номерами свечей и конкретным обоснованием. Горизонтальные линии добавляй только для читаемых ценовых уровней с точными локальными номерами свечей. JSON: {window,observations,category_checks,formations,line_annotations,unclear_observations}." + visualReferenceRules;
             const focusedResponse = await retryFetch("/api/ollama", {
               method: "POST", headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ model: model, stream: false, format: "json",
+              body: JSON.stringify({ model: model, stream: false, think: false, format: "json",
                 options: { temperature: 0, num_predict: 1800, num_ctx: 8192 },
                 messages: [{ role: "user", content: focusedRetryPrompt, images: buildVisionImages(imageBase64, referenceImages) }] })
             });
