@@ -148,12 +148,11 @@
       if (!data.ok || !Array.isArray(data.files)) throw new Error("Некорректный список эталонов.");
       const validFiles = data.files
         .filter(file => typeof file.base64 === "string" && file.base64.length && typeof file.name === "string");
-      if (quickTest) {
-        const symbolPrefix = String(symbol || "").toUpperCase() + "_";
-        const matching = validFiles.filter(file => file.name.toUpperCase().startsWith(symbolPrefix));
-        return matching.slice(0, 1);
-      }
-      return validFiles.slice(0, 12);
+      // Use only the matching ticker's reference. Sending the entire reference library
+      // overwhelms the small local vision model's context window.
+      const symbolPrefix = String(symbol || "").toUpperCase() + "_";
+      const matching = validFiles.filter(file => file.name.toUpperCase().startsWith(symbolPrefix));
+      return matching.slice(0, quickTest ? 1 : 1);
     } catch (error) {
       console.warn("[CryptoChart Ollama] Не удалось загрузить визуальные эталоны:", error);
       return [];
@@ -604,7 +603,7 @@
         ? "Перед текущим графиком приложены " + referenceImages.length + " визуальных эталонов: " + referenceImages.map((file, index) => (index + 1) + ") " + file.name).join("; ") + ". Последнее изображение — чистый график для анализа. Используй эталоны для понимания визуальных признаков, но не переноси их уровни, цены и события на текущий график. "
         : "Визуальные эталоны не найдены; анализируй только текущий график. ";
       if (signal.quickVisionTest) {
-        const quickPrompt = referenceImageSummary + "Последнее приложенное изображение — текущий чистый график " + signal.symbol + " на 1H, перед ним — эталоны. Определи, какие явления из эталонов действительно видны на текущем графике. Отдельно проверь: ложный пробой (выход за уровень и возврат), многократные подходы (новый подход только после отхода не менее 2% и возврата), проторговку возле уровня. Эти признаки могут одновременно присутствовать на одном графике. Не считай стрелки или рамки самостоятельным доказательством; сопоставь структуру свечей. Не выдумывай уровни и цены. Если участок не виден или данных недостаточно, прямо укажи это. Ответ на русском, кратко и по фактам.";
+        const quickPrompt = referenceImageSummary + "Последнее изображение — чистый график " + signal.symbol + " 1H на 500 закрытых свечей; перед ним — один эталон этого же актива. Сравнивай только визуальные признаки, не копируй с эталона разметку и не переноси его уровни на текущий график. Дай проверяемый ответ по трём отдельным пунктам.\n1) ЛОЖНЫЙ ПРОБОЙ: укажи уровень и участок, если виден выход за уровень и возврат на исходную сторону. Отдельно скажи, есть ли подтверждение после возврата. Не называй это ложным пробоем, если выход и возврат не видны.\n2) МНОГОКРАТНЫЕ ПОДХОДЫ: перечисли повторные визиты к одному уровню. Новый визит засчитывай только если между визитами цена отходила от зоны минимум на 2% и затем вернулась. Если отход 2% нельзя уверенно подтвердить по шкале, напиши «не подтверждено», не угадывай число подходов.\n3) ПРОТОРГОВКА: укажи участок бокового движения/сжатия возле уровня и его примерные границы. Резкий импульс вверх или вниз сам по себе не является проторговкой.\nДля каждого пункта укажи: найдено / не найдено / недостаточно данных и краткое визуальное доказательство. Эти явления могут сочетаться, но не подменяют друг друга. Не выдумывай линии, стрелки, рамки, цены или события, которых нет на изображении. Если цену нельзя прочитать, описывай участок относительно левого/правого края и датной шкалы. Ответ на русском.";
         if (promptView) promptView.textContent = "Модель: " + model + "\nРежим: сравнение с визуальными эталонами, 500 закрытых свечей\nЭталонов загружено: " + referenceImages.length + "\n\n" + quickPrompt;
         const quickResponse = await retryFetch("/api/ollama", {
           method: "POST", headers: { "Content-Type": "application/json" },
@@ -631,6 +630,8 @@
           thinkingLength: quickThinking.length,
           requestedOptions: { temperature: 0, num_predict: 512, num_ctx: 4096 },
           requestedThink: false,
+          referenceCount: referenceImages.length,
+          referenceFiles: referenceImages.map(file => file.name),
           responseLength: typeof quickData.response === "string" ? quickData.response.length : null,
           error: quickData.error || null, parseError: quickData._parseError || null,
           rawResponsePreview: quickRawResponse.slice(0, 12000), completedAt: new Date().toISOString()
