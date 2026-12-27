@@ -74,22 +74,45 @@ async function proxyOllama(req, res) {
   console.log(`[Ollama #${requestId}] started after queue wait ${waitMs}ms`);
 
   try {
-    const upstream = await fetch("http://127.0.0.1:11434/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Accept": "application/json" },
-      body: raw,
-      signal: AbortSignal.timeout(600000)
+    // Use node:http rather than global fetch here: Undici's default
+    // headersTimeout is about 300s and can expire during local vision inference,
+    // even when AbortSignal.timeout is set to 600s.
+    const upstreamResult = await new Promise((resolve, reject) => {
+      const upstreamRequest = http.request("http://127.0.0.1:11434/api/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Accept": "application/json",
+          "Content-Length": Buffer.byteLength(raw, "utf8")
+        },
+        timeout: 900000
+      }, upstreamResponse => {
+        const chunks = [];
+        upstreamResponse.on("data", chunk => chunks.push(Buffer.from(chunk)));
+        upstreamResponse.on("end", () => resolve({
+          status: upstreamResponse.statusCode || 502,
+          contentType: upstreamResponse.headers["content-type"] || "application/json",
+          body: Buffer.concat(chunks)
+        }));
+        upstreamResponse.on("error", reject);
+      });
+      upstreamRequest.on("timeout", () => {
+        const timeoutError = new Error("Ollama request timed out after 900000ms of socket inactivity.");
+        timeoutError.code = "OLLAMA_SOCKET_TIMEOUT";
+        upstreamRequest.destroy(timeoutError);
+      });
+      upstreamRequest.on("error", reject);
+      upstreamRequest.end(raw);
     });
-    const body = Buffer.from(await upstream.arrayBuffer());
     const durationMs = Date.now() - startedAt;
-    console.log(`[Ollama #${requestId}] completed HTTP ${upstream.status} in ${durationMs}ms responseBytes=${body.length}`);
+    console.log(`[Ollama #${requestId}] completed HTTP ${upstreamResult.status} in ${durationMs}ms responseBytes=${upstreamResult.body.length}`);
     if (!res.destroyed && !res.writableEnded) {
-      res.writeHead(upstream.status, {
-        "Content-Type": upstream.headers.get("content-type") || "application/json",
+      res.writeHead(upstreamResult.status, {
+        "Content-Type": upstreamResult.contentType,
         "Cache-Control": "no-store",
         "X-CryptoChart-Ollama-Request": String(requestId)
       });
-      res.end(body);
+      res.end(upstreamResult.body);
     } else {
       console.warn(`[Ollama #${requestId}] client disconnected before response delivery; upstream result was not retried.`);
     }
