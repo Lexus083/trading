@@ -536,6 +536,7 @@
   }
 
   async function processSignal(signal) {
+    const model = signal.model || MODEL;
     if (!signal || !signal.symbol) return;
     const key = [signal.symbol, signal.signalTime].join("|");
     if (sent.has(key)) return;
@@ -561,7 +562,7 @@
       archiveDirectory = signal.symbol + "/" + archiveSessionId;
       await saveArchive(signal.symbol, archiveSessionId, [
         { name: "overview.png", encoding: "base64", content: png.slice(png.indexOf(",") + 1) },
-        { name: "metadata.json", content: JSON.stringify({ symbol: signal.symbol, timeframe: TIMEFRAME, model: MODEL, signalTime: signal.signalTime || null, candleCount: candles.length, createdAt: new Date().toISOString() }, null, 2) }
+        { name: "metadata.json", content: JSON.stringify({ symbol: signal.symbol, timeframe: TIMEFRAME, model: model, signalTime: signal.signalTime || null, candleCount: candles.length, createdAt: new Date().toISOString() }, null, 2) }
       ]);
       showImage(png);
       const bytes = Math.round((png.length * 3) / 4);
@@ -570,7 +571,7 @@
         " закрытых часовых свечей · PNG " + (bytes / 1024).toFixed(1) +
         " КБ · белый фон · только OHLC · без объёма и разметки CryptoChart.";
       setStatus("График сформирован · отправка в Ollama…");
-      if (result) result.textContent = "Ожидание ответа " + MODEL + "…";
+      if (result) result.textContent = "Ожидание ответа " + model + "…";
 
       const formatCandleTime = candle => {
         const d = new Date(Number(candle.time) * 1000);
@@ -587,7 +588,7 @@
       const overviewImage = png.slice(png.indexOf(",") + 1);
       const overviewNarrativeResponse = await retryFetch("/api/ollama", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: MODEL, stream: false,
+        body: JSON.stringify({ model: model, stream: false,
           options: { temperature: 0, num_predict: 420, num_ctx: 8192 },
           messages: [{ role: "user", content: overviewNarrativePrompt, images: [overviewImage] }] })
       });
@@ -716,7 +717,7 @@
         try {
           const detailNarrativeResponse = await retryFetch("/api/ollama", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ model: MODEL, stream: false,
+            body: JSON.stringify({ model: model, stream: false,
               options: { temperature: 0, num_predict: 420, num_ctx: 8192 },
               messages: [{ role: "user", content: detailNarrativePrompt, images: [imageBase64] }] })
           });
@@ -739,7 +740,7 @@
           setStatus("Этап 2Б/3 · классификация участка " + (index + 1) + "/" + uniqueWindows.length + "…");
           const detailResponse = await retryFetch("/api/ollama", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ model: MODEL, stream: false, format: "json",
+            body: JSON.stringify({ model: model, stream: false, format: "json",
               options: { temperature: 0, num_predict: 650, num_ctx: 8192 },
               messages: [{ role: "user", content: detailPrompt, images: [imageBase64] }] })
           });
@@ -759,8 +760,8 @@
             const focusedRetryPrompt = "Повторно проанализируй приложенный график этого участка. Предыдущий ответ был пустым или не содержал фактических наблюдений. Не повторяй его. Ответ только на русском. Сначала перечисли минимум 3 РАЗНЫХ наблюдаемых факта: локальный диапазон свечей, движение цены и приблизительная ценовая область. Затем оцени каждую категорию отдельно: тренд, повторные самостоятельные подходы, проторговка у уровня, импульс, ложный пробой, ретест, ступенчатое движение, диапазон. Для каждой верни status detected/not_detected/insufficient_data и краткое evidence. Не называй отсутствие данных отсутствием формации. Не выдумывай цену, номера свечей или события. Если факт невозможно определить, укажи insufficient_data. Если категория detected, добавь formation с локальными номерами свечей и конкретным обоснованием. Горизонтальные линии добавляй только для читаемых ценовых уровней с точными локальными номерами свечей. JSON: {window,observations,category_checks,formations,line_annotations,unclear_observations}." + visualReferenceRules;
             const focusedResponse = await retryFetch("/api/ollama", {
               method: "POST", headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ model: MODEL, stream: false, format: "json",
-                options: { temperature: 0, num_predict: 1800, num_ctx: 12288 },
+              body: JSON.stringify({ model: model, stream: false, format: "json",
+                options: { temperature: 0, num_predict: 1800, num_ctx: 8192 },
                 messages: [{ role: "user", content: focusedRetryPrompt, images: [imageBase64] }] })
             });
             const focusedData = await focusedResponse.json().catch(() => ({}));
@@ -793,8 +794,8 @@
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                model: MODEL, stream: false, format: "json",
-                options: { temperature: 0, num_predict: 1800, num_ctx: 12288 },
+                model: model, stream: false, format: "json",
+                options: { temperature: 0, num_predict: 1800, num_ctx: 8192 },
                 messages: [{ role: "user", content: repairPrompt }]
               })
             });
@@ -884,7 +885,7 @@
         entry.status === "not_processed" || entry.validation === "needs_review");
       if (incompleteSegments.length) {
         const partialSummary = {
-          symbol: signal.symbol, timeframe: TIMEFRAME, model: MODEL, sessionId: archiveSessionId,
+          symbol: signal.symbol, timeframe: TIMEFRAME, model: model, sessionId: archiveSessionId,
           overview, coverage_plan: coveragePlanForArchive,
           detailed_analysis: detailedResults, final_review: null, coverage_complete: false,
           unverified_periods: incompleteSegments.map(entry => ({
@@ -907,8 +908,8 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: MODEL, stream: false, format: "json",
-          options: { temperature: 0, num_predict: 2200, num_ctx: 12288 },
+          model: model, stream: false, format: "json",
+          options: { temperature: 0, num_predict: 2200, num_ctx: 8192 },
           messages: [{ role: "user", content: finalPrompt, images: [png.slice(png.indexOf(",") + 1)] }]
         })
       });
@@ -924,7 +925,7 @@
       }
       await saveArchive(signal.symbol, archiveSessionId, [{ name: "stage-3-final.json", content: JSON.stringify(finalReview, null, 2) }]);
       const archiveSummary = {
-        symbol: signal.symbol, timeframe: TIMEFRAME, model: MODEL, sessionId: archiveSessionId,
+        symbol: signal.symbol, timeframe: TIMEFRAME, model: model, sessionId: archiveSessionId,
         overview, coverage_plan: uniqueWindows.map(w => ({ index: w.index, from_candle: w.from + 1, to_candle: w.to, start_time: w.startTime, end_time: w.endTime })),
         detailed_analysis: detailedResults, final_review: finalReview, completedAt: new Date().toISOString()
       };
@@ -943,7 +944,7 @@
         await saveArchive(signal.symbol, archiveSessionId, [
           { name: "error.json", content: JSON.stringify({ symbol: signal.symbol, error: error.message || String(error), at: new Date().toISOString() }, null, 2) },
           { name: "summary.json", content: JSON.stringify({
-            symbol: signal.symbol, timeframe: TIMEFRAME, model: MODEL, sessionId: archiveSessionId,
+            symbol: signal.symbol, timeframe: TIMEFRAME, model: model, sessionId: archiveSessionId,
             overview: overviewForArchive, coverage_plan: coveragePlanForArchive,
             detailed_analysis: detailedResultsForArchive, final_review: null,
             coverage_complete: false, final_review_error: error.message || String(error),
@@ -983,11 +984,15 @@
     void processSignal(signal);
   });
 
-  window.testOllamaVision = symbol => {
+  window.testOllamaVision = (symbol, model) => {
     const normalized = String(symbol || "ADAUSDT").trim().toUpperCase();
     if (!/^[A-Z0-9]{3,30}$/.test(normalized)) throw new Error("Некорректный символ.");
+    const selectedModel = model || MODEL;
+    if (!["qwen3-vl:4b-instruct", "qwen3-vl:8b"].includes(selectedModel)) {
+      throw new Error("Поддерживаются только qwen3-vl:4b-instruct и qwen3-vl:8b.");
+    }
     window.dispatchEvent(new CustomEvent("cryptochart:ollama-confirmed-entry", {
-      detail: { symbol: normalized, signalTime: "manual-test-" + Date.now(), candles: [] }
+      detail: { symbol: normalized, model: selectedModel, signalTime: "manual-test-" + Date.now(), candles: [] }
     }));
   };
 
