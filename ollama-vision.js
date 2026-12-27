@@ -642,7 +642,7 @@
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: model, stream: false,
           options: { temperature: 0, num_predict: 420, num_ctx: 8192 },
-          messages: [{ role: "user", content: overviewNarrativePrompt, images: buildVisionImages(overviewImage, referenceImages) }] })
+          messages: [{ role: "user", content: overviewNarrativePrompt, images: [overviewImage] }] })
       });
       const overviewNarrativeData = await overviewNarrativeResponse.json().catch(() => ({}));
       if (!overviewNarrativeResponse.ok) throw new Error([overviewNarrativeData.error, overviewNarrativeData.detail].filter(Boolean).join(" | ") || ("Stage 1 HTTP " + overviewNarrativeResponse.status));
@@ -771,7 +771,7 @@
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ model: model, stream: false,
               options: { temperature: 0, num_predict: 420, num_ctx: 8192 },
-              messages: [{ role: "user", content: detailNarrativePrompt, images: buildVisionImages(imageBase64, referenceImages) }] })
+              messages: [{ role: "user", content: detailNarrativePrompt, images: [imageBase64] }] })
           });
           const detailNarrativeData = await detailNarrativeResponse.json().catch(() => ({}));
           if (!detailNarrativeResponse.ok) throw new Error([detailNarrativeData.error, detailNarrativeData.detail].filter(Boolean).join(" | ") || ("Stage 2A HTTP " + detailNarrativeResponse.status));
@@ -962,7 +962,7 @@
         body: JSON.stringify({
           model: model, stream: false, format: "json",
           options: { temperature: 0, num_predict: 2200, num_ctx: 8192 },
-          messages: [{ role: "user", content: finalPrompt, images: buildVisionImages(png.slice(png.indexOf(",") + 1), referenceImages) }]
+          messages: [{ role: "user", content: finalPrompt, images: [png.slice(png.indexOf(",") + 1)] }]
         })
       });
       const finalData = await finalResponse.json().catch(() => ({}));
