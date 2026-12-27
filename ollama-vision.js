@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const MODEL = "qwen3-vl:4b-instruct";
+  const MODEL = "lfm3-vl:2b";
   const TIMEFRAME = "1h";
   const TARGET_CANDLES = 500;
   const sent = new Set();
