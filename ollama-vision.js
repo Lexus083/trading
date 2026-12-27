@@ -602,13 +602,32 @@
           body: JSON.stringify({ model, stream: false, options: { temperature: 0, num_predict: 160, num_ctx: 4096 },
             messages: [{ role: "user", content: quickPrompt, images: [png.slice(png.indexOf(",") + 1)] }] })
         });
-        const quickData = await quickResponse.json().catch(() => ({}));
-        if (!quickResponse.ok) throw new Error([quickData.error, quickData.detail].filter(Boolean).join(" | ") || ("Quick vision test HTTP " + quickResponse.status));
-        const quickText = quickData.message?.content || quickData.response || "";
+        const quickRawResponse = await quickResponse.text();
+        let quickData = {};
+        try { quickData = JSON.parse(quickRawResponse || "{}"); }
+        catch (parseError) { quickData = { _parseError: parseError.message }; }
+        const quickMessage = quickData.message && typeof quickData.message === "object" ? quickData.message : {};
+        const quickText = [quickMessage.content, quickData.response, quickMessage.thinking]
+          .find(value => typeof value === "string" && value.trim()) || "";
+        const quickDiagnostics = {
+          stage: "quick-vision-test", model, symbol: signal.symbol, candleCount: candles.length,
+          httpStatus: quickResponse.status, responseBytes: new TextEncoder().encode(quickRawResponse).length,
+          topLevelKeys: Object.keys(quickData), messageKeys: Object.keys(quickMessage),
+          done: quickData.done ?? null, done_reason: quickData.done_reason ?? null,
+          total_duration: quickData.total_duration ?? null, load_duration: quickData.load_duration ?? null,
+          prompt_eval_count: quickData.prompt_eval_count ?? null, eval_count: quickData.eval_count ?? null,
+          contentLength: typeof quickMessage.content === "string" ? quickMessage.content.length : null,
+          thinkingLength: typeof quickMessage.thinking === "string" ? quickMessage.thinking.length : null,
+          responseLength: typeof quickData.response === "string" ? quickData.response.length : null,
+          error: quickData.error || null, parseError: quickData._parseError || null,
+          rawResponsePreview: quickRawResponse.slice(0, 12000), completedAt: new Date().toISOString()
+        };
         await saveArchive(signal.symbol, archiveSessionId, [
           { name: "quick-test-response.txt", content: quickText || "[empty response]" },
-          { name: "quick-test.json", content: JSON.stringify({ model, symbol: signal.symbol, candleCount: candles.length, responseLength: quickText.length, completedAt: new Date().toISOString() }, null, 2) }
+          { name: "quick-test.json", content: JSON.stringify({ model, symbol: signal.symbol, candleCount: candles.length, responseLength: quickText.length, completedAt: new Date().toISOString() }, null, 2) },
+          { name: "quick-test-diagnostic.json", content: JSON.stringify(quickDiagnostics, null, 2) }
         ]);
+        if (!quickResponse.ok) throw new Error([quickData.error, quickData.detail].filter(Boolean).join(" | ") || ("Quick vision test HTTP " + quickResponse.status));
         if (result) result.textContent = quickText || "[Модель вернула пустой ответ]";
         setStatus("Короткий тест завершён · " + model + " · " + candles.length + " свечей · " + quickText.length + " символов · архив: " + archiveDirectory);
         return;
