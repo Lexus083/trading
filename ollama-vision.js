@@ -651,10 +651,6 @@
         const guideForStage2 = guideAccepted
           ? referenceGuide
           : "ПАМЯТКА ЭТАПА 1 ОТКЛОНЕНА АВТОПРОВЕРКОЙ: она содержит конкретные детали изображения вместо абстрактных правил. Не используй её. Руководствуйся только формальными определениями CryptoChart ниже.";
-        
-        } else {
-          referenceGuide = "Эталон для " + signal.symbol + " не найден. Используй только формальные правила ниже; визуальное обучение по изображению пропущено.";
-        }
 
         // Stage 2: only the clean 500-candle target image is attached.
         // The reference image is never sent together with the target image.
