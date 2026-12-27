@@ -629,35 +629,7 @@
           ].filter(Boolean)
         };
       };
-      let overviewCheck = overviewQuality(overview);
-      if (!overviewCheck.ok) {
-        setStatus("Этап 1/3 · повторный запрос: первичный обзор недостаточно содержательный…");
-        const overviewRetryPrompt = overviewPrompt + " Предыдущий ответ не прошёл проверку: " + overviewCheck.problems.join(" ") +
-          " Повтори анализ изображения, не копируй прежние формулировки. Нужны минимум три самостоятельных участка графика с различающимся содержанием. Не заполняй поля одинаковыми диапазонами.";
-        const retryResponse = await retryFetch("/api/ollama", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ model: MODEL, stream: false, format: "json",
-            options: { temperature: 0, num_predict: 650, num_ctx: 8192 },
-            messages: [{ role: "user", content: overviewRetryPrompt, images: [png.slice(png.indexOf(",") + 1)] }] })
-        });
-        const retryData = await retryResponse.json().catch(() => ({}));
-        if (!retryResponse.ok) throw new Error("Повтор Stage 1 HTTP " + retryResponse.status);
-        const retryText = retryData.message?.content || retryData.response || "";
-        if (retryText) {
-          try {
-            const retryOverview = JSON.parse(retryText);
-            const retryCheck = overviewQuality(retryOverview);
-            if (retryCheck.ok) {
-              overview = retryOverview;
-              overviewCheck = retryCheck;
-            } else {
-              overviewCheck = retryCheck;
-              overview.retry_problems = retryCheck.problems;
-              overview.retry_response = retryOverview;
-            }
-          } catch { overview.retry_raw_response = retryText; }
-        }
-      }
+      const overviewCheck = overviewQuality(overview);
       overview._quality = overviewCheck.ok ? "passed" : "needs_review";
       overview._quality_problems = overviewCheck.problems;
       overviewForArchive = overview;
