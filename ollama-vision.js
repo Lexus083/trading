@@ -635,13 +635,15 @@
       overviewForArchive = overview;
       await saveArchive(signal.symbol, archiveSessionId, [{ name: "stage-1.json", content: JSON.stringify(overview, null, 2) }]);
 
-      // Five deterministic, overlapping windows cover the complete candle history.
-      const segmentCount = 5;
-      const windowSize = Math.min(candles.length, Math.ceil(candles.length / segmentCount) + 24);
-      const maxStart = Math.max(0, candles.length - windowSize);
+      // Analyze the complete candle history as one continuous chart.
+      // No segmentation: repeated levels, approaches and false-breakout attempts
+      // must be judged in their full historical context.
+      const segmentCount = 1;
+      const windowSize = candles.length;
+      const maxStart = 0;
       const coverageWindows = Array.from({ length: segmentCount }, (_, index) => {
-        const from = Math.round(maxStart * index / (segmentCount - 1));
-        const to = Math.min(candles.length, from + windowSize);
+        const from = 0;
+        const to = candles.length;
         return {
           index: index + 1,
           from,
@@ -671,7 +673,7 @@
         content: JSON.stringify({
           totalCandles: candles.length,
           segmentCount: uniqueWindows.length,
-          overlapCandles: "Окна перекрываются; итоговые формации будут объединяться на финальном этапе.",
+          overlapCandles: "История анализируется целиком одним непрерывным окном; сегментация отключена.",
           windows: uniqueWindows.map(w => ({ index: w.index, from_candle: w.from + 1, to_candle: w.to, start_time: w.startTime, end_time: w.endTime, candle_count: w.candles.length })),
           uncoveredRanges
         }, null, 2)
@@ -857,9 +859,9 @@
         }, null, 2);
       }
 
-      // Show all segment results immediately; the final pass may still fail independently.
+      // Show the single full-history result immediately; the final pass may still fail independently.
       renderVisualFindings(png, overview, detailedResults, zoomImages, zoomCandlesMeta, null, candles.length, candles);
-      // Final whole-chart pass: reconcile findings from all segments, deduplicate overlaps and restore global context.
+      // Final whole-chart pass: independently reconcile the findings against the complete chart.
       setStatus("Этап 3/3 · повторный анализ всего графика с учётом всех участков…");
       const compactFindings = detailedResults.map(entry => {
         if (!entry.analysis) return {
