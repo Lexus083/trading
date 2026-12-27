@@ -26,11 +26,17 @@ const MIME = {
   ".woff2": "font/woff2"
 };
 
+// Ollama is a single local model runner. Serialize requests to avoid overlapping
+// image generations exhausting runner/RAM resources during the multi-pass analysis.
+let ollamaQueue = Promise.resolve();
+let ollamaRequestSequence = 0;
+let ollamaActiveRequest = null;
+
 async function proxyOllama(req, res) {
   let raw = "";
   for await (const chunk of req) {
     raw += chunk.toString("utf8");
-    if (raw.length > 20 * 1024 * 1024) {
+    if (Buffer.byteLength(raw, "utf8") > 20 * 1024 * 1024) {
       res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" });
       res.end(JSON.stringify({ error: "Ollama request is too large." }));
       return;
@@ -48,25 +54,61 @@ async function proxyOllama(req, res) {
     res.end(JSON.stringify({ error: "A messages array is required." }));
     return;
   }
+
+  const requestId = ++ollamaRequestSequence;
+  const model = String(payload.model || "unspecified");
+  const imageCount = payload.messages.reduce((count, message) =>
+    count + (Array.isArray(message?.images) ? message.images.length : 0), 0);
+  const requestBytes = Buffer.byteLength(raw, "utf8");
+  const queuedAt = Date.now();
+  console.log(`[Ollama #${requestId}] queued model=${model} images=${imageCount} bytes=${requestBytes}`);
+
+  let releaseQueue;
+  const previous = ollamaQueue;
+  ollamaQueue = new Promise(resolve => { releaseQueue = resolve; });
+  await previous;
+
+  const startedAt = Date.now();
+  const waitMs = startedAt - queuedAt;
+  ollamaActiveRequest = { requestId, model, startedAt };
+  console.log(`[Ollama #${requestId}] started after queue wait ${waitMs}ms`);
+
   try {
     const upstream = await fetch("http://127.0.0.1:11434/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json", "Accept": "application/json" },
-      body: JSON.stringify(payload),
+      body: raw,
       signal: AbortSignal.timeout(600000)
     });
     const body = Buffer.from(await upstream.arrayBuffer());
-    res.writeHead(upstream.status, {
-      "Content-Type": upstream.headers.get("content-type") || "application/json",
-      "Cache-Control": "no-store"
-    });
-    res.end(body);
+    const durationMs = Date.now() - startedAt;
+    console.log(`[Ollama #${requestId}] completed HTTP ${upstream.status} in ${durationMs}ms responseBytes=${body.length}`);
+    if (!res.destroyed && !res.writableEnded) {
+      res.writeHead(upstream.status, {
+        "Content-Type": upstream.headers.get("content-type") || "application/json",
+        "Cache-Control": "no-store",
+        "X-CryptoChart-Ollama-Request": String(requestId)
+      });
+      res.end(body);
+    } else {
+      console.warn(`[Ollama #${requestId}] client disconnected before response delivery; upstream result was not retried.`);
+    }
   } catch (error) {
-    res.writeHead(502, { "Content-Type": "application/json; charset=utf-8" });
-    res.end(JSON.stringify({
-      error: "Не удалось подключиться к Ollama на http://127.0.0.1:11434.",
-      detail: error.message
-    }));
+    const durationMs = Date.now() - startedAt;
+    console.error(`[Ollama #${requestId}] FAILED after ${durationMs}ms code=${error.cause?.code || "n/a"} name=${error.name} message=${error.message}`);
+    if (!res.destroyed && !res.writableEnded) {
+      res.writeHead(502, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({
+        error: "Ошибка запроса к локальной Ollama.",
+        detail: error.message,
+        code: error.cause?.code || null,
+        requestId,
+        durationMs
+      }));
+    }
+  } finally {
+    ollamaActiveRequest = null;
+    releaseQueue();
   }
 }
 
