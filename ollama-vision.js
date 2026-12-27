@@ -140,15 +140,20 @@
     throw new Error("Недостаточно закрытых часовых свечей: " + candles.length);
   }
 
-  async function loadVisualReferences() {
+  async function loadVisualReferences(symbol, quickTest = false) {
     try {
       const response = await fetch("/api/ollama/references", { cache: "no-store" });
       if (!response.ok) throw new Error("HTTP " + response.status);
       const data = await response.json();
       if (!data.ok || !Array.isArray(data.files)) throw new Error("Некорректный список эталонов.");
-      return data.files
-        .filter(file => typeof file.base64 === "string" && file.base64.length && typeof file.name === "string")
-        .slice(0, 12);
+      const validFiles = data.files
+        .filter(file => typeof file.base64 === "string" && file.base64.length && typeof file.name === "string");
+      if (quickTest) {
+        const symbolPrefix = String(symbol || "").toUpperCase() + "_";
+        const matching = validFiles.filter(file => file.name.toUpperCase().startsWith(symbolPrefix));
+        return matching.slice(0, 1);
+      }
+      return validFiles.slice(0, 12);
     } catch (error) {
       console.warn("[CryptoChart Ollama] Не удалось загрузить визуальные эталоны:", error);
       return [];
@@ -594,7 +599,7 @@
       setStatus("Проверка совместимости · отправка короткого графика в Ollama…");
       if (result) result.textContent = "Проверка изображения моделью " + model + "…";
 
-      const referenceImages = await loadVisualReferences();
+      const referenceImages = await loadVisualReferences(signal.symbol, Boolean(signal.quickVisionTest));
       const referenceImageSummary = referenceImages.length
         ? "Перед текущим графиком приложены " + referenceImages.length + " визуальных эталонов: " + referenceImages.map((file, index) => (index + 1) + ") " + file.name).join("; ") + ". Последнее изображение — чистый график для анализа. Используй эталоны для понимания визуальных признаков, но не переноси их уровни, цены и события на текущий график. "
         : "Визуальные эталоны не найдены; анализируй только текущий график. ";
