@@ -115,7 +115,7 @@
 
   async function loadVisionHistory(symbol, fallbackCandles, requestedLimit = TARGET_CANDLES) {
     const query = "/api/binance/fapi/v1/klines?symbol=" +
-      encodeURIComponent(symbol) + "&interval=1h&limit=" + requestedLimit;
+      encodeURIComponent(symbol) + "&interval=1h&limit=" + Math.min(requestedLimit + 1, 1500);
     const response = await fetch(query, { method: "GET", cache: "no-store" });
     if (!response.ok) throw new Error("Binance history HTTP " + response.status);
     const raw = await response.json();
@@ -571,7 +571,7 @@
     let host = null;
     let chart = null;
     try {
-      const candles = await loadVisionHistory(signal.symbol, signal.candles, signal.quickVisionTest ? 80 : TARGET_CANDLES);
+      const candles = await loadVisionHistory(signal.symbol, signal.candles, signal.quickVisionTest ? 500 : TARGET_CANDLES);
       const createdChart = createCleanChart(candles);
       host = createdChart.host;
       chart = createdChart.chart;
@@ -596,7 +596,7 @@
 
       if (signal.quickVisionTest) {
         const quickPrompt = "Посмотри на приложенный график свечей. Кратко опиши только видимую структуру: направление движения, один заметный импульс и одну область бокового движения. Если не можешь разобрать график, прямо скажи об этом. Ответ на русском, 2–4 предложения.";
-        if (promptView) promptView.textContent = "Модель: " + model + "\nРежим: короткая проверка совместимости, 80 свечей\n\n" + quickPrompt;
+        if (promptView) promptView.textContent = "Модель: " + model + "\nРежим: короткая проверка совместимости, 500 закрытых свечей\n\n" + quickPrompt;
         const quickResponse = await retryFetch("/api/ollama", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ model, stream: false, think: false, options: { temperature: 0, num_predict: 512, num_ctx: 4096 },
@@ -629,7 +629,7 @@
         await saveArchive(signal.symbol, archiveSessionId, [
           { name: "quick-test-response.txt", content: quickText || "[empty user-facing response]" },
           { name: "quick-test-thinking.txt", content: quickThinking || "[no thinking field]" },
-          { name: "quick-test.json", content: JSON.stringify({ model, symbol: signal.symbol, candleCount: candles.length, responseLength: quickText.length, thinkingLength: quickThinking.length, requestedNumPredict: 512, requestedThink: false, completedAt: new Date().toISOString() }, null, 2) },
+          { name: "quick-test.json", content: JSON.stringify({ model, symbol: signal.symbol, candleCount: candles.length, responseLength: quickText.length, thinkingLength: quickThinking.length, requestedCandleCount: 500, requestedNumPredict: 512, requestedThink: false, completedAt: new Date().toISOString() }, null, 2) },
           { name: "quick-test-diagnostic.json", content: JSON.stringify(quickDiagnostics, null, 2) }
         ]);
         if (!quickResponse.ok) throw new Error([quickData.error, quickData.detail].filter(Boolean).join(" | ") || ("Quick vision test HTTP " + quickResponse.status));
