@@ -990,8 +990,8 @@
     const normalized = String(symbol || "ADAUSDT").trim().toUpperCase();
     if (!/^[A-Z0-9]{3,30}$/.test(normalized)) throw new Error("Некорректный символ.");
     const selectedModel = model || MODEL;
-    if (!["qwen3-vl:4b-instruct", "qwen3-vl:8b"].includes(selectedModel)) {
-      throw new Error("Поддерживаются только qwen3-vl:4b-instruct и qwen3-vl:8b.");
+    if (!["qwen3-vl:4b-instruct", "qwen3-vl:8b", "qwen2.5vl:3b"].includes(selectedModel)) {
+      throw new Error("Поддерживаются qwen3-vl:4b-instruct, qwen3-vl:8b и qwen2.5vl:3b.");
     }
     window.dispatchEvent(new CustomEvent("cryptochart:ollama-confirmed-entry", {
       detail: { symbol: normalized, model: selectedModel, signalTime: "manual-test-" + Date.now(), candles: [] }
