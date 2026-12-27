@@ -607,8 +607,10 @@
         try { quickData = JSON.parse(quickRawResponse || "{}"); }
         catch (parseError) { quickData = { _parseError: parseError.message }; }
         const quickMessage = quickData.message && typeof quickData.message === "object" ? quickData.message : {};
-        const quickText = [quickMessage.content, quickData.response, quickMessage.thinking]
+        // Never present internal reasoning as the model's user-facing answer.
+        const quickText = [quickMessage.content, quickData.response]
           .find(value => typeof value === "string" && value.trim()) || "";
+        const quickThinking = typeof quickMessage.thinking === "string" ? quickMessage.thinking : "";
         const quickDiagnostics = {
           stage: "quick-vision-test", model, symbol: signal.symbol, candleCount: candles.length,
           httpStatus: quickResponse.status, responseBytes: new TextEncoder().encode(quickRawResponse).length,
@@ -617,14 +619,17 @@
           total_duration: quickData.total_duration ?? null, load_duration: quickData.load_duration ?? null,
           prompt_eval_count: quickData.prompt_eval_count ?? null, eval_count: quickData.eval_count ?? null,
           contentLength: typeof quickMessage.content === "string" ? quickMessage.content.length : null,
-          thinkingLength: typeof quickMessage.thinking === "string" ? quickMessage.thinking.length : null,
+          thinkingLength: quickThinking.length,
+          requestedOptions: { temperature: 0, num_predict: 512, num_ctx: 4096 },
+          requestedThink: false,
           responseLength: typeof quickData.response === "string" ? quickData.response.length : null,
           error: quickData.error || null, parseError: quickData._parseError || null,
           rawResponsePreview: quickRawResponse.slice(0, 12000), completedAt: new Date().toISOString()
         };
         await saveArchive(signal.symbol, archiveSessionId, [
-          { name: "quick-test-response.txt", content: quickText || "[empty response]" },
-          { name: "quick-test.json", content: JSON.stringify({ model, symbol: signal.symbol, candleCount: candles.length, responseLength: quickText.length, completedAt: new Date().toISOString() }, null, 2) },
+          { name: "quick-test-response.txt", content: quickText || "[empty user-facing response]" },
+          { name: "quick-test-thinking.txt", content: quickThinking || "[no thinking field]" },
+          { name: "quick-test.json", content: JSON.stringify({ model, symbol: signal.symbol, candleCount: candles.length, responseLength: quickText.length, thinkingLength: quickThinking.length, requestedNumPredict: 512, requestedThink: false, completedAt: new Date().toISOString() }, null, 2) },
           { name: "quick-test-diagnostic.json", content: JSON.stringify(quickDiagnostics, null, 2) }
         ]);
         if (!quickResponse.ok) throw new Error([quickData.error, quickData.detail].filter(Boolean).join(" | ") || ("Quick vision test HTTP " + quickResponse.status));
