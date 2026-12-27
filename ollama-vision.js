@@ -112,9 +112,9 @@
     return { host, chart };
   }
 
-  async function loadVisionHistory(symbol, fallbackCandles) {
+  async function loadVisionHistory(symbol, fallbackCandles, requestedLimit = TARGET_CANDLES) {
     const query = "/api/binance/fapi/v1/klines?symbol=" +
-      encodeURIComponent(symbol) + "&interval=1h&limit=" + TARGET_CANDLES;
+      encodeURIComponent(symbol) + "&interval=1h&limit=" + requestedLimit;
     const response = await fetch(query, { method: "GET", cache: "no-store" });
     if (!response.ok) throw new Error("Binance history HTTP " + response.status);
     const raw = await response.json();
@@ -132,9 +132,9 @@
       .filter(c => Number.isFinite(c.time) &&
         [c.open, c.high, c.low, c.close].every(v => Number.isFinite(v) && v > 0))
       .sort((a, b) => a.time - b.time);
-    if (candles.length >= 30) return candles.slice(-TARGET_CANDLES);
+    if (candles.length >= 30) return candles.slice(-requestedLimit);
     if (Array.isArray(fallbackCandles) && fallbackCandles.length >= 30) {
-      return fallbackCandles.slice(-TARGET_CANDLES);
+      return fallbackCandles.slice(-requestedLimit);
     }
     throw new Error("Недостаточно закрытых часовых свечей: " + candles.length);
   }
@@ -550,7 +550,7 @@
     let host = null;
     let chart = null;
     try {
-      const candles = await loadVisionHistory(signal.symbol, signal.candles);
+      const candles = await loadVisionHistory(signal.symbol, signal.candles, signal.quickVisionTest ? 80 : TARGET_CANDLES);
       const createdChart = createCleanChart(candles);
       host = createdChart.host;
       chart = createdChart.chart;
@@ -570,8 +570,27 @@
         signal.symbol + " · " + TIMEFRAME + " · " + candles.length +
         " закрытых часовых свечей · PNG " + (bytes / 1024).toFixed(1) +
         " КБ · белый фон · только OHLC · без объёма и разметки CryptoChart.";
-      setStatus("График сформирован · отправка в Ollama…");
-      if (result) result.textContent = "Ожидание ответа " + model + "…";
+      setStatus("Проверка совместимости · отправка короткого графика в Ollama…");
+      if (result) result.textContent = "Проверка изображения моделью " + model + "…";
+
+      if (signal.quickVisionTest) {
+        const quickPrompt = "Посмотри на приложенный график свечей. Кратко опиши только видимую структуру: направление движения, один заметный импульс и одну область бокового движения. Если не можешь разобрать график, прямо скажи об этом. Ответ на русском, 2–4 предложения.";
+        const quickResponse = await retryFetch("/api/ollama", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model, stream: false, options: { temperature: 0, num_predict: 160, num_ctx: 4096 },
+            messages: [{ role: "user", content: quickPrompt, images: [png.slice(png.indexOf(",") + 1)] }] })
+        });
+        const quickData = await quickResponse.json().catch(() => ({}));
+        if (!quickResponse.ok) throw new Error([quickData.error, quickData.detail].filter(Boolean).join(" | ") || ("Quick vision test HTTP " + quickResponse.status));
+        const quickText = quickData.message?.content || quickData.response || "";
+        await saveArchive(signal.symbol, archiveSessionId, [
+          { name: "quick-test-response.txt", content: quickText || "[empty response]" },
+          { name: "quick-test.json", content: JSON.stringify({ model, symbol: signal.symbol, candleCount: candles.length, responseLength: quickText.length, completedAt: new Date().toISOString() }, null, 2) }
+        ]);
+        if (result) result.textContent = quickText || "[Модель вернула пустой ответ]";
+        setStatus("Короткий тест завершён · " + model + " · " + candles.length + " свечей · " + quickText.length + " символов · архив: " + archiveDirectory);
+        return;
+      }
 
       const formatCandleTime = candle => {
         const d = new Date(Number(candle.time) * 1000);
@@ -994,7 +1013,7 @@
       throw new Error("Поддерживаются qwen3-vl:4b-instruct, qwen3-vl:8b, lfm3-vl:2b и gemma3:4b.");
     }
     window.dispatchEvent(new CustomEvent("cryptochart:ollama-confirmed-entry", {
-      detail: { symbol: normalized, model: selectedModel, signalTime: "manual-test-" + Date.now(), candles: [] }
+      detail: { symbol: normalized, model: selectedModel, quickVisionTest: true, signalTime: "quick-test-" + Date.now(), candles: [] }
     }));
   };
 
