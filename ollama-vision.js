@@ -647,7 +647,8 @@
       const overviewNarrativeData = await overviewNarrativeResponse.json().catch(() => ({}));
       if (!overviewNarrativeResponse.ok) throw new Error([overviewNarrativeData.error, overviewNarrativeData.detail].filter(Boolean).join(" | ") || ("Stage 1 HTTP " + overviewNarrativeResponse.status));
       const overviewNarrative = overviewNarrativeData.message?.content || overviewNarrativeData.response || "";
-      if (overviewNarrative.trim().length < 80) throw new Error("Stage 1: слишком короткое визуальное описание графика.");
+      if (!overviewNarrative.trim()) throw new Error("Stage 1: Ollama вернула пустое визуальное описание графика.");
+      if (overviewNarrative.trim().length < 80) console.warn("[CryptoChart Ollama] Stage 1 returned a short description; continuing to image-based classification.", overviewNarrative);
       await saveArchive(signal.symbol, archiveSessionId, [{ name: "stage-1-visual.txt", content: overviewNarrative }]);
 
       // Structuring the narrative is deterministic; do not spend another slow vision-model call.
@@ -776,7 +777,8 @@
           const detailNarrativeData = await detailNarrativeResponse.json().catch(() => ({}));
           if (!detailNarrativeResponse.ok) throw new Error([detailNarrativeData.error, detailNarrativeData.detail].filter(Boolean).join(" | ") || ("Stage 2A HTTP " + detailNarrativeResponse.status));
           const detailNarrative = detailNarrativeData.message?.content || detailNarrativeData.response || "";
-          if (detailNarrative.trim().length < 100) throw new Error("Stage 2A: слишком короткое визуальное описание участка.");
+          if (!detailNarrative.trim()) throw new Error("Stage 2A: Ollama вернула пустое описание участка.");
+          if (detailNarrative.trim().length < 100) console.warn("[CryptoChart Ollama] Stage 2A returned a short description; continuing to structured image analysis.", detailNarrative);
           await saveArchive(signal.symbol, archiveSessionId, [{
             name: "region-" + String(windowInfo.index).padStart(2, "0") + "-visual.txt",
             content: detailNarrative
