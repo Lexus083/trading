@@ -140,6 +140,26 @@
     throw new Error("Недостаточно закрытых часовых свечей: " + candles.length);
   }
 
+  async function loadVisualReferences() {
+    try {
+      const response = await fetch("/api/ollama/references", { cache: "no-store" });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const data = await response.json();
+      if (!data.ok || !Array.isArray(data.files)) throw new Error("Некорректный список эталонов.");
+      return data.files
+        .filter(file => typeof file.base64 === "string" && file.base64.length && typeof file.name === "string")
+        .slice(0, 12);
+    } catch (error) {
+      console.warn("[CryptoChart Ollama] Не удалось загрузить визуальные эталоны:", error);
+      return [];
+    }
+  }
+
+  function buildVisionImages(targetImage, references) {
+    // Reference images are always first; the current clean chart is always last.
+    return [...references.map(file => file.base64), targetImage];
+  }
+
   function normalizeAndValidateAnalysis(analysis, cropCandles, sourceWindow) {
     const problems = [];
     if (!analysis || typeof analysis !== "object" || Array.isArray(analysis)) {
@@ -600,7 +620,11 @@
         return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " +
           pad(d.getHours()) + ":" + pad(d.getMinutes());
       };
-      const visualReferenceRules = " ПРАВИЛА АНАЛИЗА — СТРОГО СЛЕДУЙ ОПРЕДЕЛЕНИЯМ. Примеры ниже даны только текстом: ты не видел графики этих активов. Используй примеры для понимания логики, но не переноси их цены на текущий график. " +
+      const referenceImages = await loadVisualReferences();
+      const referenceImageSummary = referenceImages.length
+        ? "Перед текущим графиком приложены " + referenceImages.length + " визуальных эталонов: " + referenceImages.map((file, index) => (index + 1) + ") " + file.name).join("; ") + ". Последнее изображение — анализируемый чистый график. "
+        : "Визуальные эталоны из папки Ollama/Эталоны не найдены; анализируй только текущий график и не выдумывай примеры. ";
+      const visualReferenceRules = " ПРАВИЛА АНАЛИЗА — СТРОГО СЛЕДУЙ ОПРЕДЕЛЕНИЯМ. " + referenceImageSummary + " ЭТАЛОНЫ НЕ ЯВЛЯЮТСЯ ВЗАИМОИСКЛЮЧАЮЩИМИ КАТЕГОРИЯМИ: один график может одновременно показывать многократные подходы, проторговку и один или несколько ложных пробоев. Не относить весь график только к одной категории. Рассматривай каждый видимый эпизод отдельно и допускай несколько признаков на одном графике. Не копируй цены и даты с эталонов на текущий график. " +
         "ПОВТОРНЫЕ ПОДХОДЫ К УРОВНЮ: один подход — непрерывный эпизод движения цены к зоне и взаимодействия с ней. Несколько соседних свечей, фитили, проколы и проторговка в рамках этого эпизода считаются одним подходом. Новый подход к той же зоне засчитывай только после того, как цена отошла от зоны минимум на 2%, а затем вернулась. После такого отхода достаточно одного признака: (Б) цена заметно отошла от зоны и затем вернулась; ИЛИ (В) между визитами сформировалась отдельная локальная структура, после которой цена вернулась к зоне. Б и В — альтернативные признаки, одновременно оба не требуются. " +
         "ЛОЖНЫЙ ПРОБОЙ — ОПРЕДЕЛЕНИЯ. Попытка пробоя начинается, когда цена выходит за границу уровня. Эта попытка заканчивается, когда цена возвращается на исходную сторону уровня. Несколько свечей за границей, повторные касания границы и колебания рядом с ней до возврата — всё ещё одна попытка. " +
         "ПРОСТОЙ ЛОЖНЫЙ ПРОБОЙ: одна попытка выхода за уровень, затем возврат на исходную сторону и подтверждение движения от уровня. " +
@@ -618,7 +642,7 @@
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: model, stream: false,
           options: { temperature: 0, num_predict: 420, num_ctx: 8192 },
-          messages: [{ role: "user", content: overviewNarrativePrompt, images: [overviewImage] }] })
+          messages: [{ role: "user", content: overviewNarrativePrompt, images: buildVisionImages(overviewImage, referenceImages) }] })
       });
       const overviewNarrativeData = await overviewNarrativeResponse.json().catch(() => ({}));
       if (!overviewNarrativeResponse.ok) throw new Error([overviewNarrativeData.error, overviewNarrativeData.detail].filter(Boolean).join(" | ") || ("Stage 1 HTTP " + overviewNarrativeResponse.status));
@@ -747,7 +771,7 @@
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ model: model, stream: false,
               options: { temperature: 0, num_predict: 420, num_ctx: 8192 },
-              messages: [{ role: "user", content: detailNarrativePrompt, images: [imageBase64] }] })
+              messages: [{ role: "user", content: detailNarrativePrompt, images: buildVisionImages(imageBase64, referenceImages) }] })
           });
           const detailNarrativeData = await detailNarrativeResponse.json().catch(() => ({}));
           if (!detailNarrativeResponse.ok) throw new Error([detailNarrativeData.error, detailNarrativeData.detail].filter(Boolean).join(" | ") || ("Stage 2A HTTP " + detailNarrativeResponse.status));
@@ -770,7 +794,7 @@
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ model: model, stream: false, format: "json",
               options: { temperature: 0, num_predict: 650, num_ctx: 8192 },
-              messages: [{ role: "user", content: detailPrompt, images: [imageBase64] }] })
+              messages: [{ role: "user", content: detailPrompt, images: buildVisionImages(imageBase64, referenceImages) }] })
           });
           const detailData = await detailResponse.json().catch(() => ({}));
           if (!detailResponse.ok) throw new Error([detailData.error, detailData.detail].filter(Boolean).join(" | ") || ("Stage 2B HTTP " + detailResponse.status));
@@ -790,7 +814,7 @@
               method: "POST", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ model: model, stream: false, format: "json",
                 options: { temperature: 0, num_predict: 1800, num_ctx: 8192 },
-                messages: [{ role: "user", content: focusedRetryPrompt, images: [imageBase64] }] })
+                messages: [{ role: "user", content: focusedRetryPrompt, images: buildVisionImages(imageBase64, referenceImages) }] })
             });
             const focusedData = await focusedResponse.json().catch(() => ({}));
             if (!focusedResponse.ok) throw new Error("Повтор Stage 2 HTTP " + focusedResponse.status);
@@ -938,7 +962,7 @@
         body: JSON.stringify({
           model: model, stream: false, format: "json",
           options: { temperature: 0, num_predict: 2200, num_ctx: 8192 },
-          messages: [{ role: "user", content: finalPrompt, images: [png.slice(png.indexOf(",") + 1)] }]
+          messages: [{ role: "user", content: finalPrompt, images: buildVisionImages(png.slice(png.indexOf(",") + 1), referenceImages) }]
         })
       });
       const finalData = await finalResponse.json().catch(() => ({}));
