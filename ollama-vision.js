@@ -603,48 +603,93 @@
         ? "Перед текущим графиком приложены " + referenceImages.length + " визуальных эталонов: " + referenceImages.map((file, index) => (index + 1) + ") " + file.name).join("; ") + ". Последнее изображение — чистый график для анализа. Используй эталоны для понимания визуальных признаков, но не переноси их уровни, цены и события на текущий график. "
         : "Визуальные эталоны не найдены; анализируй только текущий график. ";
       if (signal.quickVisionTest) {
-        const quickPrompt = referenceImageSummary + "Последнее изображение — чистый график " + signal.symbol + " 1H на 500 закрытых свечей; перед ним — один эталон этого же актива. Сравнивай только визуальные признаки, не копируй с эталона разметку и не переноси его уровни на текущий график. Дай проверяемый ответ по трём отдельным пунктам.\n1) ЛОЖНЫЙ ПРОБОЙ: укажи уровень и участок, если виден выход за уровень и возврат на исходную сторону. Отдельно скажи, есть ли подтверждение после возврата. Не называй это ложным пробоем, если выход и возврат не видны.\n2) МНОГОКРАТНЫЕ ПОДХОДЫ: перечисли повторные визиты к одному уровню. Новый визит засчитывай только если между визитами цена отходила от зоны минимум на 2% и затем вернулась. Если отход 2% нельзя уверенно подтвердить по шкале, напиши «не подтверждено», не угадывай число подходов.\n3) ПРОТОРГОВКА: укажи участок бокового движения/сжатия возле уровня и его примерные границы. Резкий импульс вверх или вниз сам по себе не является проторговкой.\nДля каждого пункта укажи: найдено / не найдено / недостаточно данных и краткое визуальное доказательство. Эти явления могут сочетаться, но не подменяют друг друга. Не выдумывай линии, стрелки, рамки, цены или события, которых нет на изображении. Если цену нельзя прочитать, описывай участок относительно левого/правого края и датной шкалы. Ответ на русском.";
-        if (promptView) promptView.textContent = "Модель: " + model + "\nРежим: сравнение с визуальными эталонами, 500 закрытых свечей\nЭталонов загружено: " + referenceImages.length + "\n\n" + quickPrompt;
-        const quickResponse = await retryFetch("/api/ollama", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ model, stream: false, think: false, options: { temperature: 0, num_predict: 512, num_ctx: 4096 },
-            messages: [{ role: "user", content: quickPrompt, images: buildVisionImages(png.slice(png.indexOf(",") + 1), referenceImages) }] })
-        });
-        const quickRawResponse = await quickResponse.text();
-        let quickData = {};
-        try { quickData = JSON.parse(quickRawResponse || "{}"); }
-        catch (parseError) { quickData = { _parseError: parseError.message }; }
-        const quickMessage = quickData.message && typeof quickData.message === "object" ? quickData.message : {};
-        // Never present internal reasoning as the model's user-facing answer.
-        const quickText = [quickMessage.content, quickData.response]
-          .find(value => typeof value === "string" && value.trim()) || "";
-        const quickThinking = typeof quickMessage.thinking === "string" ? quickMessage.thinking : "";
-        const quickDiagnostics = {
-          stage: "quick-vision-test", model, symbol: signal.symbol, candleCount: candles.length,
-          httpStatus: quickResponse.status, responseBytes: new TextEncoder().encode(quickRawResponse).length,
-          topLevelKeys: Object.keys(quickData), messageKeys: Object.keys(quickMessage),
-          done: quickData.done ?? null, done_reason: quickData.done_reason ?? null,
-          total_duration: quickData.total_duration ?? null, load_duration: quickData.load_duration ?? null,
-          prompt_eval_count: quickData.prompt_eval_count ?? null, eval_count: quickData.eval_count ?? null,
-          contentLength: typeof quickMessage.content === "string" ? quickMessage.content.length : null,
-          thinkingLength: quickThinking.length,
-          requestedOptions: { temperature: 0, num_predict: 512, num_ctx: 4096 },
-          requestedThink: false,
-          referenceCount: referenceImages.length,
-          referenceFiles: referenceImages.map(file => file.name),
-          responseLength: typeof quickData.response === "string" ? quickData.response.length : null,
-          error: quickData.error || null, parseError: quickData._parseError || null,
-          rawResponsePreview: quickRawResponse.slice(0, 12000), completedAt: new Date().toISOString()
+        const requestVision = async (content, imageBase64, numPredict) => {
+          const response = await retryFetch("/api/ollama", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model, stream: false, think: false,
+              options: { temperature: 0, num_predict: numPredict, num_ctx: 4096 },
+              messages: [{ role: "user", content, images: [imageBase64] }]
+            })
+          });
+          const raw = await response.text();
+          let data = {};
+          try { data = JSON.parse(raw || "{}"); }
+          catch (error) { data = { _parseError: error.message }; }
+          const message = data.message && typeof data.message === "object" ? data.message : {};
+          return {
+            response, raw, data, message,
+            text: [message.content, data.response].find(value => typeof value === "string" && value.trim()) || "",
+            thinking: typeof message.thinking === "string" ? message.thinking : ""
+          };
         };
-        await saveArchive(signal.symbol, archiveSessionId, [
-          { name: "quick-test-response.txt", content: quickText || "[empty user-facing response]" },
-          { name: "quick-test-thinking.txt", content: quickThinking || "[no thinking field]" },
-          { name: "quick-test.json", content: JSON.stringify({ model, symbol: signal.symbol, candleCount: candles.length, responseLength: quickText.length, thinkingLength: quickThinking.length, requestedCandleCount: 500, requestedNumPredict: 512, requestedThink: false, completedAt: new Date().toISOString() }, null, 2) },
-          { name: "quick-test-diagnostic.json", content: JSON.stringify(quickDiagnostics, null, 2) }
-        ]);
-        if (!quickResponse.ok) throw new Error([quickData.error, quickData.detail].filter(Boolean).join(" | ") || ("Quick vision test HTTP " + quickResponse.status));
+
+        const targetImage = png.slice(png.indexOf(",") + 1);
+        const reference = referenceImages[0] || null;
+        let referenceGuide = "";
+        let stage1 = null;
+
+        // Stage 1: teach the model the visual appearance from the annotated reference alone.
+        // The target chart is deliberately NOT attached to this request.
+        if (reference) {
+          const stage1Prompt = "ЭТАП 1 ИЗ 2 — ИЗУЧЕНИЕ ЭТАЛОНА. Перед тобой только одно изображение-эталон " + reference.name + ". На нём могут быть рамки, стрелки, линии и подписи автора. Используй их как подсказки, чтобы понять, какие формы свечей и последовательности движений автор отмечает как: (а) ложный пробой уровня; (б) многократные подходы к одной зоне; (в) проторговка возле уровня. Эти признаки могут встречаться одновременно. Не переписывай числовые цены, даты и координаты с эталона. Не придумывай правила, которых нельзя вывести из изображения. Для каждого из трёх явлений дай короткое описание именно визуальных признаков, последовательности свечей и того, чем оно отличается от двух других. Если на эталоне явление не показано или его нельзя разобрать, так и скажи. Результат — краткая памятка до 180 слов на русском. Это изучение эталона, не анализ другого графика.";
+          if (promptView) promptView.textContent = "Модель: " + model + "\nЭтап 1/2 · изучение эталона отдельно\nЭталон: " + reference.name + "\nТекущий график на этом этапе НЕ передаётся.\n\n" + stage1Prompt;
+          setStatus("Этап 1/2 · изучение визуального эталона " + reference.name + "…");
+          stage1 = await requestVision(stage1Prompt, reference.base64, 220);
+          referenceGuide = stage1.text;
+          if (!stage1.response.ok) {
+            throw new Error([stage1.data.error, stage1.data.detail].filter(Boolean).join(" | ") || ("Этап 1 HTTP " + stage1.response.status));
+          }
+          if (!referenceGuide) throw new Error("Этап 1 не вернул текстовое описание эталона.");
+        } else {
+          referenceGuide = "Эталон для " + signal.symbol + " не найден. Используй только формальные правила ниже; визуальное обучение по изображению пропущено.";
+        }
+
+        // Stage 2: only the clean 500-candle target image is attached.
+        // The reference image is never sent together with the target image.
+        const stage2Prompt = "ЭТАП 2 ИЗ 2 — АНАЛИЗ ТЕКУЩЕГО ГРАФИКА. Перед тобой только чистый график " + signal.symbol + " 1H, 500 закрытых свечей. Эталонное изображение НЕ приложено. Ниже дана текстовая памятка, полученная при отдельном изучении эталона. Используй только общие визуальные признаки из памятки; полностью игнорируй её цены, даты, направления и конкретные события. Они относятся к другому изображению и не являются данными текущего графика.\n\nПАМЯТКА ПО ВИЗУАЛЬНЫМ ПРИЗНАКАМ ЭТАЛОНА:\n" + referenceGuide + "\n\nФОРМАЛЬНЫЕ ПРАВИЛА CryptoChart:\n- Новый подход к той же зоне засчитывается только после отхода цены от зоны минимум на 2% и последующего возврата. Несколько свечей, фитилей и колебаний одного эпизода — один подход.\n- Ложный пробой: попытка выхода за уровень, возврат на исходную сторону и отдельное подтверждение движения от уровня. Несколько свечей за уровнем до возврата — одна попытка.\n- Сложный ложный пробой: минимум две попытки выхода за один уровень; между ними возврат на исходную сторону без подтверждения; после последней попытки возврат и подтверждение. Два уже подтверждённых простых события не объединять.\n- Проторговка — боковое движение/сжатие возле зоны; резкий импульс вверх или вниз сам по себе проторговкой не является.\n\nПРОВЕРЬ ТРИ КАТЕГОРИИ ОТДЕЛЬНО:\n1) Ложный пробой: уровень/зона, участок, выход, возврат, подтверждение. Укажи простое/сложное только если видна вся нужная последовательность.\n2) Многократные подходы: один уровень, отдельные визиты и отход не менее 2% между ними. Если 2% нельзя подтвердить по видимому графику, статус «недостаточно данных».\n3) Проторговка: конкретный боковой участок возле зоны; не путай с импульсом.\nДля каждой категории укажи статус «найдено», «не найдено» или «недостаточно данных» и короткое доказательство. Указывай примерные участки по датной шкале или относительно левого/правого края. Не переноси уровни и события эталона. Не выдумывай линии, стрелки, цены и свечи. Ответ на русском, максимум 250 слов.";
+        if (promptView) promptView.textContent = "Модель: " + model + "\nЭтап 2/2 · анализ чистого графика · " + candles.length + " свечей\nЭталон изучен отдельно: " + (reference ? reference.name : "нет") + "\nВ запросе анализа прикреплён только PNG текущего графика.\n\n" + stage2Prompt;
+        setStatus("Этап 2/2 · анализ чистого графика " + signal.symbol + " · " + candles.length + " свечей…");
+        const stage2 = await requestVision(stage2Prompt, targetImage, 512);
+        const quickText = stage2.text;
+        if (!stage2.response.ok) {
+          throw new Error([stage2.data.error, stage2.data.detail].filter(Boolean).join(" | ") || ("Этап 2 HTTP " + stage2.response.status));
+        }
+
+        const diagnostics = (stage, result, imageRole) => ({
+          stage, model, symbol: signal.symbol, candleCount: candles.length,
+          imageRole, attachedImageCount: 1,
+          httpStatus: result.response.status,
+          done: result.data.done ?? null, done_reason: result.data.done_reason ?? null,
+          total_duration: result.data.total_duration ?? null,
+          prompt_eval_count: result.data.prompt_eval_count ?? null,
+          eval_count: result.data.eval_count ?? null,
+          contentLength: result.message.content?.length ?? null,
+          thinkingLength: result.thinking.length,
+          requestedOptions: { temperature: 0, num_predict: stage === "reference-study" ? 220 : 512, num_ctx: 4096 },
+          requestedThink: false,
+          responseLength: result.text.length,
+          error: result.data.error || null,
+          rawResponsePreview: result.raw.slice(0, 8000),
+          completedAt: new Date().toISOString()
+        });
+        const archiveFiles = [
+          { name: "stage1-reference-guide.txt", content: referenceGuide },
+          { name: "stage2-target-analysis.txt", content: quickText || "[empty user-facing response]" },
+          { name: "stage1-reference-diagnostic.json", content: JSON.stringify(stage1 ? diagnostics("reference-study", stage1, "reference-only") : { stage: "reference-study", skipped: true, reason: "matching reference not found" }, null, 2) },
+          { name: "stage2-target-diagnostic.json", content: JSON.stringify(diagnostics("target-analysis", stage2, "clean-target-only"), null, 2) },
+          { name: "quick-test.json", content: JSON.stringify({
+            model, symbol: signal.symbol, candleCount: candles.length,
+            method: "sequential-reference-study-then-clean-target-analysis",
+            referenceCount: reference ? 1 : 0, referenceFiles: reference ? [reference.name] : [],
+            stage1ResponseLength: referenceGuide.length, stage2ResponseLength: quickText.length,
+            targetImageCount: 1, referenceImageAndTargetSentTogether: false,
+            completedAt: new Date().toISOString()
+          }, null, 2) }
+        ];
+        await saveArchive(signal.symbol, archiveSessionId, archiveFiles);
         if (result) result.textContent = quickText || "[Модель вернула пустой ответ]";
-        setStatus("Короткий тест завершён · " + model + " · " + candles.length + " свечей · " + quickText.length + " символов · архив: " + archiveDirectory);
+        setStatus("Двухэтапный тест завершён · " + model + " · " + candles.length + " свечей · архив: " + archiveDirectory);
         return;
       }
 
