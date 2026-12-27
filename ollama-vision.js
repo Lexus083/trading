@@ -663,17 +663,42 @@
           ? referenceGuide
           : "ПАМЯТКА ЭТАПА 1 ОТКЛОНЕНА АВТОПРОВЕРКОЙ: она содержит конкретные детали изображения вместо абстрактных правил. Не используй её. Руководствуйся только формальными определениями CryptoChart ниже.";
 
-        // Stage 2: only the clean 500-candle target image is attached.
-        // The reference image is never sent together with the target image.
-        const stage2Prompt = "ЭТАП 2 ИЗ 2 — ДОКАЗАТЕЛЬНЫЙ РАЗБОР ЧИСТОГО ГРАФИКА. Перед тобой только чистый график " + signal.symbol + " 1H из " + candles.length + " закрытых свечей. Эталонное изображение НЕ приложено. Памятка первого этапа — только общий словарь признаков; не копируй из неё конкретные события. Не выдумывай точные цены и даты. Используй примерные участки по временной шкале или положение слева/в центре/справа, а уровни называй приблизительными ценовыми зонами только если шкала читается.\n\nПАМЯТКА ИЗ ЭТАПА 1:\n" + guideForStage2 + "\n\nПРАВИЛА CRYPTOCHART:\nПОДХОДЫ: один непрерывный визит к зоне — один подход. Новый подход засчитывается только после отхода от зоны минимум на 2% и возврата. После такого отхода достаточно ОДНОГО признака: (Б) заметное отдельное движение от зоны с возвратом ИЛИ (В) отдельная локальная структура между визитами с возвратом. Б и В альтернативны. Соседние свечи, фитили и колебания одного эпизода не создают новые подходы. Если 2% нельзя обосновать по видимой шкале — недостаточно данных.\nЛОЖНЫЙ ПРОБОЙ: попытка — выход за уровень до возврата на исходную сторону; несколько свечей за границей до возврата — одна попытка. Простой: одна попытка, возврат и подтверждение движения от уровня. Сложный: минимум две попытки за один уровень, между ними возвраты без подтверждения, после последней — возврат и подтверждение. Если первая попытка уже получила подтверждение, это отдельное завершённое простое событие; не объединяй его с последующим. Подтверждение может быть отчётливым движением от уровня или сильной импульсной свечой; проторговка необязательна.\nПРОТОРГОВКА: несколько свечей с боковым движением/сжатием в ограниченном диапазоне возле зоны. Одиночный импульс не является проторговкой. Она может совпадать с подходом или подтверждением, но это разные признаки.\n\nОБЯЗАТЕЛЬНЫЙ ПРОТОКОЛ ДОКАЗАТЕЛЬСТВ. Не пиши свободное общее описание и не делай вывод без перечисления наблюдаемых свечных фактов. Сначала найди кандидатов, затем проверь каждый по критериям. Каждый эпизод — отдельная запись. Если не можешь указать наблюдаемую последовательность, не засчитывай эпизод.\n\nФОРМАТ ОТВЕТА:\n1) ЛОЖНЫЕ ПРОБОИ — для каждого кандидата: ID; приблизительный участок; зона/уровень (если читается); попытка выхода (какие свечи/хвосты вышли); возврат на исходную сторону (что это показывает); подтверждение после возврата (какое движение/импульс); итог: простой / сложный / не подтверждён / недостаточно данных. Для сложного отдельно перечисли попытки 1, 2 и возвраты между ними. Не называй сложным, если между попытками уже было подтверждение.\n2) ПОДХОДЫ — отдельно для каждой зоны: визит 1, визит 2 и т.д.; между соседними визитами укажи видимый отход и оценку процента по шкале; укажи признак Б или В. Если отход минимум 2% не доказан, пометь этот новый визит как неподтверждённый и не включай в подтверждённый счёт. Не считай отдельными подходами свечи одного непрерывного контакта.\n3) ПРОТОРГОВКИ — для каждого диапазона: приблизительный участок; верхняя и нижняя границы диапазона (только если шкала позволяет); признаки бокового движения/сжатия; почему это не одиночный импульс; связь с ближайшей зоной (если видна).\n4) ИТОГОВАЯ ТАБЛИЦА — строки: категория | ID эпизода/зона | статус (найдено / не найдено / недостаточно данных) | ключевое доказательство. Отдельно перечисли неподтверждённые кандидаты.\n\nКРИТИЧЕСКИЕ ОГРАНИЧЕНИЯ: не подставляй события из эталона; не придумывай свечи, уровни, даты и проценты; не используй цветные рамки/стрелки как доказательство; один участок может одновременно содержать разные признаки, но каждый доказывай отдельно. Если график не позволяет проверить факт — прямо напиши «недостаточно данных». Ответ по-русски, максимум 550 слов.";;
-        if (promptView) promptView.textContent = "Модель: " + model + "\nЭтап 2/2 · анализ чистого графика · " + candles.length + " свечей\nЭталон изучен отдельно: " + (reference ? reference.name : "нет") + "\nВ запросе анализа прикреплён только PNG текущего графика.\n\n" + stage2Prompt;
-        setStatus("Этап 2/2 · анализ чистого графика " + signal.symbol + " · " + candles.length + " свечей…");
-        const stage2 = await requestVision(stage2Prompt, targetImage, 900);
-        const quickText = stage2.text;
-        if (!stage2.response.ok) {
-          throw new Error([stage2.data.error, stage2.data.detail].filter(Boolean).join(" | ") || ("Этап 2 HTTP " + stage2.response.status));
+        // Stage 2: run three focused analyses sequentially against the same clean target PNG.
+        // The reference image is never attached to any target-analysis request.
+        const commonEvidenceRules = "График: " + signal.symbol + " 1H, " + candles.length + " закрытых свечей. Эталонное изображение не приложено. Памятка — только словарь признаков; не копируй из неё события. Анализируй только видимые свечи чистого графика. Не выдумывай цены, даты, свечи и проценты. Если точность участка или факта недостаточна, прямо укажи «недостаточно данных». Каждый вывод обязан иметь доказательства из наблюдаемой последовательности. Один эпизод — одна запись. Ответ по-русски, кратко, максимум 220 слов.\n\nПАМЯТКА ЭТАПА 1:\n" + guideForStage2 + "\n\n";
+        const evidenceTasks = [
+          {
+            key: "false-breakouts",
+            title: "ЗАДАЧА 1/3 — ЛОЖНЫЕ ПРОБОИ",
+            limit: 700,
+            prompt: commonEvidenceRules + "Найди только кандидатов в ложные пробои. Не анализируй подходы и проторговки как отдельные категории.\nПРАВИЛА: попытка — выход за уровень до возврата на исходную сторону; несколько свечей за границей до возврата — одна попытка. Простой ложный пробой: одна попытка, возврат и подтверждение движения от уровня. Сложный: минимум две попытки за один уровень, между ними возвраты без подтверждения, после последней — возврат и подтверждение. Если после первой попытки подтверждение уже появилось, это завершённое простое событие; не объединяй его с последующим. Возврат и подтверждение — разные факты. Проторговка необязательна. Логика симметрична для поддержки и сопротивления.\nФОРМАТ: если кандидатов нет — «Подтверждённых ложных пробоев не обнаружено» и кратко почему. Для каждого кандидата: ID; примерный участок графика; зона/уровень (только если шкала читается); попытка выхода; возврат на исходную сторону; отдельное подтверждение после возврата; итог — простой / сложный / не подтверждён / недостаточно данных. Для сложного перечисли попытки и возвраты между ними. Не классифицируй без всех необходимых звеньев последовательности."
+          },
+          {
+            key: "repeated-approaches",
+            title: "ЗАДАЧА 2/3 — ПОВТОРНЫЕ ПОДХОДЫ",
+            limit: 700,
+            prompt: commonEvidenceRules + "Найди только повторные подходы к одним и тем же горизонтальным зонам. Не классифицируй ложные пробои и не описывай проторговки как самостоятельные результаты.\nПРАВИЛА: один непрерывный визит к зоне — один подход. Новый подход засчитывается только после отхода от зоны минимум на 2% и возврата. После такого отхода достаточно одного альтернативного признака: (Б) заметное отдельное движение от зоны с возвратом; ИЛИ (В) отдельная локальная структура между визитами с возвратом. Б и В не обязательны одновременно. Соседние свечи, фитили и колебания одного эпизода не создают новые подходы.\nФОРМАТ: отдельно для каждой зоны: ID зоны; приблизительный участок; визит 1; отход между визитами и приблизительная оценка процента только если её можно обосновать шкалой; признак Б или В; следующий визит; статус каждого визита — подтверждён / не подтверждён / недостаточно данных. Если 2% нельзя подтвердить визуально, не засчитывай новый подход. Не выдумывай число подходов."
+          },
+          {
+            key: "consolidations",
+            title: "ЗАДАЧА 3/3 — ПРОТОРГОВКИ",
+            limit: 700,
+            prompt: commonEvidenceRules + "Найди только участки проторговки/бокового сжатия. Не классифицируй ложные пробои и не считай повторные подходы.\nПРАВИЛО: проторговка — группа нескольких свечей с боковым движением или сжатием в ограниченном диапазоне возле зоны. Одиночная импульсная свеча или последовательность однонаправленного движения сама по себе проторговкой не является.\nФОРМАТ: для каждого кандидата: ID; приблизительный участок; видимые верхняя и нижняя границы диапазона (только если шкала читается); что показывают тела и тени нескольких свечей; почему это ограниченное боковое движение, а не одиночный импульс; ближайшая зона, если её можно определить; статус — подтверждена / кандидат / недостаточно данных. Если участков нет, так и напиши."
+          }
+        ];
+        const stage2Results = [];
+        for (let taskIndex = 0; taskIndex < evidenceTasks.length; taskIndex++) {
+          const task = evidenceTasks[taskIndex];
+          if (promptView) promptView.textContent = "Модель: " + model + "\\n" + task.title + " · " + candles.length + " свечей\\nЭталон изучен отдельно: " + (reference ? reference.name : "нет") + "\\nВ этом запросе прикреплён только чистый PNG текущего графика.\\n\\n" + task.prompt;
+          setStatus(task.title + " · " + signal.symbol + " · запрос " + (taskIndex + 1) + "/3…");
+          const response = await requestVision(task.prompt, targetImage, task.limit);
+          if (!response.response.ok) {
+            throw new Error([response.data.error, response.data.detail].filter(Boolean).join(" | ") || (task.title + " HTTP " + response.response.status));
+          }
+          stage2Results.push({ task, response });
         }
-
+        const quickText = stage2Results.map(({task,response}) => task.title + "\\n" + (response.text || "[Модель вернула пустой ответ]")).join("\\n\\n==============================\\n\\n");
+        const stage2 = stage2Results[0].response;
         const diagnostics = (stage, result, imageRole) => ({
           stage, model, symbol: signal.symbol, candleCount: candles.length,
           imageRole, attachedImageCount: 1,
@@ -684,7 +709,7 @@
           eval_count: result.data.eval_count ?? null,
           contentLength: result.message.content?.length ?? null,
           thinkingLength: result.thinking.length,
-          requestedOptions: { temperature: 0, num_predict: stage === "reference-study" ? 600 : 900, num_ctx: 4096 },
+          requestedOptions: { temperature: 0, num_predict: stage === "reference-study" ? 600 : 700, num_ctx: 4096 },
           requestedThink: false,
           responseLength: result.text.length,
           error: result.data.error || null,
@@ -695,13 +720,18 @@
           { name: "stage1-reference-guide.txt", content: referenceGuide },
           { name: "stage1-guide-validation.json", content: JSON.stringify({ accepted: guideAccepted, issues: guideValidationIssues }, null, 2) },
           { name: "stage2-target-analysis.txt", content: quickText || "[empty user-facing response]" },
+          { name: "stage2-false-breakouts.txt", content: stage2Results[0].response.text || "[empty response]" },
+          { name: "stage2-repeated-approaches.txt", content: stage2Results[1].response.text || "[empty response]" },
+          { name: "stage2-consolidations.txt", content: stage2Results[2].response.text || "[empty response]" },
           { name: "stage1-reference-diagnostic.json", content: JSON.stringify(stage1 ? diagnostics("reference-study", stage1, "reference-only") : { stage: "reference-study", skipped: true, reason: "matching reference not found" }, null, 2) },
-          { name: "stage2-target-diagnostic.json", content: JSON.stringify(diagnostics("target-analysis", stage2, "clean-target-only"), null, 2) },
+          { name: "stage2-false-breakouts-diagnostic.json", content: JSON.stringify(diagnostics("false-breakouts", stage2Results[0].response, "clean-target-only"), null, 2) },
+          { name: "stage2-repeated-approaches-diagnostic.json", content: JSON.stringify(diagnostics("repeated-approaches", stage2Results[1].response, "clean-target-only"), null, 2) },
+          { name: "stage2-consolidations-diagnostic.json", content: JSON.stringify(diagnostics("consolidations", stage2Results[2].response, "clean-target-only"), null, 2) },
           { name: "quick-test.json", content: JSON.stringify({
             model, symbol: signal.symbol, candleCount: candles.length,
-            method: "sequential-reference-study-then-clean-target-analysis",
+            method: "sequential-reference-study-then-three-focused-clean-target-analyses",\n            analysisTasks: stage2Results.map(({task,response}) => ({ key: task.key, title: task.title, responseLength: response.text.length, done: response.data.done ?? null, done_reason: response.data.done_reason ?? null })),
             referenceCount: reference ? 1 : 0, referenceFiles: reference ? [reference.name] : [],
-            stage1ResponseLength: referenceGuide.length, stage1GuideAccepted: guideAccepted, stage1GuideValidationIssues: guideValidationIssues, stage2ResponseLength: quickText.length,
+            stage1ResponseLength: referenceGuide.length, stage1GuideAccepted: guideAccepted, stage1GuideValidationIssues: guideValidationIssues, stage2ResponseLength: quickText.length,\n            stage2TaskCount: stage2Results.length,
             targetImageCount: 1, referenceImageAndTargetSentTogether: false,
             completedAt: new Date().toISOString()
           }, null, 2) }
