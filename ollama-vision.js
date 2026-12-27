@@ -22,7 +22,7 @@
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
         const response = await fetch(input, init);
-        if (![502, 503, 504].includes(response.status) || attempt === maxAttempts) return response;
+        if (![429, 500, 502, 503, 504].includes(response.status) || attempt === maxAttempts) return response;
         const detail = await response.clone().text().catch(() => "");
         lastError = new Error("HTTP " + response.status + (detail ? ": " + detail.slice(0, 240) : ""));
         console.warn("[CryptoChart Ollama] retryable HTTP response", attempt + "/" + maxAttempts, lastError.message);
@@ -843,7 +843,7 @@
         detailed_analysis: detailedResults, final_review: finalReview, completedAt: new Date().toISOString()
       };
       await saveArchive(signal.symbol, archiveSessionId, [{ name: "summary.json", content: JSON.stringify(archiveSummary, null, 2) }]);
-      renderVisualFindings(png, overview, detailedResults, zoomImages, zoomCandlesMeta, finalReview, candles.length);
+      renderVisualFindings(png, overview, detailedResults, zoomImages, zoomCandlesMeta, finalReview, candles.length, candles);
       const failedCount = detailedResults.filter(entry => entry.status === "not_processed").length;
       const reviewCount = detailedResults.filter(entry => entry.validation === "needs_review").length;
       setStatus("Трёхэтапный анализ завершён · " + signal.symbol + " · обработано участков: " + (detailedResults.length - failedCount) + "/" + detailedResults.length +
