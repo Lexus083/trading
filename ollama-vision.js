@@ -680,7 +680,8 @@
           completedAt: new Date().toISOString()
         });
         const archiveFiles = [
-          { name: "stage1-reference-guide.txt", content: referenceGuide },\n          { name: "stage1-guide-validation.json", content: JSON.stringify({ accepted: guideAccepted, issues: guideValidationIssues }, null, 2) },
+          { name: "stage1-reference-guide.txt", content: referenceGuide },
+          { name: "stage1-guide-validation.json", content: JSON.stringify({ accepted: guideAccepted, issues: guideValidationIssues }, null, 2) },
           { name: "stage2-target-analysis.txt", content: quickText || "[empty user-facing response]" },
           { name: "stage1-reference-diagnostic.json", content: JSON.stringify(stage1 ? diagnostics("reference-study", stage1, "reference-only") : { stage: "reference-study", skipped: true, reason: "matching reference not found" }, null, 2) },
           { name: "stage2-target-diagnostic.json", content: JSON.stringify(diagnostics("target-analysis", stage2, "clean-target-only"), null, 2) },
