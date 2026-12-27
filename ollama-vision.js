@@ -6,7 +6,7 @@
   const TARGET_CANDLES = 500;
   const sent = new Set();
   let busy = false;
-  let queued = null;
+  const queue = [];
   let lastImageUrl = null;
 
   const byId = (id) => document.getElementById(id);
@@ -958,11 +958,12 @@
     } finally {
       if (chart) chart.remove();
       if (host) host.remove();
-      busy = false;
-      if (queued) {
-        const next = queued;
-        queued = null;
+      const next = queue.shift();
+      if (next) {
+        // Keep the worker busy while draining FIFO; never overwrite a pending model selection.
         void processSignal(next);
+      } else {
+        busy = false;
       }
     }
   }
@@ -977,7 +978,8 @@
     const key = [signal.symbol, signal.signalTime].join("|");
     if (sent.has(key)) return;
     if (busy) {
-      queued = signal;
+      queue.push(signal);
+      setStatus("В очереди Ollama: " + queue.length + " · " + signal.symbol + " · " + (signal.model || MODEL));
       return;
     }
     busy = true;
