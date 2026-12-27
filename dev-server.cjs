@@ -247,6 +247,43 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (url.pathname === "/api/ollama/references") {
+      if (req.method !== "GET") { res.writeHead(405); res.end("Method not allowed"); return; }
+      const directory = path.join(ROOT, "Ollama", "Эталоны");
+      try {
+        const entries = await fs.promises.readdir(directory, { withFileTypes: true });
+        const allowed = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+        const files = [];
+        for (const entry of entries) {
+          if (!entry.isFile()) continue;
+          const extension = path.extname(entry.name).toLowerCase();
+          if (!allowed.has(extension)) continue;
+          const fullPath = path.join(directory, entry.name);
+          const stat = await fs.promises.stat(fullPath);
+          if (stat.size > 8 * 1024 * 1024) continue;
+          const data = await fs.promises.readFile(fullPath);
+          files.push({
+            name: entry.name,
+            mimeType: extension === ".png" ? "image/png" : extension === ".webp" ? "image/webp" : "image/jpeg",
+            base64: data.toString("base64"),
+            bytes: stat.size
+          });
+          if (files.length >= 12) break;
+        }
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ ok: true, directory: "Ollama/Эталоны", count: files.length, files }));
+      } catch (error) {
+        if (error.code === "ENOENT") {
+          res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: true, directory: "Ollama/Эталоны", count: 0, files: [], note: "Папка с эталонами пока не создана." }));
+          return;
+        }
+        res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: "Не удалось прочитать изображения-эталоны.", detail: error.message }));
+      }
+      return;
+    }
+
     if (url.pathname.startsWith("/api/binance")) {
       if (req.method !== "GET") {
         res.writeHead(405);
