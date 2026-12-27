@@ -17,6 +17,18 @@
   const promptView = byId("ollamaVisionPrompt");
   const openImage = byId("ollamaVisionOpenImage");
 
+  window.testOllamaVision = (symbol, model) => {
+    const normalized = String(symbol || "ADAUSDT").trim().toUpperCase();
+    if (!/^[A-Z0-9]{3,30}$/.test(normalized)) throw new Error("Некорректный символ.");
+    const selectedModel = model || MODEL;
+    if (!["qwen3-vl:4b-instruct", "qwen3-vl:8b", "lfm3-vl:2b", "gemma3:4b"].includes(selectedModel)) {
+      throw new Error("Поддерживаются qwen3-vl:4b-instruct, qwen3-vl:8b, lfm3-vl:2b и gemma3:4b.");
+    }
+    window.dispatchEvent(new CustomEvent("cryptochart:ollama-confirmed-entry", {
+      detail: { symbol: normalized, model: selectedModel, quickVisionTest: true, signalTime: "quick-test-" + Date.now(), candles: [] }
+    }));
+  };
+
   async function retryFetch(input, init) {
     let lastError;
     const maxAttempts = 5;
@@ -1144,17 +1156,7 @@
     void processSignal(signal);
   });
 
-  window.testOllamaVision = (symbol, model) => {
-    const normalized = String(symbol || "ADAUSDT").trim().toUpperCase();
-    if (!/^[A-Z0-9]{3,30}$/.test(normalized)) throw new Error("Некорректный символ.");
-    const selectedModel = model || MODEL;
-    if (!["qwen3-vl:4b-instruct", "qwen3-vl:8b", "lfm3-vl:2b", "gemma3:4b"].includes(selectedModel)) {
-      throw new Error("Поддерживаются qwen3-vl:4b-instruct, qwen3-vl:8b, lfm3-vl:2b и gemma3:4b.");
-    }
-    window.dispatchEvent(new CustomEvent("cryptochart:ollama-confirmed-entry", {
-      detail: { symbol: normalized, model: selectedModel, quickVisionTest: true, signalTime: "quick-test-" + Date.now(), candles: [] }
-    }));
-  };
+
 
   if (location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
     setStatus("Локальная Ollama не подключена: открой CryptoChart через node dev-server.cjs.");
