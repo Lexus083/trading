@@ -582,26 +582,38 @@
         "МНОГОКРАТНЫЙ ПОДХОД: новый визит к той же зоне засчитывай только после отхода минимум на 2% и последующего возврата. Между визитами достаточно одного признака: (Б) отдельное заметное движение от уровня с возвратом ИЛИ (В) самостоятельная локальная структура с возвратом. Б и В могут чередоваться. Проторговка, соседние свечи, хвосты и заколы внутри одного контакта не создают новый подход. Примеры разметки: FETUSDT — сопротивления 0.1005756 и 0.0938496, поддержка 0.0775973; DUSDT — сопротивление 0.01645; INUSDT — сопротивление 0.07399, поддержка 0.06415 и отдельная нисходящая трендовая; 1000PEPE — сопротивление 0.0126485 с многократным подходом и проторговкой, дополнительные уровни 0.0115450/0.0108574 и нижняя область около 0.01; OPUSDT — границы диапазона 0.06779 и 0.05815. " +
         "ЛОЖНЫЙ ПРОБОЙ: простой = одна самостоятельная попытка за границей, затем возврат на исходную сторону и подтверждение; сложный = минимум две самостоятельные попытки, затем возврат и подтверждение. Не считать свечи одной попытки отдельными попытками. Два отдельных простых события в разное время не объединять в один сложный пробой. Примеры: PIEVERSEUSDT — два отдельных простых выхода ниже поддержки около 0.7045 и возврата выше; HOLOUSDT — простой выход выше сопротивления 0.07791 и возврат ниже; YGGUSDT — сложный выход ниже поддержки 0.06349 с несколькими попытками и возвратом выше; ANKRUSDT — сложный выход выше сопротивления 0.010273 с несколькими попытками и возвратом ниже. " +
         "ВОЗВРАТ сам по себе ещё не подтверждение: отдельно фиксируй возврат и последующее подтверждение/ожидание. Проторговка и заколы могут сопровождать подход или пробой, но не создают дополнительные подходы/попытки. 2% — только критерий разделения самостоятельных подходов, не критерий попыток ложного пробоя. Уровни и трендовые различай; логику поддержки/сопротивления и LONG/SHORT применяй зеркально. Цены в примерах — только подписи старых графиков, никогда не переноси их на текущий график."; 
-      const overviewPrompt = "ЭТАП 1 — ОБЗОР ВСЕГО ГРАФИКА. Проанализируй изображение слева направо как последовательность свечей. Это обзор, не прогноз. Весь ответ только на русском. Не выдумывай уровни и не называй формации подтверждёнными. Обязательно опиши не менее 3 РАЗНЫХ наблюдаемых структурных эпизодов в хронологическом порядке. Для каждого эпизода укажи x_start и x_end в шкале 0–1000, приблизительный ценовой диапазон, что цена делала до эпизода, что происходило внутри и чем эпизод завершился. Различай импульс, откат, боковое движение, повторные реакции на одну область и пробой с возвратом. Не повторяй один и тот же диапазон цены в разных полях. visible_price_areas — список различных ценовых зон, только если границы действительно читаются. structural_observations — массив объектов {x_start,x_end,price_band,structure,description}; items_to_verify — конкретные вопросы по этим участкам. Если координаты или цена неразличимы, ставь null и объясняй неопределённость, но не подменяй наблюдения копированием диапазона. Верни только JSON с полями chart_description, visible_price_areas, structural_observations, items_to_verify." + visualReferenceRules;
-      setStatus("Этап 1/3 · первичный обзор всей истории · " + candles.length + " свечей…");
+      const overviewNarrativePrompt = "ЭТАП 1А — ВИЗУАЛЬНОЕ ЧТЕНИЕ ВСЕГО ГРАФИКА. Не составляй JSON и не классифицируй формации. Весь ответ на русском. Последовательно опиши график слева направо: 1) общий характер движения; 2) 4–8 заметных участков в порядке времени; 3) для каждого участка укажи приблизительное положение по горизонтали в процентах ширины изображения (0–100), видимый ценовой диапазон по правой шкале, форму движения и чем он завершился; 4) отдельно отметь возможные горизонтальные области повторных реакций, но не считай подходы и не называй формации подтверждёнными. Указывай только то, что действительно различимо. Если цена или граница не читается, прямо скажи это. Не делай выводов о будущем. Не упоминай объём или индикаторы, которых нет на изображении. " + visualReferenceRules;
+      setStatus("Этап 1А/3 · визуальное чтение всей истории · " + candles.length + " свечей…");
+      const overviewImage = png.slice(png.indexOf(",") + 1);
+      const overviewNarrativeResponse = await retryFetch("/api/ollama", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: MODEL, stream: false,
+          options: { temperature: 0, num_predict: 1400, num_ctx: 12288 },
+          messages: [{ role: "user", content: overviewNarrativePrompt, images: [overviewImage] }] })
+      });
+      const overviewNarrativeData = await overviewNarrativeResponse.json().catch(() => ({}));
+      if (!overviewNarrativeResponse.ok) throw new Error([overviewNarrativeData.error, overviewNarrativeData.detail].filter(Boolean).join(" | ") || ("Stage 1A HTTP " + overviewNarrativeResponse.status));
+      const overviewNarrative = overviewNarrativeData.message?.content || overviewNarrativeData.response || "";
+      if (overviewNarrative.trim().length < 100) throw new Error("Stage 1A: слишком короткое визуальное описание графика.");
+      await saveArchive(signal.symbol, archiveSessionId, [{ name: "stage-1-visual.txt", content: overviewNarrative }]);
+
+      const overviewPrompt = "ЭТАП 1Б — СТРУКТУРИРОВАНИЕ УЖЕ ПРОЧИТАННОГО ГРАФИКА. Не анализируй изображение заново и не добавляй факты, которых нет в визуальном описании. Преобразуй описание ниже в JSON на русском языке. Выдели 3–8 разных эпизодов в хронологическом порядке. Для каждого используй x_start и x_end как проценты ширины изображения от 0 до 100 (не шкалу 0–1000), price_band, structure, description. Если исходное описание не содержит точной границы, используй null, не угадывай. visible_price_areas — только отдельные зоны, реально упомянутые в описании. items_to_verify — конкретные вопросы для детального просмотра. JSON поля: chart_description, visible_price_areas, structural_observations, items_to_verify. ВИЗУАЛЬНОЕ ОПИСАНИЕ: " + overviewNarrative + " " + visualReferenceRules;
+      setStatus("Этап 1Б/3 · структурирование наблюдений…");
       const overviewResponse = await retryFetch("/api/ollama", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: MODEL, stream: false, format: "json",
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: MODEL, stream: false, format: "json",
           options: { temperature: 0, num_predict: 1200, num_ctx: 12288 },
-          messages: [{ role: "user", content: overviewPrompt, images: [png.slice(png.indexOf(",") + 1)] }]
-        })
+          messages: [{ role: "user", content: overviewPrompt }] })
       });
       const overviewData = await overviewResponse.json().catch(() => ({}));
-      if (!overviewResponse.ok) throw new Error([overviewData.error, overviewData.detail].filter(Boolean).join(" | ") || ("Overview HTTP " + overviewResponse.status));
+      if (!overviewResponse.ok) throw new Error([overviewData.error, overviewData.detail].filter(Boolean).join(" | ") || ("Stage 1B HTTP " + overviewResponse.status));
       const overviewText = overviewData.message?.content || overviewData.response || "";
-      if (!overviewText) throw new Error("Ollama не вернула первичный обзор.");
+      if (!overviewText) throw new Error("Ollama не вернула структурированный обзор.");
       let overview;
       try { overview = JSON.parse(overviewText); }
       catch {
         await saveArchive(signal.symbol, archiveSessionId, [{ name: "stage-1-raw.txt", content: overviewText }]);
-        throw new Error("Некорректный JSON первичного обзора: " + overviewText.slice(0, 300));
+        throw new Error("Некорректный JSON Stage 1B: " + overviewText.slice(0, 300));
       }
       const overviewQuality = value => {
         const items = Array.isArray(value?.structural_observations) ? value.structural_observations : [];
@@ -724,27 +736,44 @@
           "; исходные свечи " + (windowInfo.from + 1) + "–" + windowInfo.to +
           "; " + windowInfo.startTime + " — " + windowInfo.endTime +
           "; " + windowInfo.candles.length + " свечей.";
-        const detailPrompt = "ЭТАП 2 — ДЕТАЛЬНАЯ ПРОВЕРКА УЧАСТКА. " + segmentLabel +
-          " Это часть непрерывного графика, окно перекрывается с соседними участками. Используй только локальную нумерацию свечей: первая свеча=1, последняя=" + windowInfo.candles.length +
-          ". Весь ответ обязательно на русском языке. Не прогнозируй цену, не предлагай сделки, не описывай настроение рынка. Фиксируй только видимые факты. На графике нет объёма и индикаторов. Сначала перечисли 2–6 конкретных наблюдений с диапазонами свечей и приблизительными ценами. Затем проверь: устойчивый тренд (последовательность swing high/swing low, не одиночный импульс); повторные самостоятельные подходы (минимум два визита к одной зоне, разделённые отходом; считать визиты, не свечи); проторговку у уровня (повторные реакции на одну границу); импульс; ложный пробой (предшествующая граница, выход и возврат); ретест (предыдущее пересечение/уход и повторный подход с противоположной стороны; обычный откат не ретест); ступенчатое движение (минимум две ноги с паузой/откатом); диапазон (повторные колебания между границами). Не называй любую паузу накоплением и не дублируй одну структуру под разными названиями." +
-          " Для каждой категории detected обязательно создай соответствующую запись в formations. Если доказательств недостаточно, укажи not_detected или insufficient_data. Каждая formation содержит type по-русски, start_candle, end_candle, price_level_or_bounds и подробное observations. Для повторных подходов добавь approach_count и visits [{start_candle,end_candle,price_band,approach_side,reaction}]. Для ложного пробоя добавь evidence {prior_boundary,excursion_beyond,return_inside}. Для ретеста добавь evidence {prior_level_event,return_approach,approach_side}. Для ступенчатого движения добавь legs [{start_candle,end_candle,direction}] и опиши разделяющую паузу/откат." +
-          " Если явно указан горизонтальный уровень/граница и цена читается, верни line_annotations: [{type:'horizontal_level',price:число,start_candle:номер,end_candle:номер,label:'подпись по-русски',reason:'фактическое обоснование'}]. Линия должна охватывать свечи реальных реакций. Не выдумывай цену или номера свечей; если точность недостаточна, опиши ценовую зону текстом и не создавай линию." +
-          " category_checks — массив объектов [{category,status}], status строго detected/not_detected/insufficient_data. observations — массив русскоязычных строк. formations и line_annotations — массивы. Даже если формаций нет, observations должны содержать фактические особенности графика. Верни только JSON: window, observations, category_checks, formations, line_annotations, unclear_observations." + visualReferenceRules;
+        const detailNarrativePrompt = "ЭТАП 2А — ФАКТИЧЕСКОЕ ЧТЕНИЕ УЧАСТКА. " + segmentLabel +
+          " Это часть непрерывного графика. Используй локальную нумерацию свечей: первая=1, последняя=" + windowInfo.candles.length +
+          ". Ответ только на русском обычным текстом, НЕ JSON. Не классифицируй формации и не делай прогноз. Перечисли 4–8 конкретных наблюдений по участку слева направо. Для каждого укажи локальный диапазон свечей (если можно определить), приблизительную цену/зону, что именно видно: импульс, откат, боковое движение, повторная реакция, выход за границу, возврат, удержание за уровнем или неопределённость. Отдельно опиши возможные горизонтальные ценовые области и видимые взаимодействия с ними. Не считай подходы и попытки. Не называй обычный откат ретестом. Не выдумывай точные цены или номера свечей. На изображении нет объёма и индикаторов. " + visualReferenceRules;
         let detailText = "";
         let detailError = null;
-        setStatus("Этап 2/3 · полное покрытие · участок " + (index + 1) + "/" + uniqueWindows.length + " · " + windowInfo.startTime + " — " + windowInfo.endTime);
+        setStatus("Этап 2А/3 · визуальное чтение участка " + (index + 1) + "/" + uniqueWindows.length + " · " + windowInfo.startTime + " — " + windowInfo.endTime);
         try {
+          const detailNarrativeResponse = await retryFetch("/api/ollama", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ model: MODEL, stream: false,
+              options: { temperature: 0, num_predict: 1400, num_ctx: 12288 },
+              messages: [{ role: "user", content: detailNarrativePrompt, images: [imageBase64] }] })
+          });
+          const detailNarrativeData = await detailNarrativeResponse.json().catch(() => ({}));
+          if (!detailNarrativeResponse.ok) throw new Error([detailNarrativeData.error, detailNarrativeData.detail].filter(Boolean).join(" | ") || ("Stage 2A HTTP " + detailNarrativeResponse.status));
+          const detailNarrative = detailNarrativeData.message?.content || detailNarrativeData.response || "";
+          if (detailNarrative.trim().length < 100) throw new Error("Stage 2A: слишком короткое визуальное описание участка.");
+          await saveArchive(signal.symbol, archiveSessionId, [{
+            name: "region-" + String(windowInfo.index).padStart(2, "0") + "-visual.txt",
+            content: detailNarrative
+          }]);
+
+          const detailPrompt = "ЭТАП 2Б — КЛАССИФИКАЦИЯ И СТРУКТУРИРОВАНИЕ. " + segmentLabel +
+            " Используй приложенное изображение и визуальное описание предыдущего прохода. Сверяй описание с изображением; если они расходятся, приоритет у видимых свечей. Не добавляй неподтверждённые факты. Все ответы на русском. " +
+            "Проверь категории: устойчивый тренд; многократный подход; проторговка у уровня; импульс; ложный пробой; ретест; ступенчатое движение; диапазон. Для каждой category_checks укажи detected/not_detected/insufficient_data и краткое evidence. " +
+            "МНОГОКРАТНЫЙ ПОДХОД: новый визит к той же зоне только после отхода минимум 2% и возврата; между визитами достаточно Б (отдельное заметное движение от уровня с возвратом) ИЛИ В (самостоятельная локальная структура с возвратом). Б и В могут чередоваться. Проторговка, хвосты и соседние свечи внутри контакта не создают новый подход. " +
+            "ЛОЖНЫЙ ПРОБОЙ: простой — одна самостоятельная попытка за границей, затем возврат и подтверждение; сложный — минимум две самостоятельные попытки, затем возврат и подтверждение. Не считать свечи одной попытки отдельными. Порог 2% сюда не переносить. Возврат и подтверждение фиксировать отдельно. " +
+            "Для каждой detected категории создай formation. Для повторных подходов включи approach_count и visits с локальными start_candle/end_candle, price_band, approach_side, reaction, separation_percent и separation_type (Б/В). Для ложного пробоя включи тип простой/сложный, уровень, сторону выхода, самостоятельные попытки, возврат и статус подтверждения. Для горизонтального уровня создавай line_annotations только при читаемой цене и локальных номерах свечей. Не выдумывай цены/индексы. " +
+            "Верни JSON: window, observations (2–8 конкретных фактов), category_checks, formations, line_annotations, unclear_observations. ВИЗУАЛЬНОЕ ОПИСАНИЕ ПЕРВОГО ПРОХОДА: " + detailNarrative + " " + visualReferenceRules;
+          setStatus("Этап 2Б/3 · классификация участка " + (index + 1) + "/" + uniqueWindows.length + "…");
           const detailResponse = await retryFetch("/api/ollama", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              model: MODEL, stream: false, format: "json",
-              options: { temperature: 0, num_predict: 1600, num_ctx: 12288 },
-              messages: [{ role: "user", content: detailPrompt, images: [imageBase64] }]
-            })
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ model: MODEL, stream: false, format: "json",
+              options: { temperature: 0, num_predict: 1800, num_ctx: 12288 },
+              messages: [{ role: "user", content: detailPrompt, images: [imageBase64] }] })
           });
           const detailData = await detailResponse.json().catch(() => ({}));
-          if (!detailResponse.ok) throw new Error([detailData.error, detailData.detail].filter(Boolean).join(" | ") || ("Detail HTTP " + detailResponse.status));
+          if (!detailResponse.ok) throw new Error([detailData.error, detailData.detail].filter(Boolean).join(" | ") || ("Stage 2B HTTP " + detailResponse.status));
           detailText = detailData.message?.content || detailData.response || "";
           if (!detailText) throw new Error("Пустой ответ Ollama.");
           let parsedAnalysis = JSON.parse(detailText);
