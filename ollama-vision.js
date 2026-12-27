@@ -632,7 +632,7 @@
         // Stage 1: teach the model the visual appearance from the annotated reference alone.
         // The target chart is deliberately NOT attached to this request.
         if (reference) {
-          const stage1Prompt = "ЭТАП 1 ИЗ 2 — ИЗУЧЕНИЕ РАЗМЕЧЕННОГО ЭТАЛОНА. Перед тобой только изображение " + reference.name + ". Твоя задача — извлечь визуальные правила, а не пересказать картинку. Сначала определи, какие именно участки выделены автором: зелёная рамка обозначает отмеченный ложный пробой поддержки; синие стрелки указывают отмеченные повторные подходы к зонам; красные рамки показывают отмеченные участки скопления/проторговки свечей. Цвета и фигуры — только указатели на нужные места, они НЕ являются частью рыночной структуры и не должны описываться как свечи или линии цены. Для каждого отмеченного явления опиши по порядку: где цена была относительно горизонтальной зоны; что сделали тела и тени свечей; как цена вышла за границу или подошла к ней; как вернулась/отошла; чем завершился эпизод. ЛОЖНЫЙ ПРОБОЙ: выход за уровень, возврат на исходную сторону и подтверждение движения от уровня. Проторговка после возврата не обязательна: подтверждением может быть отчётливое движение от уровня или сильная импульсная свеча. Несколько свечей за границей до возврата — одна попытка. ПОВТОРНЫЕ ПОДХОДЫ: один непрерывный визит — один подход; новый подход только после отхода от зоны минимум на 2% и возврата. После отхода достаточно либо заметного отдельного движения от зоны с возвратом (Б), либо отдельной локальной структуры между визитами с возвратом (В); Б и В альтернативны. ПРОТОРГОВКА: группа свечей с боковым движением/сжатием вблизи зоны, с повторяющимся обменом внутри диапазона; одиночный импульс не проторговка. Не называй красную/зелёную разметку вертикальной ценовой линией. Не придумывай уровни, свечи или последовательности. Если явление не отмечено или неразборчиво — так и укажи. Верни структурированную памятку по трём разделам, до 350 слов, на русском. Не анализируй другой график и не делай прогноз.";
+          const stage1Prompt = "ЭТАП 1 ИЗ 2 — ИЗВЛЕЧЕНИЕ АБСТРАКТНЫХ ВИЗУАЛЬНЫХ ПРАВИЛ. Перед тобой только размеченный эталон. Изучи свечи в отмеченных автором областях, но НЕ описывай саму разметку. Рамки и стрелки служат только указателями на область внимания; не упоминай их цвет, форму, расположение, даты, номера свечей, тикер, цену или конкретный уровень. Не пересказывай события эталона и не используй выражения вроде «слева/справа», «сначала на таком-то участке», «день ...». Тебе нужно вывести только переносимые на любой другой график визуальные признаки.\n\nВерни ровно три раздела:\nЛОЖНЫЙ ПРОБОЙ — общая последовательность свечей относительно горизонтальной зоны: выход за границу, возврат на исходную сторону, затем подтверждение движения от уровня. Несколько свечей за границей до возврата — одна попытка. Подтверждение может быть отчётливым движением от уровня или сильной импульсной свечой; проторговка не обязательна.\nПОВТОРНЫЕ ПОДХОДЫ — общий признак нового визита к той же зоне: цена должна заметно отойти от неё и вернуться; соседние свечи и колебания одного непрерывного эпизода не образуют новые визиты. Визуальный признак отхода описывай качественно, не указывай числовые пороги.\nПРОТОРГОВКА — общие признаки группы свечей, движущихся в ограниченном боковом диапазоне возле зоны; отличай её от одиночного резкого импульса.\n\nВ каждом разделе напиши только: «Что наблюдать» и «Чем не является». Не указывай примеры, конкретные события, направления LONG/SHORT, числовые значения, цены, даты, тикеры или количество свечей. Если признак невозможно вывести из изображения, напиши «по эталону не определяется». До 180 слов. Ответ на русском. Это извлечение общих признаков, не анализ графика.";
           if (promptView) promptView.textContent = "Модель: " + model + "\nЭтап 1/2 · изучение эталона отдельно\nЭталон: " + reference.name + "\nТекущий график на этом этапе НЕ передаётся.\n\n" + stage1Prompt;
           setStatus("Этап 1/2 · изучение визуального эталона " + reference.name + "…");
           stage1 = await requestVision(stage1Prompt, reference.base64, 600);
@@ -641,6 +641,17 @@
             throw new Error([stage1.data.error, stage1.data.detail].filter(Boolean).join(" | ") || ("Этап 1 HTTP " + stage1.response.status));
           }
           if (!referenceGuide) throw new Error("Этап 1 не вернул текстовое описание эталона.");
+        }
+        const guideValidationIssues = [];
+        if (/\\d/.test(referenceGuide)) guideValidationIssues.push("numeric detail");
+        if (/\\b(?:день|дата|свеч[аиу]|тикер|уровень|цена)\\s*(?:№|номер|\\d)/i.test(referenceGuide)) guideValidationIssues.push("specific chart reference");
+        if (/(?:0[.,]\\d+|\\d+(?:[.,]\\d+)?\\s*%)/.test(referenceGuide)) guideValidationIssues.push("price or percentage");
+        if (/(?:слева|справа|вверху|внизу|зел[её]н|красн|син|стрелк|рамк)/i.test(referenceGuide)) guideValidationIssues.push("image-layout or annotation reference");
+        const guideAccepted = Boolean(reference && referenceGuide && guideValidationIssues.length === 0);
+        const guideForStage2 = guideAccepted
+          ? referenceGuide
+          : "ПАМЯТКА ЭТАПА 1 ОТКЛОНЕНА АВТОПРОВЕРКОЙ: она содержит конкретные детали изображения вместо абстрактных правил. Не используй её. Руководствуйся только формальными определениями CryptoChart ниже.";
+        
         } else {
           referenceGuide = "Эталон для " + signal.symbol + " не найден. Используй только формальные правила ниже; визуальное обучение по изображению пропущено.";
         }
@@ -674,7 +685,7 @@
           completedAt: new Date().toISOString()
         });
         const archiveFiles = [
-          { name: "stage1-reference-guide.txt", content: referenceGuide },
+          { name: "stage1-reference-guide.txt", content: referenceGuide },\n          { name: "stage1-guide-validation.json", content: JSON.stringify({ accepted: guideAccepted, issues: guideValidationIssues }, null, 2) },
           { name: "stage2-target-analysis.txt", content: quickText || "[empty user-facing response]" },
           { name: "stage1-reference-diagnostic.json", content: JSON.stringify(stage1 ? diagnostics("reference-study", stage1, "reference-only") : { stage: "reference-study", skipped: true, reason: "matching reference not found" }, null, 2) },
           { name: "stage2-target-diagnostic.json", content: JSON.stringify(diagnostics("target-analysis", stage2, "clean-target-only"), null, 2) },
@@ -682,7 +693,7 @@
             model, symbol: signal.symbol, candleCount: candles.length,
             method: "sequential-reference-study-then-clean-target-analysis",
             referenceCount: reference ? 1 : 0, referenceFiles: reference ? [reference.name] : [],
-            stage1ResponseLength: referenceGuide.length, stage2ResponseLength: quickText.length,
+            stage1ResponseLength: referenceGuide.length, stage1GuideAccepted: guideAccepted, stage1GuideValidationIssues: guideValidationIssues, stage2ResponseLength: quickText.length,
             targetImageCount: 1, referenceImageAndTargetSentTogether: false,
             completedAt: new Date().toISOString()
           }, null, 2) }
