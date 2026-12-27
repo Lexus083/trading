@@ -542,6 +542,9 @@
     sent.add(key);
     let archiveSessionId = null;
     let archiveDirectory = null;
+    let overviewForArchive = null;
+    let detailedResultsForArchive = [];
+    let coveragePlanForArchive = [];
 
     let host = null;
     let chart = null;
@@ -596,6 +599,7 @@
         await saveArchive(signal.symbol, archiveSessionId, [{ name: "stage-1-raw.txt", content: overviewText }]);
         throw new Error("Некорректный JSON первичного обзора: " + overviewText.slice(0, 300));
       }
+      overviewForArchive = overview;
       await saveArchive(signal.symbol, archiveSessionId, [{ name: "stage-1.json", content: JSON.stringify(overview, null, 2) }]);
 
       // Five deterministic, overlapping windows cover the complete candle history.
@@ -628,6 +632,7 @@
       if (gapStart >= 0) uncoveredRanges.push([gapStart + 1, candles.length]);
       if (uncoveredRanges.length) throw new Error("Внутренняя ошибка покрытия истории: остались непроверяемые свечи " + JSON.stringify(uncoveredRanges));
 
+      coveragePlanForArchive = uniqueWindows.map(w => ({ index: w.index, from_candle: w.from + 1, to_candle: w.to, start_time: w.startTime, end_time: w.endTime }));
       await saveArchive(signal.symbol, archiveSessionId, [{
         name: "coverage-plan.json",
         content: JSON.stringify({
@@ -737,6 +742,7 @@
             validation_problems: validation.problems
           };
           detailedResults.push(entry);
+          detailedResultsForArchive = detailedResults.slice();
           await saveArchive(signal.symbol, archiveSessionId, [{
             name: "region-" + String(windowInfo.index).padStart(2, "0") + ".json",
             content: JSON.stringify({ ...entry, rawResponse: detailText }, null, 2)
@@ -754,6 +760,7 @@
             status: "not_processed"
           };
           detailedResults.push(failure);
+          detailedResultsForArchive = detailedResults.slice();
           await saveArchive(signal.symbol, archiveSessionId, [{
             name: "region-" + String(windowInfo.index).padStart(2, "0") + ".json",
             content: JSON.stringify(failure, null, 2)
@@ -787,19 +794,23 @@
           validation_problems: entry.validation_problems
         };
       });
-      const failedSegments = detailedResults.filter(entry => entry.status === "not_processed");
-      if (failedSegments.length) {
+      const incompleteSegments = detailedResults.filter(entry =>
+        entry.status === "not_processed" || entry.validation === "needs_review");
+      if (incompleteSegments.length) {
         const partialSummary = {
           symbol: signal.symbol, timeframe: TIMEFRAME, model: MODEL, sessionId: archiveSessionId,
-          overview, coverage_plan: uniqueWindows.map(w => ({ index: w.index, from_candle: w.from + 1, to_candle: w.to, start_time: w.startTime, end_time: w.endTime })),
+          overview, coverage_plan: coveragePlanForArchive,
           detailed_analysis: detailedResults, final_review: null, coverage_complete: false,
-          unverified_periods: failedSegments.map(entry => ({ segment: entry.index, start_time: entry.start_time, end_time: entry.end_time, error: entry.error })),
+          unverified_periods: incompleteSegments.map(entry => ({
+            segment: entry.index, start_time: entry.start_time, end_time: entry.end_time,
+            error: entry.error || (entry.validation_problems || []).join(" ")
+          })),
           savedAt: new Date().toISOString()
         };
         await saveArchive(signal.symbol, archiveSessionId, [{ name: "summary.json", content: JSON.stringify(partialSummary, null, 2) }]);
         renderVisualFindings(png, overview, detailedResults, zoomImages, zoomCandlesMeta, null, candles.length, candles);
-        setStatus("Анализ частичный · " + signal.symbol + " · обработано " + (uniqueWindows.length - failedSegments.length) + "/" + uniqueWindows.length +
-          " · финальная сверка НЕ запускалась · пропущенные участки сохранены в архиве: " + archiveDirectory);
+        setStatus("Анализ частичный · " + signal.symbol + " · полностью проверено " + (uniqueWindows.length - incompleteSegments.length) + "/" + uniqueWindows.length +
+          " · участки с ошибками/сомнительным форматом отмечены непроверенными · финальная сверка не запускалась · архив: " + archiveDirectory);
         if (result) result.textContent = JSON.stringify(partialSummary, null, 2);
         return;
       }
@@ -842,7 +853,18 @@
       if (result) result.textContent = JSON.stringify({ overview, coverage_plan: archiveSummary.coverage_plan, detailed_analysis: detailedResults, final_review: finalReview }, null, 2);
     } catch (error) {
       sent.delete(key);
-      if (archiveSessionId) await saveArchive(signal.symbol, archiveSessionId, [{ name: "error.json", content: JSON.stringify({ symbol: signal.symbol, error: error.message || String(error), at: new Date().toISOString() }, null, 2) }]);
+      if (archiveSessionId) {
+        await saveArchive(signal.symbol, archiveSessionId, [
+          { name: "error.json", content: JSON.stringify({ symbol: signal.symbol, error: error.message || String(error), at: new Date().toISOString() }, null, 2) },
+          { name: "summary.json", content: JSON.stringify({
+            symbol: signal.symbol, timeframe: TIMEFRAME, model: MODEL, sessionId: archiveSessionId,
+            overview: overviewForArchive, coverage_plan: coveragePlanForArchive,
+            detailed_analysis: detailedResultsForArchive, final_review: null,
+            coverage_complete: false, final_review_error: error.message || String(error),
+            savedAt: new Date().toISOString()
+          }, null, 2) }
+        ]);
+      }
       setStatus("Ошибка визуального анализа · " + signal.symbol);
       if (result) result.textContent = error.message || String(error);
       console.error("[CryptoChart Ollama]", error);
