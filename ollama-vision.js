@@ -296,11 +296,18 @@
     });
 
     for (const check of analysis.category_checks) {
-      const categoryWords = String(check.category).toLowerCase().split(/[\s/]+/).filter(Boolean);
+      const category = String(check.category).toLowerCase();
+      const aliases = category.includes("trend") || category.includes("тренд") ? ["trend", "тренд"] :
+        category.includes("approach") || category.includes("подход") ? ["approach", "подход", "касани"] :
+        category.includes("consolidation") || category.includes("проторгов") ? ["consolidation", "проторгов", "консолидац"] :
+        category.includes("impulse") || category.includes("импульс") ? ["impulse", "импульс"] :
+        category.includes("false") || category.includes("ложн") ? ["false", "ложн"] :
+        category.includes("retest") || category.includes("ретест") ? ["retest", "ретест"] :
+        category.includes("stepwise") || category.includes("ступен") ? ["stepwise", "ступен"] :
+        category.includes("range") || category.includes("диапазон") ? ["range", "диапазон"] : [category];
       if (check.status === "detected" && !analysis.formations.some(f => {
         const type = String(f.type || "").toLowerCase();
-        return categoryWords.some(word => type.includes(word) || word.includes(type)) ||
-          (String(check.category).toLowerCase().includes("range") && type.includes("range"));
+        return aliases.some(alias => type.includes(alias));
       })) {
         problems.push("Категория «" + check.category + "» отмечена detected, но соответствующая формация не найдена.");
       }
@@ -660,9 +667,12 @@
           "; исходные свечи " + (windowInfo.from + 1) + "–" + windowInfo.to +
           "; " + windowInfo.startTime + " — " + windowInfo.endTime +
           "; " + windowInfo.candles.length + " свечей.";
-        const detailPrompt = "STAGE 2 — DETAILED STRUCTURE CHECK. " + segmentLabel +
-          " Inspect this crop carefully, but remember it is one overlapping part of a larger continuous chart. Use LOCAL candle indexes only: first crop candle=1, last=" + windowInfo.candles.length +
-          ". No forecasts, predictions, trade recommendations, sentiment or confidence scores. Describe only visible facts. The chart has no volume bars or indicators. IMPORTANT: do not return empty observations just because no textbook formation is confirmed. First list 2–6 concrete visible facts about price structure (swings, pauses, reactions, boundaries, impulses, pullbacks), each with local candle range and approximate price. Then check independently: (1) sustained trend — sequence of swing highs/lows, not a single impulse; (2) repeated independent approaches — at least two visits to the same approximate horizontal price band separated by a visible departure; count visits, not candles, and give each visit's local candle range and approach side; (3) consolidation near a level — bounded candle activity with repeated reactions at the same boundary; (4) impulse — one distinct directional leg; (5) false breakout — pre-existing boundary, excursion beyond it and return inside; (6) retest — a prior level break/departure and later approach to that same level from the opposite side; a generic pullback is not a retest; (7) stepwise movement — at least two distinct legs separated by a visible pause or pullback; (8) range — repeated oscillations between visible upper and lower boundaries. Do not call every pause accumulation. Do not duplicate one structure under synonyms. For every detected formation provide type, local start_candle/end_candle, price_level_or_bounds, observations with concrete visible evidence. For repeated approaches provide approach_count and visits [{start_candle,end_candle,price_band,approach_side}]. For false breakout provide evidence {prior_boundary,excursion_beyond,return_inside}. For retest provide evidence {prior_level_event,return_approach,approach_side}. For stepwise movement provide legs [{start_candle,end_candle,direction}] and state the separating pause/pullback. If evidence is insufficient, use insufficient_data or not_detected; do not invent values. category_checks MUST be an array of objects [{category,status}], where status is exactly detected, not_detected, or insufficient_data. Never return category_checks as an object. If none detected, formations must be [] but observations must still contain visible facts. Return JSON only: window, observations (2–6 items), category_checks, formations, unclear_observations.";
+        const detailPrompt = "ЭТАП 2 — ДЕТАЛЬНАЯ ПРОВЕРКА УЧАСТКА. " + segmentLabel +
+          " Это часть непрерывного графика, окно перекрывается с соседними участками. Используй ТОЛЬКО ЛОКАЛЬНУЮ нумерацию свечей: первая свеча фрагмента=1, последняя=" + windowInfo.candles.length +
+          ". Весь ответ, включая observations, названия категорий, formations, evidence и подписи, ОБЯЗАТЕЛЬНО на русском языке. Не прогнозируй цену, не предлагай сделки, не описывай настроение рынка и не придумывай сценарии. Описывай только видимые факты. На графике нет объёма и индикаторов. Сначала перечисли 2–6 конкретных наблюдений с диапазонами локальных свечей и приблизительными ценами. Затем независимо проверь: (1) устойчивый тренд — последовательность swing high/swing low, а не одиночный импульс; (2) повторные самостоятельные подходы — минимум два визита к одной ценовой зоне, разделённые заметным отходом; считать визиты, а не свечи; указать диапазон и сторону каждого подхода; (3) проторговку у уровня — ограниченное движение с повторными реакциями на одну границу; (4) импульс — отдельное направленное движение; (5) ложный пробой — заранее существовавшая граница, выход за неё и возврат; (6) ретест — предыдущее пересечение/уход от уровня и последующий подход к тому же уровню с противоположной стороны; обычный откат не является ретестом; (7) ступенчатое движение — минимум две отдельные ноги, разделённые паузой или откатом; (8) диапазон — повторные колебания между верхней и нижней границами. Не называй любую паузу накоплением. Не дублируй одну структуру под разными названиями.
+          "Для КАЖДОЙ категории со статусом detected ОБЯЗАТЕЛЬНО создай соответствующую запись в formations. Если формация не доказана, поставь not_detected или insufficient_data и НЕ создавай её. Не ставь detected «на всякий случай». Каждая запись formations должна содержать type (название по-русски), start_candle, end_candle, price_level_or_bounds и подробное observations с конкретными фактами. Для повторных подходов добавь approach_count и visits [{start_candle,end_candle,price_band,approach_side,reaction}]. Для ложного пробоя добавь evidence {prior_boundary,excursion_beyond,return_inside}. Для ретеста добавь evidence {prior_level_event,return_approach,approach_side}. Для ступенчатого движения добавь legs [{start_candle,end_candle,direction}] и опиши разделяющую паузу/откат.
+          "Если в наблюдениях или формациях явно указан горизонтальный уровень/граница диапазона и цена читается, обязательно верни line_annotations: [{type:'horizontal_level',price:число,start_candle:номер,end_candle:номер,label:'подпись по-русски',reason:'фактическое обоснование'}]. Уровень привязывай к свечам реальных реакций, не растягивай автоматически на весь фрагмент. Не выдумывай цены. Если точную цену определить нельзя, укажи ценовую зону в observations и не создавай линию.
+          "category_checks ОБЯЗАТЕЛЬНО массив объектов [{category,status}], status строго detected/not_detected/insufficient_data. observations — массив русскоязычных строк. formations и line_annotations — массивы. Даже если формаций нет, observations должны содержать фактические видимые особенности. Верни только JSON: window, observations, category_checks, formations, line_annotations, unclear_observations.";
         let detailText = "";
         let detailError = null;
         setStatus("Этап 2/3 · полное покрытие · участок " + (index + 1) + "/" + uniqueWindows.length + " · " + windowInfo.startTime + " — " + windowInfo.endTime);
@@ -680,7 +690,36 @@
           if (!detailResponse.ok) throw new Error([detailData.error, detailData.detail].filter(Boolean).join(" | ") || ("Detail HTTP " + detailResponse.status));
           detailText = detailData.message?.content || detailData.response || "";
           if (!detailText) throw new Error("Пустой ответ Ollama.");
-          const parsedAnalysis = JSON.parse(detailText);
+          let parsedAnalysis = JSON.parse(detailText);
+          const hasDetectedCategory = Array.isArray(parsedAnalysis.category_checks)
+            ? parsedAnalysis.category_checks.some(check => String(check?.status || "").toLowerCase() === "detected")
+            : parsedAnalysis.category_checks && Object.values(parsedAnalysis.category_checks).some(value => String(value?.status || value).toLowerCase() === "detected");
+          const missingFormationRecords = hasDetectedCategory && (!Array.isArray(parsedAnalysis.formations) || parsedAnalysis.formations.length === 0);
+          if (missingFormationRecords) {
+            const repairPrompt = "Исправь структуру предыдущего ответа. Не анализируй график заново и не добавляй новых фактов. Весь ответ на русском языке. Исходный ответ модели: " + detailText +
+              ". В нём есть категории detected, но нет соответствующих записей formations. Преобразуй ТОЛЬКО уже перечисленные в observations факты в formations с локальными номерами свечей, если этих фактов достаточно. Для каждого detected должна быть соответствующая формация; если фактов недостаточно, измени её статус на insufficient_data или not_detected. Не придумывай границы свечей, цены, визиты, пробои или возвраты. Из явно указанных горизонтальных ценовых уровней создай line_annotations с точной ценой и локальными start_candle/end_candle только если эти данные прямо присутствуют в исходном ответе. Если исходные observations на английском, переведи их на точный русский без изменения смысла. Верни только JSON: window, observations, category_checks, formations, line_annotations, unclear_observations.";
+            const repairResponse = await retryFetch("/api/ollama", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                model: MODEL, stream: false, format: "json",
+                options: { temperature: 0, num_predict: 1800, num_ctx: 12288 },
+                messages: [{ role: "user", content: repairPrompt }]
+              })
+            });
+            const repairData = await repairResponse.json().catch(() => ({}));
+            if (!repairResponse.ok) throw new Error([repairData.error, repairData.detail].filter(Boolean).join(" | ") || ("Repair HTTP " + repairResponse.status));
+            const repairText = repairData.message?.content || repairData.response || "";
+            if (!repairText) throw new Error("Ollama не вернула исправленный структурированный ответ.");
+            const repaired = JSON.parse(repairText);
+            if (Array.isArray(repaired.formations) && repaired.formations.length) {
+              parsedAnalysis = repaired;
+              await saveArchive(signal.symbol, archiveSessionId, [{
+                name: "region-" + String(windowInfo.index).padStart(2, "0") + "-repair.json",
+                content: JSON.stringify({ original: JSON.parse(detailText), repaired, repairText }, null, 2)
+              }]);
+            }
+          }
           const validation = normalizeAndValidateAnalysis(parsedAnalysis, windowInfo.candles, windowInfo);
           const analysis = validation.analysis && typeof validation.analysis === "object"
             ? validation.analysis
