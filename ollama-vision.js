@@ -644,10 +644,31 @@
           options: { temperature: 0, num_predict: 420, num_ctx: 8192 },
           messages: [{ role: "user", content: overviewNarrativePrompt, images: [overviewImage] }] })
       });
-      const overviewNarrativeData = await overviewNarrativeResponse.json().catch(() => ({}));
+      const overviewRawResponse = await overviewNarrativeResponse.text();
+      let overviewNarrativeData = {};
+      try { overviewNarrativeData = JSON.parse(overviewRawResponse || "{}"); }
+      catch (parseError) { overviewNarrativeData = { _parseError: parseError.message, _rawResponse: overviewRawResponse.slice(0, 12000) }; }
+      const overviewMessage = overviewNarrativeData.message && typeof overviewNarrativeData.message === "object" ? overviewNarrativeData.message : {};
+      const overviewNarrative = [overviewMessage.content, overviewNarrativeData.response, overviewMessage.thinking]
+        .find(value => typeof value === "string" && value.trim()) || "";
+      const stage1Diagnostics = {
+        stage: "stage-1-vision-response", model, httpStatus: overviewNarrativeResponse.status,
+        responseBytes: new TextEncoder().encode(overviewRawResponse).length,
+        topLevelKeys: Object.keys(overviewNarrativeData), messageKeys: Object.keys(overviewMessage),
+        done: overviewNarrativeData.done ?? null, done_reason: overviewNarrativeData.done_reason ?? null,
+        total_duration: overviewNarrativeData.total_duration ?? null,
+        load_duration: overviewNarrativeData.load_duration ?? null,
+        prompt_eval_count: overviewNarrativeData.prompt_eval_count ?? null,
+        eval_count: overviewNarrativeData.eval_count ?? null,
+        contentLength: typeof overviewMessage.content === "string" ? overviewMessage.content.length : null,
+        thinkingLength: typeof overviewMessage.thinking === "string" ? overviewMessage.thinking.length : null,
+        responseLength: typeof overviewNarrativeData.response === "string" ? overviewNarrativeData.response.length : null,
+        error: overviewNarrativeData.error || null, parseError: overviewNarrativeData._parseError || null,
+        rawResponsePreview: overviewRawResponse.slice(0, 12000)
+      };
+      await saveArchive(signal.symbol, archiveSessionId, [{ name: "stage-1-response-diagnostic.json", content: JSON.stringify(stage1Diagnostics, null, 2) }]);
       if (!overviewNarrativeResponse.ok) throw new Error([overviewNarrativeData.error, overviewNarrativeData.detail].filter(Boolean).join(" | ") || ("Stage 1 HTTP " + overviewNarrativeResponse.status));
-      const overviewNarrative = overviewNarrativeData.message?.content || overviewNarrativeData.response || "";
-      if (!overviewNarrative.trim()) throw new Error("Stage 1: Ollama вернула пустое визуальное описание графика.");
+      if (!overviewNarrative.trim()) throw new Error("Stage 1: пустой текстовый ответ Ollama. Диагностика сохранена в stage-1-response-diagnostic.json.");
       if (overviewNarrative.trim().length < 80) console.warn("[CryptoChart Ollama] Stage 1 returned a short description; continuing to image-based classification.", overviewNarrative);
       await saveArchive(signal.symbol, archiveSessionId, [{ name: "stage-1-visual.txt", content: overviewNarrative }]);
 
