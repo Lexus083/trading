@@ -731,7 +731,8 @@
             model, symbol: signal.symbol, candleCount: candles.length,
             method: "sequential-reference-study-then-three-focused-clean-target-analyses",\n            analysisTasks: stage2Results.map(({task,response}) => ({ key: task.key, title: task.title, responseLength: response.text.length, done: response.data.done ?? null, done_reason: response.data.done_reason ?? null })),
             referenceCount: reference ? 1 : 0, referenceFiles: reference ? [reference.name] : [],
-            stage1ResponseLength: referenceGuide.length, stage1GuideAccepted: guideAccepted, stage1GuideValidationIssues: guideValidationIssues, stage2ResponseLength: quickText.length,\n            stage2TaskCount: stage2Results.length,
+            stage1ResponseLength: referenceGuide.length, stage1GuideAccepted: guideAccepted, stage1GuideValidationIssues: guideValidationIssues, stage2ResponseLength: quickText.length,
+            stage2TaskCount: stage2Results.length,
             targetImageCount: 1, referenceImageAndTargetSentTogether: false,
             completedAt: new Date().toISOString()
           }, null, 2) }
