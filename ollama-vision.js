@@ -644,7 +644,6 @@
         }
         const guideValidationIssues = [];
         if (/\d/.test(referenceGuide)) guideValidationIssues.push("numeric detail");
-        if (/\b(?:день|дата|свеч[аиу]|тикер|уровень|цена)\s*(?:№|номер|\\d)/i.test(referenceGuide)) guideValidationIssues.push("specific chart reference");
         if (/(?:0[.,]\d+|\d+(?:[.,]\d+)?\s*%)/.test(referenceGuide)) guideValidationIssues.push("price or percentage");
         if (/(?:слева|справа|вверху|внизу|зел[её]н|красн|син|стрелк|рамк)/i.test(referenceGuide)) guideValidationIssues.push("image-layout or annotation reference");
         const guideAccepted = Boolean(reference && referenceGuide && guideValidationIssues.length === 0);
