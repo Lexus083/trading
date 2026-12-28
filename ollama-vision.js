@@ -761,8 +761,8 @@
         };
         const tests = [
           {
-            name: "ЕДИНСТВЕННЫЙ ТЕСТ — ОДИН ИЛИ ДВА ВИЗИТА К СОПРОТИВЛЕНИЮ",
-            prompt: "Анализируй ТОЛЬКО синее сопротивление OPUSDT 0,06640. Сравни первый контакт в верхнем красном прямоугольнике около 6–7 декабря и следующий возврат к синей линии около 8 декабря. Второй визит подтверждается только если после первого контакта цена отошла ВНИЗ от сопротивления минимум на 2%, то есть опустилась до 0,065072 ИЛИ НИЖЕ, а затем вернулась вверх к синей линии. Для сопротивления отход происходит ТОЛЬКО ВНИЗ. Рост выше линии, прокол вверх и колебания около линии не являются отходом вниз. Не анализируй зелёную поддержку и красное сопротивление 0,06779. Не называй другие цены, даты или номера свечей. Верни только одну строку: ЦИКЛ_ОТХОДА_И_ВОЗВРАТА: ДА / НЕТ / НЕ ВИДНО. ДА — только если видны снижение до порога и последующее возвращение. НЕТ — если цикл точно не выполнен. НЕ ВИДНО — если нельзя уверенно проверить."
+            name: "ПОЛНАЯ ПОСЛЕДОВАТЕЛЬНОСТЬ ВИЗИТОВ К ОДНОМУ СОПРОТИВЛЕНИЮ",
+            prompt: "Изучи ВЕСЬ видимый график OPUSDT слева направо, но анализируй только синюю горизонтальную линию сопротивления 0,06640. Найди ВСЕ отдельные визиты цены к этой одной линии за весь показанный период. Визит — один непрерывный эпизод приближения/взаимодействия с линией; соседние свечи, фитили и колебания рядом с линией не разделяй на разные визиты. Новый визит засчитывается ТОЛЬКО если после предыдущего взаимодействия цена отошла ВНИЗ от сопротивления не менее чем на 2% (достигла 0,065072 или ниже), а затем вернулась к синей линии. Для сопротивления отход только вниз. Подъём выше линии, прокол вверх и движение в сторону красной линии не являются отходом вниз. После каждого подтверждённого отхода и возврата начинается следующий визит. Не анализируй зелёную поддержку и красную линию 0,06779. Не определяй цены, кроме заданного порога; не придумывай точные даты и номера свечей. Составь хронологический список всех видимых визитов, указывая примерный день по нижней временной шкале и для каждого перехода между визитами: был ли отход до порога и возврат. Если участок нельзя уверенно оценить, пометь его как НЕОПРЕДЕЛЁННЫЙ, не додумывай. В конце укажи общее число подтверждённых визитов и число неопределённых участков. Не делай выводов о других уровнях."
           }
         ];
         const outputs = [];
@@ -774,27 +774,14 @@
           outputs.push({ name: test.name, text: answer.text, done_reason: answer.done_reason });
         }
         const rawModelAnswer = outputs[0]?.text || "";
-        const cycleMatch = rawModelAnswer.match(/ЦИКЛ[_ ]ОТХОДА[_ ]И[_ ]ВОЗВРАТА\s*:\s*(ДА|НЕТ|НЕ ВИДНО)/i);
-        const normalizedBareAnswer = rawModelAnswer.trim().replace(/[.!\s]+$/g, "").toUpperCase();
-        const cycleDecision = cycleMatch ? cycleMatch[1].toUpperCase() :
-          (normalizedBareAnswer === "ДА" || normalizedBareAnswer === "НЕТ" || normalizedBareAnswer === "НЕ ВИДНО")
-            ? normalizedBareAnswer : "НЕ ВИДНО";
-        const derivedVisitConclusion = cycleDecision === "ДА"
-          ? "ДВА ОТДЕЛЬНЫХ ВИЗИТА"
-          : cycleDecision === "НЕТ"
-            ? "ОДИН НЕПРЕРЫВНЫЙ ВИЗИТ"
-            : "НЕДОСТАТОЧНО ДАННЫХ";
-        const report = outputs.map(item => "### " + item.name + "\n" + (item.text || "[пустой ответ]") + (item.done_reason ? "\nЗавершение: " + item.done_reason : "")).join("\n\n") +
-          "\n\nПРОГРАММНЫЙ ИТОГ (вычислен CryptoChart, не модель):\n" +
-          "Цикл отхода от сопротивления вниз ≥2% и возврата: " + cycleDecision + "\n" +
-          "Классификация визитов к синему сопротивлению: " + derivedVisitConclusion;
+        const report = outputs.map(item => "### " + item.name + "\\n" + (item.text || "[пустой ответ]") + (item.done_reason ? "\\nЗавершение: " + item.done_reason : "")).join("\\n\\n");
         await saveArchive("OPUSDT", archiveSessionId, [
           { name: "opus-control-test-results.txt", content: report },
-          { name: "opus-visit-classification.json", content: JSON.stringify({ modelCycleDecision: cycleDecision, derivedVisitConclusion, rawModelAnswer }, null, 2) },
+          { name: "opus-visit-sequence.json", content: JSON.stringify({ symbol: "OPUSDT", levelType: "resistance", referenceLevel: 0.06640, minimumRetreatPercent: 2, retreatDirection: "down", modelSequence: rawModelAnswer }, null, 2) },
           { name: "opus-control-test-reference.png", encoding: "base64", content: referenceBase64 }
         ]);
         if (result) result.textContent = report;
-        setStatus("Фокусный тест визитов OPUSDT завершён · " + model + " · архив: " + archiveDirectory);
+        setStatus("Полная последовательность визитов OPUSDT завершена · " + model + " · архив: " + archiveDirectory);
         return;
       }
       if (signal.quickVisionTest) {
