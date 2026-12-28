@@ -39,6 +39,7 @@
         if (![429, 500, 502, 503, 504].includes(response.status) || attempt === maxAttempts) return response;
         const detail = await response.clone().text().catch(() => "");
         lastError = new Error("HTTP " + response.status + (detail ? ": " + detail.slice(0, 240) : ""));
+        if (/prediction aborted|token repeat limit reached/i.test(detail)) return response;
         console.warn("[CryptoChart Ollama] retryable HTTP response", attempt + "/" + maxAttempts, lastError.message);
       } catch (error) {
         lastError = error;
@@ -743,7 +744,7 @@
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               model, stream: false, think: false,
-              options: { temperature: 0, num_predict: numPredict, num_ctx: 8192 },
+              options: { temperature: 0.2, top_k: 40, top_p: 0.9, repeat_penalty: 1.15, repeat_last_n: 128, num_predict: Math.min(numPredict, 256), num_ctx: 8192 },
               messages: [{ role: "user", content, images: [imageBase64] }]
             })
           });
