@@ -910,15 +910,15 @@
       catch (parseError) { overviewNarrativeData = { _parseError: parseError.message, _rawResponse: overviewRawResponse.slice(0, 12000) }; }
       const overviewMessage = overviewNarrativeData.message && typeof overviewNarrativeData.message === "object" ? overviewNarrativeData.message : {};
       const stripModelMarkup = value => String(value || "")
-        .replace(/<\\/?u\\s*>/gi, "")
-        .replace(/<\\/?strong\\s*>/gi, "")
-        .replace(/<\\/?b\\s*>/gi, "")
-        .replace(/<\\/?em\\s*>/gi, "")
-        .replace(/<\\/?i\\s*>/gi, "")
-        .replace(/\\*\\*(.*?)\\*\\*/gs, "$1")
+        .replace(/<\/?u\s*>/gi, "")
+        .replace(/<\/?strong\s*>/gi, "")
+        .replace(/<\/?b\s*>/gi, "")
+        .replace(/<\/?em\s*>/gi, "")
+        .replace(/<\/?i\s*>/gi, "")
+        .replace(/\*\*(.*?)\*\*/gs, "$1")
         .replace(/__(.*?)__/gs, "$1")
-        .replace(/\\s+([.,;:!?])/g, "$1")
-        .replace(/[ \\t]{2,}/g, " ")
+        .replace(/\s+([.,;:!?])/g, "$1")
+        .replace(/[ \t]{2,}/g, " ")
         .trim();
       const overviewNarrativeRaw = [overviewMessage.content, overviewNarrativeData.response, overviewMessage.thinking]
         .find(value => typeof value === "string" && value.trim()) || "";
