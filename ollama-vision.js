@@ -846,14 +846,14 @@
           throw new Error([levelSelection.data.error, levelSelection.data.detail].filter(Boolean).join(" | ") || ("Выбор уровня HTTP " + levelSelection.response.status));
         }
         const levelTypeMatch = levelSelection.text.match(/ТИП ЗОНЫ\s*:\s*(сопротивлени[ея]|поддержк[аи])/i);
-        const levelPriceMatch = levelSelection.text.match(/УРОВЕНЬ\s*:\s*([0-9]+(?:[.,][0-9]+)?)/i);
+        const levelPriceMatch = levelSelection.text.match(/СОПРОТИВЛЕНИЕ\s*:\s*([0-9]+(?:[.,][0-9]+)?)/i);
         const selectedLevel = levelPriceMatch ? Number(levelPriceMatch[1].replace(",", ".")) : NaN;
         const minChartPrice = Math.min(...candles.map(c => c.low));
         const maxChartPrice = Math.max(...candles.map(c => c.high));
         const levelSelectionIssues = [];
         if (!levelTypeMatch) levelSelectionIssues.push("Не определена сторона уровня.");
         if (/HIGH НЕ ПОДТВЕРЖДЁН/i.test(levelSelection.text)) levelSelectionIssues.push("Модель не подтвердила ближайший значимый High.");
-        if (!/ВРЕМЯ HIGH\s*:/i.test(levelSelection.text) || !/ОБОСНОВАНИЕ\s*:/i.test(levelSelection.text)) levelSelectionIssues.push("Нет времени High или структурного обоснования.");
+        if (!/ВРЕМЯ HIGH\s*:\s*\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+UTC/i.test(levelSelection.text) || !/HIGH\s*:\s*[0-9]+(?:[.,][0-9]+)?/i.test(levelSelection.text) || !/ОБОСНОВАНИЕ\s*:\s*\S/i.test(levelSelection.text)) levelSelectionIssues.push("Нет проверяемых времени, цены High или структурного обоснования.");
         if (!(selectedLevel > 0)) levelSelectionIssues.push("Не получена одна числовая цена уровня.");
         if (Number.isFinite(selectedLevel) && (selectedLevel < minChartPrice || selectedLevel > maxChartPrice)) {
           levelSelectionIssues.push("Уровень находится за пределами фактического диапазона OHLC графика.");
