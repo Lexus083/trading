@@ -84,7 +84,8 @@
       pad(date.getUTCDate()) + " " + pad(date.getUTCHours()) + ":" + pad(date.getUTCMinutes()) + " UTC";
   }
 
-  function validateVisionEvidence(taskKey, text, candles, responseData = {}) {\n    const completionIssues = responseData.done_reason === "length" ? ["Ответ оборван по лимиту токенов (done_reason=length); результат неполный и не может быть подтверждён."] : [];
+  function validateVisionEvidence(taskKey, text, candles, responseData = {}) {
+    const completionIssues = responseData.done_reason === "length" ? ["Ответ оборван по лимиту токенов (done_reason=length); результат неполный и не может быть подтверждён."] : [];
     const issues = [];
     const timePattern = /(?:UTC\s*)?\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?:\s*UTC)?/g;
     const normalizeTime = value => {
