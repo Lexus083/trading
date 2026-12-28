@@ -830,7 +830,7 @@
         const levelSelectionPrompt = [
           commonEvidenceRules,
           "ФАЗА A — НАЙДИ ОДИН БЛИЖАЙШИЙ ЗНАЧИМЫЙ HIGH И ОБОСНУЙ ЕГО. НЕ ИЩИ визиты, отходы, ложные пробои или проторговки.",
-          "Найди ближайшую к последней свече отчётливую вершину: движение цены должно подойти к ней, а после неё должна быть видна реакция или отход. Затем укажи связанное с этой структурой горизонтальное сопротивление. Не копируй цену эталона.",
+          "Найди ближайшую к последней свече уже завершённую вершину, а не максимум последней свечи. После выбранной свечи должны быть минимум две закрытые свечи, показывающие реакцию цены вниз. Обоснуй предшествующее движение, вершину, последующую реакцию и связь сопротивления с этой структурой. Не копируй цену эталона.",
           "Если вершину нельзя уверенно подтвердить, ответь: HIGH НЕ ПОДТВЕРЖДЁН.",
           "Верни ровно пять строк:",
           "ТИП ЗОНЫ: сопротивление",
@@ -853,6 +853,11 @@
         const reportedHigh = highPriceMatch ? Number(highPriceMatch[1].replace(",", ".")) : NaN;
         const reportedHighTime = highTimeMatch ? highTimeMatch[1].replace(/\s+/g, " ") + " UTC" : null;
         const matchedHighCandle = reportedHighTime ? candles.find(candle => formatUtcChartTime(candle.time) === reportedHighTime) : null;
+        const matchedHighIndex = reportedHighTime ? candles.findIndex(candle => formatUtcChartTime(candle.time) === reportedHighTime) : -1;
+        const previousHighCandles = matchedHighIndex >= 2 ? candles.slice(matchedHighIndex - 2, matchedHighIndex) : [];
+        const followingHighCandles = matchedHighIndex >= 0 ? candles.slice(matchedHighIndex + 1, matchedHighIndex + 3) : [];
+        const hasTwoFollowingCandles = followingHighCandles.length === 2;
+        const isConfirmedLocalHigh = !!matchedHighCandle && previousHighCandles.length === 2 && hasTwoFollowingCandles && previousHighCandles.every(candle => matchedHighCandle.high >= candle.high) && followingHighCandles.every(candle => matchedHighCandle.high >= candle.high) && followingHighCandles.some(candle => candle.close < matchedHighCandle.high);
         const highPriceTolerance = Number.isFinite(reportedHigh) ? Math.max(1e-10, Math.abs(reportedHigh) * 1e-7) : 0;
         const minChartPrice = Math.min(...candles.map(c => c.low));
         const maxChartPrice = Math.max(...candles.map(c => c.high));
@@ -862,6 +867,8 @@
         if (!/ВРЕМЯ HIGH\s*:\s*\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+UTC/i.test(levelSelection.text) || !/^HIGH[ \\t]*:[ \\t]*[0-9]+(?:[.,][0-9]+)?[ \\t]*$/im.test(levelSelection.text) || !/ОБОСНОВАНИЕ\s*:\s*\S/i.test(levelSelection.text)) levelSelectionIssues.push("Нет проверяемых времени, цены High или структурного обоснования.");
         if (highTimeMatch && !matchedHighCandle) levelSelectionIssues.push("Время указанного High отсутствует в карте реальных закрытых свечей.");
         if (matchedHighCandle && Number.isFinite(reportedHigh) && Math.abs(matchedHighCandle.high - reportedHigh) > highPriceTolerance) levelSelectionIssues.push("Цена High модели не совпадает с High реальной свечи: модель " + reportedHigh + ", OHLC " + matchedHighCandle.high + ".");
+        if (matchedHighCandle && !hasTwoFollowingCandles) levelSelectionIssues.push("После выбранной свечи нет двух закрытых свечей для подтверждения завершённой вершины.");
+        if (matchedHighCandle && hasTwoFollowingCandles && !isConfirmedLocalHigh) levelSelectionIssues.push("OHLC не подтверждает локальную вершину по двум свечам слева и двум справа.");
         if (!(selectedLevel > 0)) levelSelectionIssues.push("Не получена одна числовая цена уровня.");
         if (Number.isFinite(selectedLevel) && (selectedLevel < minChartPrice || selectedLevel > maxChartPrice)) {
           levelSelectionIssues.push("Уровень находится за пределами фактического диапазона OHLC графика.");
@@ -882,6 +889,8 @@
               selectedLevel: Number.isFinite(selectedLevel) ? selectedLevel : null,
               reportedHighTime, reportedHigh: Number.isFinite(reportedHigh) ? reportedHigh : null,
               matchedHighCandle: matchedHighCandle ? { timeUtc: formatUtcChartTime(matchedHighCandle.time), high: matchedHighCandle.high, open: matchedHighCandle.open, low: matchedHighCandle.low, close: matchedHighCandle.close } : null,
+              matchedHighIndex, previousHighCandles: previousHighCandles.map(c => ({ timeUtc: formatUtcChartTime(c.time), high: c.high })),
+              followingHighCandles: followingHighCandles.map(c => ({ timeUtc: formatUtcChartTime(c.time), high: c.high, close: c.close })), isConfirmedLocalHigh,
               selectedSide, issues: levelSelectionIssues, ohlcRange: { min: minChartPrice, max: maxChartPrice }
             }, null, 2) },
             { name: "candle-coordinate-map.json", content: JSON.stringify({
