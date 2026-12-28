@@ -99,7 +99,7 @@
       if (!candleByTime.has(value)) issues.push("Время " + value + " отсутствует среди свечей карты OHLC.");
     }
     if (taskKey === "false-breakouts") {
-      const candidateBlocks = text.split(/(?=Кандидат\s*\d+|Ложный пробой\s*\d+)/i).filter(x => /Кандидат|Ложный пробой/i.test(x));
+      const candidateBlocks = text.split(/(?=^\s*(?:#\s*\d+|Кандидат\s*\d+|Ложный пробой\s*\d+)\s*[;:.)-]?)/im).filter(x => /^\s*(?:#\s*\d+|Кандидат\s*\d+|Ложный пробой\s*\d+)/im.test(x));
       if (!candidateBlocks.length && !/подтверждённых ложных пробоев не обнаружено/i.test(text)) {
         issues.push("Ответ не содержит распознаваемых кандидатов или явного сообщения об отсутствии пробоев.");
       }
@@ -827,7 +827,7 @@
         }
         const quickText = quickTextSections.join("\n\n==============================\n\n");
         const stage2 = stage2Results[0].response;
-        const diagnostics = (stage, result, imageRole) => ({
+        const diagnostics = (stage, result, imageRole, requestedNumPredict = null, retried = false) => ({
           stage, model, symbol: signal.symbol, candleCount: candles.length,
           imageRole, attachedImageCount: 1,
           httpStatus: result.response.status,
@@ -837,7 +837,8 @@
           eval_count: result.data.eval_count ?? null,
           contentLength: result.message.content?.length ?? null,
           thinkingLength: result.thinking.length,
-          requestedOptions: { temperature: 0, num_predict: stage === "reference-study" ? 600 : 700, num_ctx: 8192 },
+          requestedOptions: { temperature: 0, num_predict: requestedNumPredict ?? (stage === "reference-study" ? 600 : null), num_ctx: 8192 },
+          lengthRetry: retried,
           requestedThink: false,
           responseLength: result.text.length,
           error: result.data.error || null,
@@ -855,9 +856,9 @@
           { name: "stage2-repeated-approaches.txt", content: stage2Results[1].response.text || "[empty response]" },
           { name: "stage2-consolidations.txt", content: stage2Results[2].response.text || "[empty response]" },
           { name: "stage1-reference-diagnostic.json", content: JSON.stringify(stage1 ? diagnostics("reference-study", stage1, "reference-only") : { stage: "reference-study", skipped: true, reason: "matching reference not found" }, null, 2) },
-          { name: "stage2-false-breakouts-diagnostic.json", content: JSON.stringify(diagnostics("false-breakouts", stage2Results[0].response, "clean-target-only"), null, 2) },
-          { name: "stage2-repeated-approaches-diagnostic.json", content: JSON.stringify(diagnostics("repeated-approaches", stage2Results[1].response, "clean-target-only"), null, 2) },
-          { name: "stage2-consolidations-diagnostic.json", content: JSON.stringify(diagnostics("consolidations", stage2Results[2].response, "clean-target-only"), null, 2) },
+          { name: "stage2-false-breakouts-diagnostic.json", content: JSON.stringify(diagnostics("false-breakouts", stage2Results[0].response, "clean-target-only", stage2Results[0].lengthRetry ? Math.max(stage2Results[0].task.limit + 500, 1200) : stage2Results[0].task.limit, stage2Results[0].lengthRetry), null, 2) },
+          { name: "stage2-repeated-approaches-diagnostic.json", content: JSON.stringify(diagnostics("repeated-approaches", stage2Results[1].response, "clean-target-only", stage2Results[1].lengthRetry ? Math.max(stage2Results[1].task.limit + 500, 1200) : stage2Results[1].task.limit, stage2Results[1].lengthRetry), null, 2) },
+          { name: "stage2-consolidations-diagnostic.json", content: JSON.stringify(diagnostics("consolidations", stage2Results[2].response, "clean-target-only", stage2Results[2].lengthRetry ? Math.max(stage2Results[2].task.limit + 500, 1200) : stage2Results[2].task.limit, stage2Results[2].lengthRetry), null, 2) },
           { name: "quick-test.json", content: JSON.stringify({
             model, symbol: signal.symbol, candleCount: candles.length,
             method: "sequential-reference-study-then-three-focused-clean-target-analyses",
@@ -908,8 +909,20 @@
       try { overviewNarrativeData = JSON.parse(overviewRawResponse || "{}"); }
       catch (parseError) { overviewNarrativeData = { _parseError: parseError.message, _rawResponse: overviewRawResponse.slice(0, 12000) }; }
       const overviewMessage = overviewNarrativeData.message && typeof overviewNarrativeData.message === "object" ? overviewNarrativeData.message : {};
-      const overviewNarrative = [overviewMessage.content, overviewNarrativeData.response, overviewMessage.thinking]
+      const stripModelMarkup = value => String(value || "")
+        .replace(/<\\/?u\\s*>/gi, "")
+        .replace(/<\\/?strong\\s*>/gi, "")
+        .replace(/<\\/?b\\s*>/gi, "")
+        .replace(/<\\/?em\\s*>/gi, "")
+        .replace(/<\\/?i\\s*>/gi, "")
+        .replace(/\\*\\*(.*?)\\*\\*/gs, "$1")
+        .replace(/__(.*?)__/gs, "$1")
+        .replace(/\\s+([.,;:!?])/g, "$1")
+        .replace(/[ \\t]{2,}/g, " ")
+        .trim();
+      const overviewNarrativeRaw = [overviewMessage.content, overviewNarrativeData.response, overviewMessage.thinking]
         .find(value => typeof value === "string" && value.trim()) || "";
+      const overviewNarrative = stripModelMarkup(overviewNarrativeRaw);
       const stage1Diagnostics = {
         stage: "stage-1-vision-response", model, httpStatus: overviewNarrativeResponse.status,
         responseBytes: new TextEncoder().encode(overviewRawResponse).length,
