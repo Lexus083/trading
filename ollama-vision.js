@@ -774,7 +774,7 @@
             " | O:" + row.open + " H:" + row.high + " L:" + row.low + " C:" + row.close)
           .join("\n");
         const coordinateGuide = "КООРДИНАТЫ ГРАФИКА: свечи пронумерованы хронологически слева направо: №1 — самая старая слева, №" +
-          candles.length + " — последняя закрытая справа. Анализируй строго справа налево: от №" + candles.length + " к №1. В ответе не путай номер свечи с календарной датой. Указывай дату-время UTC, ценовой уровень и диапазон отдельно. Индекс в ответе не нужен — его восстановит CryptoChart по времени. Для привязки времени используй опорные свечи ниже. Точные OHLC даны только как временные ориентиры, не как готовые уровни. Цены формаций оценивай по правой шкале; не выдумывай. Если участок нельзя привязать к времени или цене — «недостаточно данных».\nОПОРНЫЕ СВЕЧИ (индекс | время UTC | OHLC):\n" + coordinateAnchors;
+          candles.length + " — последняя закрытая справа. Анализируй строго справа налево: от №" + candles.length + " к №1. В ответе не путай номер свечи с календарной датой. Указывай дату-время UTC, ценовой уровень и диапазон отдельно. Для выбранной вершины укажи индекс свечи, UTC-время и High из одной строки карты. Все три значения обязаны относиться к одной свече. Для привязки времени используй опорные свечи ниже. Точные OHLC даны только как временные ориентиры, не как готовые уровни. Цены формаций оценивай по правой шкале; не выдумывай. Если участок нельзя привязать к времени или цене — «недостаточно данных».\nОПОРНЫЕ СВЕЧИ (индекс | время UTC | OHLC):\n" + coordinateAnchors;
         let referenceGuide = "";
         let stage1 = null;
 
@@ -830,10 +830,11 @@
         const levelSelectionPrompt = [
           commonEvidenceRules,
           "ФАЗА A — НАЙДИ ОДИН БЛИЖАЙШИЙ ЗНАЧИМЫЙ HIGH И ОБОСНУЙ ЕГО. НЕ ИЩИ визиты, отходы, ложные пробои или проторговки.",
-          "Найди ближайшую к последней свече уже завершённую вершину, а не максимум последней свечи. После выбранной свечи должны быть минимум две закрытые свечи, показывающие реакцию цены вниз. Обоснуй предшествующее движение, вершину, последующую реакцию и связь сопротивления с этой структурой. Не копируй цену эталона.",
+          "Просмотри всю историю справа налево и выбери одну ближайшую к правому краю уже завершённую структурную вершину сопротивления. Не выбирай последнюю свечу: после вершины должны быть минимум две закрытые свечи с реакцией вниз. Индекс, время и High должны описывать одну и ту же свечу. Если в обосновании упоминаешь другую вершину, не подменяй ею координаты выбранной. Сопротивление обоснуй отдельно по структуре графика.",
           "Если вершину нельзя уверенно подтвердить, ответь: HIGH НЕ ПОДТВЕРЖДЁН.",
           "Верни ровно пять строк:",
           "ТИП ЗОНЫ: сопротивление",
+          "ИНДЕКС HIGH: целый номер свечи из карты",
           "ВРЕМЯ HIGH: YYYY-MM-DD HH:MM UTC",
           "HIGH: одно числовое значение",
           "СОПРОТИВЛЕНИЕ: одно числовое значение",
@@ -849,6 +850,8 @@
         const levelPriceMatch = levelSelection.text.match(/СОПРОТИВЛЕНИЕ\s*:\s*([0-9]+(?:[.,][0-9]+)?)/i);
         const selectedLevel = levelPriceMatch ? Number(levelPriceMatch[1].replace(",", ".")) : NaN;
         const highTimeMatch = levelSelection.text.match(/ВРЕМЯ HIGH\s*:\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*UTC/i);
+        const highIndexMatch = levelSelection.text.match(/^ИНДЕКС HIGH[ \t]*:[ \t]*(\d+)[ \t]*$/im);
+        const reportedHighIndex = highIndexMatch ? Number(highIndexMatch[1]) : NaN;
         const highPriceMatch = levelSelection.text.match(/^HIGH[ \t]*:[ \t]*([0-9]+(?:[.,][0-9]+)?)[ \t]*$/im);
         const reportedHigh = highPriceMatch ? Number(highPriceMatch[1].replace(",", ".")) : NaN;
         const reportedHighTime = highTimeMatch ? highTimeMatch[1].replace(/\s+/g, " ") + " UTC" : null;
@@ -866,6 +869,8 @@
         if (/HIGH НЕ ПОДТВЕРЖДЁН/i.test(levelSelection.text)) levelSelectionIssues.push("Модель не подтвердила ближайший значимый High.");
         if (!/ВРЕМЯ HIGH\s*:\s*\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+UTC/i.test(levelSelection.text) || !/^HIGH[ \\t]*:[ \\t]*[0-9]+(?:[.,][0-9]+)?[ \\t]*$/im.test(levelSelection.text) || !/ОБОСНОВАНИЕ\s*:\s*\S/i.test(levelSelection.text)) levelSelectionIssues.push("Нет проверяемых времени, цены High или структурного обоснования.");
         if (highTimeMatch && !matchedHighCandle) levelSelectionIssues.push("Время указанного High отсутствует в карте реальных закрытых свечей.");
+        if (!Number.isInteger(reportedHighIndex) || reportedHighIndex < 1 || reportedHighIndex > candles.length) levelSelectionIssues.push("Не указан корректный индекс свечи High.");
+        if (Number.isInteger(reportedHighIndex) && matchedHighIndex >= 0 && reportedHighIndex !== matchedHighIndex + 1) levelSelectionIssues.push("Индекс, время и цена High относятся к разным свечам.");
         if (matchedHighCandle && Number.isFinite(reportedHigh) && Math.abs(matchedHighCandle.high - reportedHigh) > highPriceTolerance) levelSelectionIssues.push("Цена High модели не совпадает с High реальной свечи: модель " + reportedHigh + ", OHLC " + matchedHighCandle.high + ".");
         if (matchedHighCandle && !hasTwoFollowingCandles) levelSelectionIssues.push("После выбранной свечи нет двух закрытых свечей для подтверждения завершённой вершины.");
         if (matchedHighCandle && hasTwoFollowingCandles && !isConfirmedLocalHigh) levelSelectionIssues.push("OHLC не подтверждает локальную вершину по двум свечам слева и двум справа.");
@@ -888,6 +893,7 @@
               symbol: signal.symbol, model, done_reason: levelSelection.data.done_reason,
               selectedLevel: Number.isFinite(selectedLevel) ? selectedLevel : null,
               reportedHighTime, reportedHigh: Number.isFinite(reportedHigh) ? reportedHigh : null,
+              reportedHighIndex: Number.isInteger(reportedHighIndex) ? reportedHighIndex : null,
               matchedHighCandle: matchedHighCandle ? { timeUtc: formatUtcChartTime(matchedHighCandle.time), high: matchedHighCandle.high, open: matchedHighCandle.open, low: matchedHighCandle.low, close: matchedHighCandle.close } : null,
               matchedHighIndex, previousHighCandles: previousHighCandles.map(c => ({ timeUtc: formatUtcChartTime(c.time), high: c.high })),
               followingHighCandles: followingHighCandles.map(c => ({ timeUtc: formatUtcChartTime(c.time), high: c.high, close: c.close })), isConfirmedLocalHigh,
