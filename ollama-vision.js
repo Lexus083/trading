@@ -125,9 +125,19 @@
     } else if (taskKey === "repeated-approaches") {
       const hasRequiredRetreat = /(?:2\s*%|2,0\s*%|минимум\s+2\s*процент)/i.test(text);
       if (!hasRequiredRetreat) issues.push("Повторный подход не подтверждён: нет измеримого доказательства отхода минимум на 2% от зоны.");
-      if (exactTimes.length < 4) issues.push("Повторные подходы: недостаточно временных точек для визита, отхода и следующего возврата.");
+      if (exactTimes.length < 3) issues.push("Повторные подходы: нужны как минимум три реальные временные точки — первый визит, отход, следующий визит.");
+      const orderedTimes = exactTimes.map(toTime);
+      if (orderedTimes.some(value => !Number.isFinite(value)) || orderedTimes.some((value, index) => index > 0 && value <= orderedTimes[index - 1])) {
+        issues.push("Повторные подходы: нарушена хронология. Для каждой пары визитов должно быть: первый визит → отход → следующий визит.");
+      }
       if (!/(?:визит\s*1|первый\s+визит)/i.test(text) || !/(?:следующ|второй\s+визит|визит\s*2)/i.test(text)) {
         issues.push("Повторные подходы: не разделены первый визит и следующий отдельный визит к той же зоне.");
+      }
+      if (!/(?:\bБ\b|признак\s+Б)/i.test(text) && !/(?:\bВ\b|признак\s+В)/i.test(text)) {
+        issues.push("Повторные подходы: не указан ни один из альтернативных признаков Б или В.");
+      }
+      if (!/(?:\/|от\s+.+\s+до\s+.+|расч[её]т)/i.test(text)) {
+        issues.push("Повторные подходы: не показан расчёт процента отхода от границы зоны до экстремума.");
       }
     } else if (taskKey === "consolidations") {
       const ranges = [...text.matchAll(/верхн(?:яя|ий)\s+границ[аы]\s+(?:диапазона)?\s*:?\s*([0-9.]+)[^\n]*?нижн(?:яя|ий)\s+границ[аы]\s+(?:диапазона)?\s*:?\s*([0-9.]+)/gi)];
