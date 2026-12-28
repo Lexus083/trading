@@ -816,6 +816,83 @@
         ];
         const repeatedApproachTask = evidenceTasks.find(task => task.key === "repeated-approaches");
         evidenceTasks.splice(0, evidenceTasks.length, repeatedApproachTask);
+
+        // Phase A: choose and validate one level before asking for any visits.
+        const levelSelectionPrompt = [
+          commonEvidenceRules,
+          "ФАЗА A — ВЫБОР ОДНОГО УРОВНЯ. Сейчас НЕ ИЩИ визиты, отходы, касания или формации.",
+          "Определи только ОДИН наиболее отчётливый горизонтальный уровень по правилу пользователя: от излома текущей структуры проведи горизонталь влево до пересечения с предыдущим нисходящим трендом для сопротивления.",
+          "Не перечисляй альтернативы и не ищи другие уровни. Если один уровень нельзя уверенно определить, ответь ровно: УРОВЕНЬ НЕ ОПРЕДЕЛЁН.",
+          "Иначе верни ровно две строки:",
+          "ТИП ЗОНЫ: сопротивление ИЛИ поддержка",
+          "УРОВЕНЬ: одно числовое значение",
+          "Не добавляй даты, визиты, экстремумы, другие цены или пояснения."
+        ].join("\n");
+        if (promptView) promptView.textContent = "Модель: " + model + "\nФАЗА A — ВЫБОР ОДНОГО УРОВНЯ\nЭталон изучен отдельно: " + (reference ? reference.name : "нет") + "\nПрикреплён только чистый график.\n\n" + levelSelectionPrompt;
+        setStatus("Фаза A · выбор одного уровня · " + signal.symbol + "…");
+        const levelSelection = await requestVision(levelSelectionPrompt, targetImage, 350);
+        if (!levelSelection.response.ok) {
+          throw new Error([levelSelection.data.error, levelSelection.data.detail].filter(Boolean).join(" | ") || ("Выбор уровня HTTP " + levelSelection.response.status));
+        }
+        const levelTypeMatch = levelSelection.text.match(/ТИП ЗОНЫ\s*:\s*(сопротивлени[ея]|поддержк[аи])/i);
+        const levelPriceMatch = levelSelection.text.match(/УРОВЕНЬ\s*:\s*([0-9]+(?:[.,][0-9]+)?)/i);
+        const selectedLevel = levelPriceMatch ? Number(levelPriceMatch[1].replace(",", ".")) : NaN;
+        const minChartPrice = Math.min(...candles.map(c => c.low));
+        const maxChartPrice = Math.max(...candles.map(c => c.high));
+        const levelSelectionIssues = [];
+        if (!levelTypeMatch) levelSelectionIssues.push("Не определена сторона уровня.");
+        if (!(selectedLevel > 0)) levelSelectionIssues.push("Не получена одна числовая цена уровня.");
+        if (Number.isFinite(selectedLevel) && (selectedLevel < minChartPrice || selectedLevel > maxChartPrice)) {
+          levelSelectionIssues.push("Уровень находится за пределами фактического диапазона OHLC графика.");
+        }
+        if (levelSelection.data.done_reason === "length") levelSelectionIssues.push("Ответ выбора уровня обрезан по лимиту токенов.");
+        const selectedSide = levelTypeMatch
+          ? (levelTypeMatch[1].toLowerCase().startsWith("сопротив") ? "сопротивление" : "поддержка")
+          : null;
+        if (levelSelectionIssues.length) {
+          const failureText = "ФАЗА A — ВЫБОР ОДНОГО УРОВНЯ\n" + (levelSelection.text || "[пустой ответ]") +
+            "\n\nУРОВЕНЬ НЕ ПРИНЯТ:\n" + levelSelectionIssues.map((x, i) => (i + 1) + ". " + x).join("\n") +
+            "\nФаза B не запускалась: нельзя искать визиты без принятого единственного уровня.";
+          const failureFiles = [
+            { name: "stage1-reference-guide.txt", content: referenceGuide },
+            { name: "level-selection.txt", content: levelSelection.text || "[empty response]" },
+            { name: "level-selection-diagnostic.json", content: JSON.stringify({
+              symbol: signal.symbol, model, done_reason: levelSelection.data.done_reason,
+              selectedLevel: Number.isFinite(selectedLevel) ? selectedLevel : null,
+              selectedSide, issues: levelSelectionIssues, ohlcRange: { min: minChartPrice, max: maxChartPrice }
+            }, null, 2) },
+            { name: "candle-coordinate-map.json", content: JSON.stringify({
+              symbol: signal.symbol, timeframe: TIMEFRAME, timezone: "UTC", candles: coordinateRows
+            }, null, 2) }
+          ];
+          await saveArchive(signal.symbol, archiveSessionId, failureFiles);
+          if (result) result.textContent = failureText;
+          setStatus("Фаза A остановлена · уровень не принят · архив: " + archiveDirectory);
+          return;
+        }
+
+        repeatedApproachTask.prompt = [
+          commonEvidenceRules,
+          "ФАЗА B — ИСТОРИЯ ВИЗИТОВ К УЖЕ ВЫБРАННОМУ УРОВНЮ.",
+          "Единственный разрешённый уровень: " + selectedSide + " " + selectedLevel + ". Не меняй его, не округляй, не предлагай другие уровни и не ищи новый.",
+          "Исследуй всю историю только относительно этой цены. Анализируй справа налево, итоговые события записывай хронологически от старых к новым.",
+          "Один непрерывный эпизод взаимодействия — один визит; соседние свечи, фитили, проколы и колебания одного эпизода не разделяй.",
+          "Новый визит возможен только после отхода от границы уровня минимум на 2% и последующего возвращения.",
+          "Для сопротивления отход вниз измеряется по минимальному Low между визитами: (уровень − Low) / уровень × 100.",
+          "Для поддержки отход вверх измеряется по максимальному High: (High − уровень) / уровень × 100.",
+          "После отхода достаточно одного признака: Б — отдельное движение от зоны с возвратом ИЛИ В — отдельная локальная структура с возвратом. Б и В альтернативны.",
+          "Опорные свечи — только ориентиры, не готовые события. Не выдумывай времена и цены.",
+          "Верни строго:",
+          "ТИП ЗОНЫ: " + selectedSide,
+          "УРОВЕНЬ: " + selectedLevel,
+          "ВИЗИТ 1: YYYY-MM-DD HH:MM UTC",
+          "ОТХОД 1: YYYY-MM-DD HH:MM UTC; ЭКСТРЕМУМ: цена; БЛИЖАЙШИЙ ВИЗИТ: 2; ПРИЗНАК: Б или В",
+          "ВИЗИТ 2: YYYY-MM-DD HH:MM UTC",
+          "Далее отход 2 и визит 3 и т.д.",
+          "Каждый визит должен реально касаться уровня: для сопротивления High свечи не ниже уровня, для поддержки Low свечи не выше уровня.",
+          "Для каждого отхода назови время реальной свечи и её экстремум. Не указывай процент — его рассчитает CryptoChart.",
+          "Если минимум двух визитов с доказанным отходом не найдено, напиши: Подтверждённых повторных подходов не обнаружено. Максимум 8 визитов."
+        ].join("\n");
         const stage2Results = [];
         for (let taskIndex = 0; taskIndex < evidenceTasks.length; taskIndex++) {
           const task = evidenceTasks[taskIndex];
@@ -882,16 +959,23 @@
           { name: "stage1-guide-validation.json", content: JSON.stringify({ accepted: guideAccepted, issues: guideValidationIssues }, null, 2) },
           { name: "stage2-target-analysis.txt", content: quickText || "[empty user-facing response]" },
           { name: "stage2-evidence-validation.json", content: JSON.stringify(evidenceAudits, null, 2) },
+          { name: "level-selection.txt", content: levelSelection.text || "[empty response]" },
+          { name: "level-selection-diagnostic.json", content: JSON.stringify({
+            symbol: signal.symbol, model, done_reason: levelSelection.data.done_reason,
+            selectedLevel, selectedSide, issues: levelSelectionIssues,
+            ohlcRange: { min: minChartPrice, max: maxChartPrice }
+          }, null, 2) },
           { name: "stage2-repeated-approaches.txt", content: stage2Results[0]?.response.text || "[empty response]" },
           { name: "stage1-reference-diagnostic.json", content: JSON.stringify(stage1 ? diagnostics("reference-study", stage1, "reference-only") : { stage: "reference-study", skipped: true, reason: "matching reference not found" }, null, 2) },
           { name: "stage2-repeated-approaches-diagnostic.json", content: JSON.stringify(diagnostics("repeated-approaches", stage2Results[0].response, "clean-target-only", stage2Results[0].lengthRetry ? Math.max(stage2Results[0].task.limit + 500, 1200) : stage2Results[0].task.limit, stage2Results[0].lengthRetry), null, 2) },
           { name: "quick-test.json", content: JSON.stringify({
             model, symbol: signal.symbol, candleCount: candles.length,
-            method: "reference-study-then-repeated-approaches-only-training",
+            method: "reference-study-then-one-level-selection-then-visit-sequence-analysis",
             analysisTasks: stage2Results.map(({task,response,lengthRetry}) => ({ key: task.key, title: task.title, responseLength: response.text.length, done: response.data.done ?? null, done_reason: response.data.done_reason ?? null, lengthRetry: Boolean(lengthRetry), complete: response.data.done_reason !== "length" })),
             referenceCount: reference ? 1 : 0, referenceFiles: reference ? [reference.name] : [],
             stage1ResponseLength: referenceGuide.length, stage1GuideAccepted: guideAccepted, stage1GuideValidationIssues: guideValidationIssues, stage2ResponseLength: quickText.length,
             stage2TaskCount: stage2Results.length,
+            levelSelection: { selectedLevel, selectedSide, done_reason: levelSelection.data.done_reason, responseLength: levelSelection.text.length, issues: levelSelectionIssues },
             evidenceValidationPassed: evidenceAudits.every(a => a.passed), evidenceValidationIssues: evidenceAudits.reduce((all,a) => all.concat(a.issues), []),
             targetImageCount: 1, referenceImageAndTargetSentTogether: false,
             completedAt: new Date().toISOString()
