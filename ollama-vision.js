@@ -775,7 +775,10 @@
         }
         const rawModelAnswer = outputs[0]?.text || "";
         const cycleMatch = rawModelAnswer.match(/ЦИКЛ[_ ]ОТХОДА[_ ]И[_ ]ВОЗВРАТА\s*:\s*(ДА|НЕТ|НЕ ВИДНО)/i);
-        const cycleDecision = cycleMatch ? cycleMatch[1].toUpperCase() : "НЕ ВИДНО";
+        const normalizedBareAnswer = rawModelAnswer.trim().replace(/[.!\s]+$/g, "").toUpperCase();
+        const cycleDecision = cycleMatch ? cycleMatch[1].toUpperCase() :
+          (normalizedBareAnswer === "ДА" || normalizedBareAnswer === "НЕТ" || normalizedBareAnswer === "НЕ ВИДНО")
+            ? normalizedBareAnswer : "НЕ ВИДНО";
         const derivedVisitConclusion = cycleDecision === "ДА"
           ? "ДВА ОТДЕЛЬНЫХ ВИЗИТА"
           : cycleDecision === "НЕТ"
