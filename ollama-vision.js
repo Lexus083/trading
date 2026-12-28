@@ -84,6 +84,38 @@
       pad(date.getUTCDate()) + " " + pad(date.getUTCHours()) + ":" + pad(date.getUTCMinutes()) + " UTC";
   }
 
+  function validateVisionEvidence(taskKey, text, candles) {
+    const issues = [];
+    const timePattern = /\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/g;
+    const toTime = value => Date.parse(value.replace(" UTC", "Z").replace(" ", "T"));
+    const candleByTime = new Map(candles.map(c => [formatUtcChartTime(c.time), c]));
+    const exactTimes = [...new Set(text.match(timePattern) || [])];
+    for (const value of exactTimes) if (!candleByTime.has(value)) issues.push("Время " + value + " отсутствует среди свечей карты OHLC.");
+    if (taskKey === "false-breakouts") {
+      const blocks = text.split(/(?:Первый|Второй|Третий|\d+[-.)]) кандидат:?/i).slice(1);
+      blocks.forEach((block, i) => {
+        const dates = [...new Set(block.match(timePattern) || [])];
+        const prices = (block.match(/\b0?\.\d{1,10}\b/g) || []).map(Number).filter(Number.isFinite);
+        if (dates.length < 3) issues.push("Ложный пробой " + (i + 1) + ": отсутствуют три раздельные временные отметки — выход, возврат, подтверждение.");
+        else { const t = dates.map(toTime); if (!(t[0] < t[1] && t[1] < t[2])) issues.push("Ложный пробой " + (i + 1) + ": выход, возврат и подтверждение не разделены по времени или нарушен порядок."); }
+        if (prices.length < 2) issues.push("Ложный пробой " + (i + 1) + ": ценовая зона не задана двумя границами.");
+      });
+    } else if (taskKey === "repeated-approaches") {
+      const rows = text.split(/\n(?=\s*#?\d+\s*[).:])/).filter(x => /Подход/i.test(x));
+      for (const row of rows) {
+        const ix = [...row.matchAll(/свеч[ьи]?\s*№?\s*(\d+)/gi)].map(m => Number(m[1]));
+        if (ix.length >= 2 && ix[0] === ix[1]) issues.push("Отход и возврат привязаны к одной свече №" + ix[0] + ".");
+        for (const n of ix) if (n < 1 || n > candles.length) issues.push("Индекс свечи №" + n + " вне карты OHLC.");
+      }
+    } else if (taskKey === "consolidations") {
+      const ranges = [...text.matchAll(/верхн(?:ий|яя) диапазон:?\s*([0-9.]+)[^\n]*?нижн(?:ий|яя) диапазон:?\s*([0-9.]+)/gi)];
+      for (const m of ranges) if (!(Number(m[1]) > Number(m[2]) && Number(m[2]) > 0)) issues.push("Границы диапазона проторговки некорректны.");
+      if (/Статус:\s*подтверждена/i.test(text) && ranges.length === 0) issues.push("Модель присвоила подтверждённый статус без двух границ диапазона.");
+    }
+    return { taskKey, checkedTimestamps: exactTimes.length, issues, passed: issues.length === 0,
+      note: "Проверка формата и хронологии не доказывает визуальную формацию. При ошибках кандидат не подтверждён." };
+  }
+
   function createCleanChart(candles) {
     const width = candles.length > 180 ? 2600 : 1800;
     const height = candles.length > 180 ? 900 : 1000;
@@ -725,7 +757,13 @@
           }
           stage2Results.push({ task, response });
         }
-        const quickText = stage2Results.map(({task,response}) => task.title + "\\n" + (response.text || "[Модель вернула пустой ответ]")).join("\\n\\n==============================\\n\\n");
+        const evidenceAudits = stage2Results.map(({task,response}) => validateVisionEvidence(task.key, response.text || "", candles));
+        const quickText = stage2Results.map(({task,response}, index) =>
+          task.title + "\\n" + (response.text || "[Модель вернула пустой ответ]") +
+          "\\n\\nАВТОПРОВЕРКА OHLC/ХРОНОЛОГИИ: " +
+          (evidenceAudits[index].passed ? "ошибок формата не найдено; визуальная интерпретация этим не подтверждается." : "КАНДИДАТ НЕ ПОДТВЕРЖДЁН.") +
+          (evidenceAudits[index].issues.length ? "\\n" + evidenceAudits[index].issues.map((v,n) => (n+1) + ". " + v).join("\\n") : "")
+        ).join("\\n\\n==============================\\n\\n");
         const stage2 = stage2Results[0].response;
         const diagnostics = (stage, result, imageRole) => ({
           stage, model, symbol: signal.symbol, candleCount: candles.length,
@@ -750,6 +788,7 @@
           { name: "candle-coordinate-anchors.txt", content: coordinateGuide },
           { name: "stage1-guide-validation.json", content: JSON.stringify({ accepted: guideAccepted, issues: guideValidationIssues }, null, 2) },
           { name: "stage2-target-analysis.txt", content: quickText || "[empty user-facing response]" },
+          { name: "stage2-evidence-validation.json", content: JSON.stringify(evidenceAudits, null, 2) },
           { name: "stage2-false-breakouts.txt", content: stage2Results[0].response.text || "[empty response]" },
           { name: "stage2-repeated-approaches.txt", content: stage2Results[1].response.text || "[empty response]" },
           { name: "stage2-consolidations.txt", content: stage2Results[2].response.text || "[empty response]" },
@@ -764,6 +803,7 @@
             referenceCount: reference ? 1 : 0, referenceFiles: reference ? [reference.name] : [],
             stage1ResponseLength: referenceGuide.length, stage1GuideAccepted: guideAccepted, stage1GuideValidationIssues: guideValidationIssues, stage2ResponseLength: quickText.length,
             stage2TaskCount: stage2Results.length,
+            evidenceValidationPassed: evidenceAudits.every(a => a.passed), evidenceValidationIssues: evidenceAudits.reduce((all,a) => all.concat(a.issues), []),
             targetImageCount: 1, referenceImageAndTargetSentTogether: false,
             completedAt: new Date().toISOString()
           }, null, 2) }
