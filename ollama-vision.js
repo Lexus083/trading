@@ -99,12 +99,25 @@
         if (dates.length < 3) issues.push("Ложный пробой " + (i + 1) + ": отсутствуют три раздельные временные отметки — выход, возврат, подтверждение.");
         else { const t = dates.map(toTime); if (!(t[0] < t[1] && t[1] < t[2])) issues.push("Ложный пробой " + (i + 1) + ": выход, возврат и подтверждение не разделены по времени или нарушен порядок."); }
         if (prices.length < 2) issues.push("Ложный пробой " + (i + 1) + ": ценовая зона не задана двумя границами.");
+        if (dates.length >= 2 && prices.length >= 2) {
+          const zoneLow = Math.min(prices[0], prices[1]), zoneHigh = Math.max(prices[0], prices[1]);
+          const start = toTime(dates[0]), end = toTime(dates[1]);
+          const attemptCandles = candles.filter(c => c.time * 1000 >= start && c.time * 1000 <= end);
+          if (!attemptCandles.some(c => c.high > zoneHigh || c.low < zoneLow)) issues.push("Ложный пробой " + (i + 1) + ": OHLC свечей не подтверждает выход за указанную зону.");
+          const returnCandle = candleByTime.get(dates[1]);
+          if (returnCandle && returnCandle.close >= zoneLow && returnCandle.close <= zoneHigh) issues.push("Ложный пробой " + (i + 1) + ": закрытие свечи возврата осталось внутри зоны, возврат на исходную сторону не доказан.");
+        }
       });
     } else if (taskKey === "repeated-approaches") {
       const rows = text.split(/\n(?=\s*#?\d+\s*[).:])/).filter(x => /Подход/i.test(x));
       for (const row of rows) {
         const ix = [...row.matchAll(/свеч[ьи]?\s*№?\s*(\d+)/gi)].map(m => Number(m[1]));
         if (ix.length >= 2 && ix[0] === ix[1]) issues.push("Отход и возврат привязаны к одной свече №" + ix[0] + ".");
+        const claimed = [...row.matchAll(/(?:отход до|возвращение до)\s*([0-9]+(?:\.[0-9]+)?)[^\n]{0,60}?свеч[ьи]?\s*№?\s*(\d+)/gi)];
+        for (const m of claimed) {
+          const candle = candles[Number(m[2]) - 1], price = Number(m[1]);
+          if (!candle || price < candle.low || price > candle.high) issues.push("Значение " + price + " не входит в OHLC указанной свечи №" + m[2] + ".");
+        }
         for (const n of ix) if (n < 1 || n > candles.length) issues.push("Индекс свечи №" + n + " вне карты OHLC.");
       }
     } else if (taskKey === "consolidations") {
