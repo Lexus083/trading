@@ -738,7 +738,7 @@
 
         // Stage 2: run three focused analyses sequentially against the same clean target PNG.
         // The reference image is never attached to any target-analysis request.
-        const commonEvidenceRules = "График: " + signal.symbol + " 1H, " + candles.length + " закрытых свечей. Эталонное изображение не приложено. Анализируй только чистый график. Не выдумывай даты, цены, индексы и проценты. Для каждого эпизода указывай дату-время UTC начала/конца и ценовой уровень/диапазон отдельно. Не называй номер свечи датой. Начинай с последней свечи справа и двигайся в прошлое налево. При поиске сопротивления следуй правилу пользователя: от текущей структуры найди излом движения, определи от него горизонтальный уровень и мысленно продли его влево до пересечения с предыдущим нисходящим трендом; это пересечение помогает определить сопротивление. Не заменяй этот способ простым поиском локального максимума или подсчётом касаний. Не придумывай зеркальное правило для поддержки. Если дата или цена не читается, пиши «недостаточно данных». Каждый вывод доказывай последовательностью видимых свечей. Максимум 220 слов.\\n\\n" + coordinateGuide + "\\n\\nПАМЯТКА ЭТАПА 1:\\n" + guideForStage2 + "\\n\\n";
+        const commonEvidenceRules = "График: " + signal.symbol + " 1H, " + candles.length + " закрытых свечей. Эталонное изображение не приложено. Анализируй только чистый график. Не выдумывай даты, цены, индексы и проценты. Для каждого эпизода указывай дату-время UTC начала/конца и ценовой уровень/диапазон отдельно. Не называй номер свечи датой. Начинай с последней свечи справа и двигайся в прошлое налево. При поиске сопротивления следуй правилу пользователя: от текущей структуры найди излом движения, определи от него горизонтальный уровень и мысленно продли его влево до пересечения с предыдущим нисходящим трендом; это пересечение помогает определить сопротивление. Не заменяй этот способ простым поиском локального максимума или подсчётом касаний. Не придумывай зеркальное правило для поддержки. Если дата или цена не читается, пиши «недостаточно данных». Каждый вывод доказывай последовательностью видимых свечей. Максимум 220 слов.\n\n" + coordinateGuide + "\n\nПАМЯТКА ЭТАПА 1:\n" + guideForStage2 + "\n\n";
         const evidenceTasks = [
           {
             key: "false-breakouts",
@@ -762,7 +762,7 @@
         const stage2Results = [];
         for (let taskIndex = 0; taskIndex < evidenceTasks.length; taskIndex++) {
           const task = evidenceTasks[taskIndex];
-          if (promptView) promptView.textContent = "Модель: " + model + "\\n" + task.title + " · " + candles.length + " свечей\\nЭталон изучен отдельно: " + (reference ? reference.name : "нет") + "\\nВ этом запросе прикреплён только чистый PNG текущего графика.\\n\\n" + task.prompt;
+          if (promptView) promptView.textContent = "Модель: " + model + "\n" + task.title + " · " + candles.length + " свечей\nЭталон изучен отдельно: " + (reference ? reference.name : "нет") + "\nВ этом запросе прикреплён только чистый PNG текущего графика.\n\n" + task.prompt;
           setStatus(task.title + " · " + signal.symbol + " · запрос " + (taskIndex + 1) + "/3…");
           const response = await requestVision(task.prompt, targetImage, task.limit);
           if (!response.response.ok) {
@@ -772,11 +772,11 @@
         }
         const evidenceAudits = stage2Results.map(({task,response}) => validateVisionEvidence(task.key, response.text || "", candles));
         const quickText = stage2Results.map(({task,response}, index) =>
-          task.title + "\\n" + (response.text || "[Модель вернула пустой ответ]") +
-          "\\n\\nАВТОПРОВЕРКА OHLC/ХРОНОЛОГИИ: " +
+          task.title + "\n" + (response.text || "[Модель вернула пустой ответ]") +
+          "\n\nАВТОПРОВЕРКА OHLC/ХРОНОЛОГИИ: "
           (evidenceAudits[index].passed ? "ошибок формата не найдено; визуальная интерпретация этим не подтверждается." : "КАНДИДАТ НЕ ПОДТВЕРЖДЁН.") +
-          (evidenceAudits[index].issues.length ? "\\n" + evidenceAudits[index].issues.map((v,n) => (n+1) + ". " + v).join("\\n") : "")
-        ).join("\\n\\n==============================\\n\\n");
+          (evidenceAudits[index].issues.length ? "\n" + evidenceAudits[index].issues.map((v,n) => (n+1) + ". " + v).join("\n") : "")
+        ).join("\n\n==============================\n\n");
         const stage2 = stage2Results[0].response;
         const diagnostics = (stage, result, imageRole) => ({
           stage, model, symbol: signal.symbol, candleCount: candles.length,
