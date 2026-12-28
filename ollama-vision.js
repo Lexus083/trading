@@ -773,7 +773,7 @@
         const evidenceAudits = stage2Results.map(({task,response}) => validateVisionEvidence(task.key, response.text || "", candles));
         const quickText = stage2Results.map(({task,response}, index) =>
           task.title + "\n" + (response.text || "[Модель вернула пустой ответ]") +
-          "\n\nАВТОПРОВЕРКА OHLC/ХРОНОЛОГИИ: "
+          "\n\nАВТОПРОВЕРКА OHLC/ХРОНОЛОГИИ: " +
           (evidenceAudits[index].passed ? "ошибок формата не найдено; визуальная интерпретация этим не подтверждается." : "КАНДИДАТ НЕ ПОДТВЕРЖДЁН.") +
           (evidenceAudits[index].issues.length ? "\n" + evidenceAudits[index].issues.map((v,n) => (n+1) + ". " + v).join("\n") : "")
         ).join("\n\n==============================\n\n");
