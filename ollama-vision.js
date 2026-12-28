@@ -86,7 +86,7 @@
 
   function validateVisionEvidence(taskKey, text, candles, responseData = {}) {
     const completionIssues = responseData.done_reason === "length" ? ["Ответ оборван по лимиту токенов (done_reason=length); результат неполный и не может быть подтверждён."] : [];
-    const issues = [];
+    const issues = completionIssues.slice();
     const timePattern = /(?:UTC\s*)?\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?:\s*UTC)?/g;
     const normalizeTime = value => {
       const clean = value.replace(/\s+/g, " ").trim().replace(/^UTC\s*/, "").replace(/\s*UTC$/, "");
@@ -800,7 +800,7 @@
             lengthRetry = true;
             setStatus(task.title + " · ответ обрезан, повтор с сокращённым числом кандидатов…");
             const retryPrompt = task.prompt +
-              "\\n\\nПОВТОР ПОСЛЕ ОБРЫВА: предыдущий ответ достиг лимита токенов. Не перечисляй много слабых кандидатов. Верни максимум ДВА наиболее убедительных кандидата. Для каждого соблюдай все обязательные поля и временные точки. Если доказательств недостаточно, прямо укажи «недостаточно данных». Не обрывай ответ.";
+              "\n\nПОВТОР ПОСЛЕ ОБРЫВА: предыдущий ответ достиг лимита токенов. Не перечисляй много слабых кандидатов. Верни максимум ДВА наиболее убедительных кандидата. Для каждого соблюдай все обязательные поля и временные точки. Если доказательств недостаточно, прямо укажи «недостаточно данных». Не обрывай ответ.";
             response = await requestVision(retryPrompt, targetImage, Math.max(task.limit + 500, 1200));
             if (!response.response.ok) {
               throw new Error([response.data.error, response.data.detail].filter(Boolean).join(" | ") || (task.title + " повтор HTTP " + response.response.status));
