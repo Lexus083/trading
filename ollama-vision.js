@@ -126,9 +126,13 @@
       const hasRequiredRetreat = /(?:2\s*%|2,0\s*%|минимум\s+2\s*процент)/i.test(text);
       if (!hasRequiredRetreat) issues.push("Повторный подход не подтверждён: нет измеримого доказательства отхода минимум на 2% от зоны.");
       if (exactTimes.length < 3) issues.push("Повторные подходы: нужны как минимум три реальные временные точки — первый визит, отход, следующий визит.");
-      const orderedTimes = exactTimes.map(toTime);
-      if (orderedTimes.some(value => !Number.isFinite(value)) || orderedTimes.some((value, index) => index > 0 && value <= orderedTimes[index - 1])) {
-        issues.push("Повторные подходы: нарушена хронология. Для каждой пары визитов должно быть: первый визит → отход → следующий визит.");
+      const lowerText = text.toLowerCase();
+      const firstVisitPosition = lowerText.search(/(?:визит\s*1|первый\s+визит)/i);
+      const retreatPosition = lowerText.search(/(?:отход|экстремум\s+отхода)/i);
+      const nextVisitPosition = lowerText.search(/(?:следующ(?:ий|его)\s+визит|второй\s+визит|визит\s*2)/i);
+      if (firstVisitPosition < 0 || retreatPosition < 0 || nextVisitPosition < 0 ||
+          !(firstVisitPosition < retreatPosition && retreatPosition < nextVisitPosition)) {
+        issues.push("Повторные подходы: нарушен порядок событий в описании. Требуется: первый визит → отход → следующий визит.");
       }
       if (!/(?:визит\s*1|первый\s+визит)/i.test(text) || !/(?:следующ|второй\s+визит|визит\s*2)/i.test(text)) {
         issues.push("Повторные подходы: не разделены первый визит и следующий отдельный визит к той же зоне.");
