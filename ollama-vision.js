@@ -16,6 +16,7 @@
   const result = byId("ollamaVisionResult");
   const promptView = byId("ollamaVisionPrompt");
   const openImage = byId("ollamaVisionOpenImage");
+  const modelBadge = byId("ollamaVisionModel");
 
   window.testOllamaVision = (symbol, model) => {
     const normalized = String(symbol || "ADAUSDT").trim().toUpperCase();
@@ -694,8 +695,9 @@
   }
 
   async function processSignal(signal) {
-    const model = signal.model || MODEL;
     if (!signal || !signal.symbol) return;
+    const model = signal.model || MODEL;
+    if (modelBadge) modelBadge.textContent = model;
     const key = [signal.symbol, signal.signalTime].join("|");
     if (sent.has(key)) return;
     sent.add(key);
