@@ -848,12 +848,20 @@
         const levelTypeMatch = levelSelection.text.match(/ТИП ЗОНЫ\s*:\s*(сопротивлени[ея]|поддержк[аи])/i);
         const levelPriceMatch = levelSelection.text.match(/СОПРОТИВЛЕНИЕ\s*:\s*([0-9]+(?:[.,][0-9]+)?)/i);
         const selectedLevel = levelPriceMatch ? Number(levelPriceMatch[1].replace(",", ".")) : NaN;
+        const highTimeMatch = levelSelection.text.match(/ВРЕМЯ HIGH\s*:\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*UTC/i);
+        const highPriceMatch = levelSelection.text.match(/HIGH\s*:\s*([0-9]+(?:[.,][0-9]+)?)/i);
+        const reportedHigh = highPriceMatch ? Number(highPriceMatch[1].replace(",", ".")) : NaN;
+        const reportedHighTime = highTimeMatch ? highTimeMatch[1].replace(/\s+/g, " ") + " UTC" : null;
+        const matchedHighCandle = reportedHighTime ? candles.find(candle => formatUtcChartTime(candle.time) === reportedHighTime) : null;
+        const highPriceTolerance = Number.isFinite(reportedHigh) ? Math.max(1e-10, Math.abs(reportedHigh) * 1e-7) : 0;
         const minChartPrice = Math.min(...candles.map(c => c.low));
         const maxChartPrice = Math.max(...candles.map(c => c.high));
         const levelSelectionIssues = [];
         if (!levelTypeMatch) levelSelectionIssues.push("Не определена сторона уровня.");
         if (/HIGH НЕ ПОДТВЕРЖДЁН/i.test(levelSelection.text)) levelSelectionIssues.push("Модель не подтвердила ближайший значимый High.");
         if (!/ВРЕМЯ HIGH\s*:\s*\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+UTC/i.test(levelSelection.text) || !/HIGH\s*:\s*[0-9]+(?:[.,][0-9]+)?/i.test(levelSelection.text) || !/ОБОСНОВАНИЕ\s*:\s*\S/i.test(levelSelection.text)) levelSelectionIssues.push("Нет проверяемых времени, цены High или структурного обоснования.");
+        if (highTimeMatch && !matchedHighCandle) levelSelectionIssues.push("Время указанного High отсутствует в карте реальных закрытых свечей.");
+        if (matchedHighCandle && Number.isFinite(reportedHigh) && Math.abs(matchedHighCandle.high - reportedHigh) > highPriceTolerance) levelSelectionIssues.push("Цена High модели не совпадает с High реальной свечи: модель " + reportedHigh + ", OHLC " + matchedHighCandle.high + ".");
         if (!(selectedLevel > 0)) levelSelectionIssues.push("Не получена одна числовая цена уровня.");
         if (Number.isFinite(selectedLevel) && (selectedLevel < minChartPrice || selectedLevel > maxChartPrice)) {
           levelSelectionIssues.push("Уровень находится за пределами фактического диапазона OHLC графика.");
@@ -872,6 +880,8 @@
             { name: "level-selection-diagnostic.json", content: JSON.stringify({
               symbol: signal.symbol, model, done_reason: levelSelection.data.done_reason,
               selectedLevel: Number.isFinite(selectedLevel) ? selectedLevel : null,
+              reportedHighTime, reportedHigh: Number.isFinite(reportedHigh) ? reportedHigh : null,
+              matchedHighCandle: matchedHighCandle ? { timeUtc: formatUtcChartTime(matchedHighCandle.time), high: matchedHighCandle.high, open: matchedHighCandle.open, low: matchedHighCandle.low, close: matchedHighCandle.close } : null,
               selectedSide, issues: levelSelectionIssues, ohlcRange: { min: minChartPrice, max: maxChartPrice }
             }, null, 2) },
             { name: "candle-coordinate-map.json", content: JSON.stringify({
