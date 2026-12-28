@@ -84,7 +84,7 @@
       pad(date.getUTCDate()) + " " + pad(date.getUTCHours()) + ":" + pad(date.getUTCMinutes()) + " UTC";
   }
 
-  function validateVisionEvidence(taskKey, text, candles, responseData = {}) {
+  function validateVisionEvidence(taskKey, text, candles, responseData = {}, expectedLevel = null, expectedSide = null) {
     const completionIssues = responseData.done_reason === "length" ? ["Ответ оборван по лимиту токенов (done_reason=length); результат неполный и не может быть подтверждён."] : [];
     const issues = completionIssues.slice();
     const timePattern = /(?:UTC\s*)?\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?:\s*UTC)?/g;
@@ -130,6 +130,12 @@
       const level = levelMatch ? Number(levelMatch[1].replace(",", ".")) : NaN;
       const side = sideMatch ? (sideMatch[1].toLowerCase().startsWith("сопротив") ? "resistance" : "support") : null;
       if (!(level > 0)) issues.push("Цена уровня некорректна.");
+      const allLevelFields = [...text.matchAll(/(?:УРОВЕНЬ|ЦЕНА УРОВНЯ)\\s*:/gi)];
+      if (allLevelFields.length !== 1) issues.push("В фазе B должен присутствовать ровно один уровень.");
+      if (Number.isFinite(expectedLevel) && Number.isFinite(level) && Math.abs(level - expectedLevel) > Math.max(1e-12, Math.abs(expectedLevel) * 1e-8)) {
+        issues.push("Модель изменила уровень, выбранный в фазе A.");
+      }
+      if (expectedSide && side && side !== expectedSide) issues.push("Модель изменила тип зоны, выбранный в фазе A.");
       const visitPattern = /ВИЗИТ\s*(\d+)\s*:\s*((?:UTC\s*)?\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?:\s*UTC)?)/gi;
       const retreatPattern = /ОТХОД\s*(\d+)\s*:\s*((?:UTC\s*)?\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?:\s*UTC)?)\s*;\s*ЭКСТРЕМУМ\s*:\s*([0-9]+(?:[.,][0-9]+)?)\s*;\s*БЛИЖАЙШИЙ\s*ВИЗИТ\s*:\s*(\d+)\s*;\s*ПРИЗНАК\s*:\s*([БВ])/gi;
       const visits = [...text.matchAll(visitPattern)].map(m => ({number:Number(m[1]),time:normalizeTime(m[2])}));
@@ -907,7 +913,7 @@
             lengthRetry = true;
             setStatus(task.title + " · ответ обрезан, повтор с сокращённым числом кандидатов…");
             const retryPrompt = task.prompt +
-              "\n\nПОВТОР ПОСЛЕ ОБРЫВА: предыдущий ответ достиг лимита токенов. Не перечисляй много слабых кандидатов. Верни максимум ДВА наиболее убедительных кандидата. Для каждого соблюдай все обязательные поля и временные точки. Если доказательств недостаточно, прямо укажи «недостаточно данных». Не обрывай ответ.";
+              "\n\nПОВТОР ПОСЛЕ ОБРЫВА: предыдущий ответ достиг лимита токенов. Не меняй зафиксированный в фазе A уровень. Верни только последовательность визитов к цене " + selectedLevel + " (" + selectedSide + "). Не добавляй другие уровни. Если доказательств недостаточно, прямо укажи «недостаточно данных».";
             response = await requestVision(retryPrompt, targetImage, Math.max(task.limit + 500, 1200));
             if (!response.response.ok) {
               throw new Error([response.data.error, response.data.detail].filter(Boolean).join(" | ") || (task.title + " повтор HTTP " + response.response.status));
@@ -915,7 +921,7 @@
           }
           stage2Results.push({ task, response, lengthRetry });
         }
-        const evidenceAudits = stage2Results.map(({task,response}) => validateVisionEvidence(task.key, response.text || "", candles, response.data));
+        const evidenceAudits = stage2Results.map(({task,response}) => validateVisionEvidence(task.key, response.text || "", candles, response.data, selectedLevel, selectedSide === "сопротивление" ? "resistance" : "support"));
         const quickTextSections = [];
         for (let index = 0; index < stage2Results.length; index++) {
           const task = stage2Results[index].task;
@@ -983,7 +989,7 @@
         ];
         await saveArchive(signal.symbol, archiveSessionId, archiveFiles);
         if (result) result.textContent = quickText || "[Модель вернула пустой ответ]";
-        setStatus("Двухэтапный тест завершён · " + model + " · " + candles.length + " свечей · архив: " + archiveDirectory);
+        setStatus("Выбор одного уровня и анализ визитов завершены · " + model + " · " + candles.length + " свечей · архив: " + archiveDirectory);
         return;
       }
 
