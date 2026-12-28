@@ -909,17 +909,18 @@
       try { overviewNarrativeData = JSON.parse(overviewRawResponse || "{}"); }
       catch (parseError) { overviewNarrativeData = { _parseError: parseError.message, _rawResponse: overviewRawResponse.slice(0, 12000) }; }
       const overviewMessage = overviewNarrativeData.message && typeof overviewNarrativeData.message === "object" ? overviewNarrativeData.message : {};
-      const stripModelMarkup = value => String(value || "")
-        .replace(/<\/?u\s*>/gi, "")
-        .replace(/<\/?strong\s*>/gi, "")
-        .replace(/<\/?b\s*>/gi, "")
-        .replace(/<\/?em\s*>/gi, "")
-        .replace(/<\/?i\s*>/gi, "")
-        .replace(/\*\*(.*?)\*\*/gs, "$1")
-        .replace(/__(.*?)__/gs, "$1")
-        .replace(/\s+([.,;:!?])/g, "$1")
-        .replace(/[ \t]{2,}/g, " ")
-        .trim();
+      const stripModelMarkup = value => {
+        let text = String(value || "");
+        for (const tag of ["u", "strong", "b", "em", "i"]) {
+          text = text.split("<" + tag + ">").join("").split("</" + tag + ">").join("");
+          text = text.split("<" + tag.toUpperCase() + ">").join("").split("</" + tag.toUpperCase() + ">").join("");
+        }
+        text = text.replace(new RegExp("\\*\\*(.*?)\\*\\*", "gs"), "$1");
+        text = text.replace(new RegExp("__([^_]+)__", "g"), "$1");
+        text = text.replace(new RegExp("\\s+([.,;:!?])", "g"), "$1");
+        text = text.replace(new RegExp("[ \\t]{2,}", "g"), " ");
+        return text.trim();
+      };
       const overviewNarrativeRaw = [overviewMessage.content, overviewNarrativeData.response, overviewMessage.thinking]
         .find(value => typeof value === "string" && value.trim()) || "";
       const overviewNarrative = stripModelMarkup(overviewNarrativeRaw);
