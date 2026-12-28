@@ -736,55 +736,6 @@
         ? "Перед текущим графиком приложены " + referenceImages.length + " визуальных эталонов: " + referenceImages.map((file, index) => (index + 1) + ") " + file.name).join("; ") + ". Последнее изображение — чистый график для анализа. Используй эталоны для понимания визуальных признаков, но не переноси их уровни, цены и события на текущий график. "
         : "Визуальные эталоны не найдены; анализируй только текущий график. ";
       if (signal.quickVisionTest) {
-        const referenceResponse = await fetch("/opus-control-reference.png", { cache: "no-store" });
-        if (!referenceResponse.ok) throw new Error("Не найден файл /opus-control-reference.png в папке сайта. Сохраните контрольный график OPUS под этим именем в корень C:\\CryptoChart.");
-        const referenceBlob = await referenceResponse.blob();
-        const referenceBase64 = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
-          reader.onerror = reject;
-          reader.readAsDataURL(referenceBlob);
-        });
-        const controlRequest = async (prompt) => {
-          const response = await retryFetch("/api/ollama", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ model, stream: false, think: false,
-              options: { temperature: 0, num_predict: 350, num_ctx: 8192 },
-              messages: [{ role: "user", content: prompt, images: [referenceBase64] }]
-            })
-          });
-          const raw = await response.text();
-          let data = {};
-          try { data = JSON.parse(raw || "{}"); } catch (error) { data = { parseError: error.message }; }
-          const message = data.message && typeof data.message === "object" ? data.message : {};
-          return { text: [message.content, data.response].find(v => typeof v === "string" && v.trim()) || "", done_reason: data.done_reason || null, ok: response.ok, status: response.status, raw };
-        };
-        const tests = [
-          {
-            name: "ПОЛНАЯ ПОСЛЕДОВАТЕЛЬНОСТЬ ВИЗИТОВ К ОДНОМУ СОПРОТИВЛЕНИЮ",
-            prompt: "Изучи ВЕСЬ видимый график OPUSDT слева направо, но анализируй только синюю горизонтальную линию сопротивления 0,06640. Найди ВСЕ отдельные визиты цены к этой одной линии за весь показанный период. Визит — один непрерывный эпизод приближения/взаимодействия с линией; соседние свечи, фитили и колебания рядом с линией не разделяй на разные визиты. Новый визит засчитывается ТОЛЬКО если после предыдущего взаимодействия цена отошла ВНИЗ от сопротивления не менее чем на 2% (достигла 0,065072 или ниже), а затем вернулась к синей линии. Для сопротивления отход только вниз. Подъём выше линии, прокол вверх и движение в сторону красной линии не являются отходом вниз. После каждого подтверждённого отхода и возврата начинается следующий визит. Не анализируй зелёную поддержку и красную линию 0,06779. Не определяй цены, кроме заданного порога; не придумывай точные даты и номера свечей. Составь хронологический список всех видимых визитов, указывая примерный день по нижней временной шкале и для каждого перехода между визитами: был ли отход до порога и возврат. Если участок нельзя уверенно оценить, пометь его как НЕОПРЕДЕЛЁННЫЙ, не додумывай. В конце укажи общее число подтверждённых визитов и число неопределённых участков. Не делай выводов о других уровнях."
-          }
-        ];
-        const outputs = [];
-        for (const test of tests) {
-          if (promptView) promptView.textContent = "Модель: " + model + "\n" + test.name + "\n" + test.prompt;
-          setStatus(test.name + " · OPUSDT");
-          const answer = await controlRequest(test.prompt);
-          if (!answer.ok) throw new Error(test.name + ": HTTP " + answer.status + " " + answer.raw.slice(0, 250));
-          outputs.push({ name: test.name, text: answer.text, done_reason: answer.done_reason });
-        }
-        const rawModelAnswer = outputs[0]?.text || "";
-        const report = outputs.map(item => "### " + item.name + "\\n" + (item.text || "[пустой ответ]") + (item.done_reason ? "\\nЗавершение: " + item.done_reason : "")).join("\\n\\n");
-        await saveArchive("OPUSDT", archiveSessionId, [
-          { name: "opus-control-test-results.txt", content: report },
-          { name: "opus-visit-sequence.json", content: JSON.stringify({ symbol: "OPUSDT", levelType: "resistance", referenceLevel: 0.06640, minimumRetreatPercent: 2, retreatDirection: "down", modelSequence: rawModelAnswer }, null, 2) },
-          { name: "opus-control-test-reference.png", encoding: "base64", content: referenceBase64 }
-        ]);
-        if (result) result.textContent = report;
-        setStatus("Полная последовательность визитов OPUSDT завершена · " + model + " · архив: " + archiveDirectory);
-        return;
-      }
-      if (signal.quickVisionTest) {
         const requestVision = async (content, imageBase64, numPredict) => {
           const response = await retryFetch("/api/ollama", {
             method: "POST", headers: { "Content-Type": "application/json" },
