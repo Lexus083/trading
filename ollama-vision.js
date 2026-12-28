@@ -123,25 +123,39 @@
         }
       });
     } else if (taskKey === "repeated-approaches") {
-      const hasRequiredRetreat = /(?:2\s*%|2,0\s*%|минимум\s+2\s*процент)/i.test(text);
-      if (!hasRequiredRetreat) issues.push("Повторный подход не подтверждён: нет измеримого доказательства отхода минимум на 2% от зоны.");
-      if (exactTimes.length < 3) issues.push("Повторные подходы: нужны как минимум три реальные временные точки — первый визит, отход, следующий визит.");
-      const lowerText = text.toLowerCase();
-      const firstVisitPosition = lowerText.search(/(?:визит\s*1|первый\s+визит)/i);
-      const retreatPosition = lowerText.search(/(?:отход|экстремум\s+отхода)/i);
-      const nextVisitPosition = lowerText.search(/(?:следующ(?:ий|его)\s+визит|второй\s+визит|визит\s*2)/i);
-      if (firstVisitPosition < 0 || retreatPosition < 0 || nextVisitPosition < 0 ||
-          !(firstVisitPosition < retreatPosition && retreatPosition < nextVisitPosition)) {
-        issues.push("Повторные подходы: нарушен порядок событий в описании. Требуется: первый визит → отход → следующий визит.");
+      const levelMatch = text.match(/(?:УРОВЕНЬ|ЦЕНА УРОВНЯ)\s*:\s*([0-9]+(?:[.,][0-9]+)?)/i);
+      const sideMatch = text.match(/(?:ТИП ЗОНЫ|СТОРОНА)\s*:\s*(сопротивлени[ея]|поддержк[аи])/i);
+      if (!levelMatch) issues.push("Не указан один числовой уровень в поле УРОВЕНЬ.");
+      if (!sideMatch) issues.push("Не указана сторона единственного уровня.");
+      const level = levelMatch ? Number(levelMatch[1].replace(",", ".")) : NaN;
+      const side = sideMatch ? (sideMatch[1].toLowerCase().startsWith("сопротив") ? "resistance" : "support") : null;
+      if (!(level > 0)) issues.push("Цена уровня некорректна.");
+      const visitPattern = /ВИЗИТ\s*(\d+)\s*:\s*((?:UTC\s*)?\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?:\s*UTC)?)/gi;
+      const retreatPattern = /ОТХОД\s*(\d+)\s*:\s*((?:UTC\s*)?\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?:\s*UTC)?)\s*;\s*ЭКСТРЕМУМ\s*:\s*([0-9]+(?:[.,][0-9]+)?)\s*;\s*БЛИЖАЙШИЙ\s*ВИЗИТ\s*:\s*(\d+)\s*;\s*ПРИЗНАК\s*:\s*([БВ])/gi;
+      const visits = [...text.matchAll(visitPattern)].map(m => ({number:Number(m[1]),time:normalizeTime(m[2])}));
+      const retreats = [...text.matchAll(retreatPattern)].map(m => ({number:Number(m[1]),time:normalizeTime(m[2]),extreme:Number(m[3].replace(",", ".")),nextVisit:Number(m[4])}));
+      if (visits.length < 2) issues.push("Не представлены минимум два визита к одному уровню.");
+      if (visits.some((v,i) => v.number !== i+1)) issues.push("Нумерация визитов должна идти подряд.");
+      if (retreats.length !== Math.max(0,visits.length-1)) issues.push("Между каждой парой соседних визитов должен быть один отход.");
+      for (const visit of visits) {
+        const candle=candleByTime.get(visit.time);
+        if (!candle) { issues.push("Визит "+visit.number+": время отсутствует в OHLC."); continue; }
+        if (side==="resistance" && candle.high < level) issues.push("Визит "+visit.number+": High свечи ниже сопротивления.");
+        if (side==="support" && candle.low > level) issues.push("Визит "+visit.number+": Low свечи выше поддержки.");
       }
-      if (!/(?:визит\s*1|первый\s+визит)/i.test(text) || !/(?:следующ|второй\s+визит|визит\s*2)/i.test(text)) {
-        issues.push("Повторные подходы: не разделены первый визит и следующий отдельный визит к той же зоне.");
-      }
-      if (!/(?:\bБ\b|признак\s+Б)/i.test(text) && !/(?:\bВ\b|признак\s+В)/i.test(text)) {
-        issues.push("Повторные подходы: не указан ни один из альтернативных признаков Б или В.");
-      }
-      if (!/(?:\/|от\s+.+\s+до\s+.+|расч[её]т)/i.test(text)) {
-        issues.push("Повторные подходы: не показан расчёт процента отхода от границы зоны до экстремума.");
+      for (let i=0;i<retreats.length;i++) {
+        const retreat=retreats[i], from=visits[i], to=visits[i+1];
+        if (!from || !to || retreat.number!==i+1 || retreat.nextVisit!==i+2) { issues.push("Отход "+(i+1)+": неверная связь с соседними визитами."); continue; }
+        if (!(toTime(from.time)<toTime(retreat.time) && toTime(retreat.time)<toTime(to.time))) issues.push("Отход "+(i+1)+": нарушена последовательность визит → отход → визит.");
+        const candle=candleByTime.get(retreat.time);
+        if (!candle) { issues.push("Отход "+(i+1)+": время экстремума отсутствует в OHLC."); continue; }
+        if (retreat.extreme<candle.low-1e-10 || retreat.extreme>candle.high+1e-10) issues.push("Отход "+(i+1)+": экстремум не совпадает с диапазоном High/Low свечи.");
+        const pct=side==="resistance" ? (level-retreat.extreme)/level*100 : (retreat.extreme-level)/level*100;
+        if (!(pct>=2)) issues.push("Отход "+(i+1)+": программный расчёт "+(Number.isFinite(pct)?pct.toFixed(3):"н/д")+"%; требуется минимум 2%.");
+        if (side==="resistance" && retreat.extreme>=level) issues.push("Отход "+(i+1)+": экстремум не ниже сопротивления.");
+        if (side==="support" && retreat.extreme<=level) issues.push("Отход "+(i+1)+": экстремум не выше поддержки.");
+        const a=candleByTime.get(from.time), b=candleByTime.get(to.time);
+        if (a && b && !(candles.indexOf(a)<candles.indexOf(candle) && candles.indexOf(candle)<candles.indexOf(b))) issues.push("Отход "+(i+1)+": нарушен порядок свечей в OHLC.");
       }
     } else if (taskKey === "consolidations") {
       const ranges = [...text.matchAll(/верхн(?:яя|ий)\s+границ[аы]\s+(?:диапазона)?\s*:?\s*([0-9.]+)[^\n]*?нижн(?:яя|ий)\s+границ[аы]\s+(?:диапазона)?\s*:?\s*([0-9.]+)/gi)];
