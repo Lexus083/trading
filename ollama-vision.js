@@ -86,9 +86,9 @@
 
   function validateVisionEvidence(taskKey, text, candles) {
     const issues = [];
-    const timePattern = /(?:UTC\\s*)?\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}(?:\\s*UTC)?/g;
+    const timePattern = /(?:UTC\s*)?\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?:\s*UTC)?/g;
     const normalizeTime = value => {
-      const clean = value.replace(/\\s+/g, " ").trim().replace(/^UTC\\s*/, "").replace(/\\s*UTC$/, "");
+      const clean = value.replace(/\s+/g, " ").trim().replace(/^UTC\s*/, "").replace(/\s*UTC$/, "");
       return clean + " UTC";
     };
     const toTime = value => Date.parse(normalizeTime(value).replace(" UTC", "Z").replace(" ", "T"));
@@ -98,13 +98,13 @@
       if (!candleByTime.has(value)) issues.push("Время " + value + " отсутствует среди свечей карты OHLC.");
     }
     if (taskKey === "false-breakouts") {
-      const candidateBlocks = text.split(/(?=Кандидат\\s*\\d+|Ложный пробой\\s*\\d+)/i).filter(x => /Кандидат|Ложный пробой/i.test(x));
+      const candidateBlocks = text.split(/(?=Кандидат\s*\d+|Ложный пробой\s*\d+)/i).filter(x => /Кандидат|Ложный пробой/i.test(x));
       if (!candidateBlocks.length && !/подтверждённых ложных пробоев не обнаружено/i.test(text)) {
         issues.push("Ответ не содержит распознаваемых кандидатов или явного сообщения об отсутствии пробоев.");
       }
       candidateBlocks.forEach((block, i) => {
         const dates = [...new Set((block.match(timePattern) || []).map(normalizeTime))];
-        const prices = (block.match(/\\b0?\\.\\d{1,10}\\b/g) || []).map(Number).filter(Number.isFinite);
+        const prices = (block.match(/\b0?\.\d{1,10}\b/g) || []).map(Number).filter(Number.isFinite);
         if (dates.length < 3) {
           issues.push("Ложный пробой " + (i + 1) + ": не указаны три отдельные временные точки — выход, возврат и подтверждение. Такой кандидат не подтверждён.");
         } else {
@@ -122,15 +122,15 @@
         }
       });
     } else if (taskKey === "repeated-approaches") {
-      const hasRequiredRetreat = /(?:2\\s*%|2,0\\s*%|минимум\\s+2\\s*процент)/i.test(text);
+      const hasRequiredRetreat = /(?:2\s*%|2,0\s*%|минимум\s+2\s*процент)/i.test(text);
       if (!hasRequiredRetreat) issues.push("Повторный подход не подтверждён: нет измеримого доказательства отхода минимум на 2% от зоны.");
       if (exactTimes.length < 4) issues.push("Повторные подходы: недостаточно временных точек для визита, отхода и следующего возврата.");
-      if (!/(?:визит\\s*1|первый\\s+визит)/i.test(text) || !/(?:следующ|второй\\s+визит|визит\\s*2)/i.test(text)) {
+      if (!/(?:визит\s*1|первый\s+визит)/i.test(text) || !/(?:следующ|второй\s+визит|визит\s*2)/i.test(text)) {
         issues.push("Повторные подходы: не разделены первый визит и следующий отдельный визит к той же зоне.");
       }
     } else if (taskKey === "consolidations") {
-      const ranges = [...text.matchAll(/верхн(?:яя|ий)\\s+границ[аы]\\s+(?:диапазона)?\\s*:?\\s*([0-9.]+)[^\\n]*?нижн(?:яя|ий)\\s+границ[аы]\\s+(?:диапазона)?\\s*:?\\s*([0-9.]+)/gi)];
-      const candidateBlocks = text.split(/(?=^\\s*\\d+[.)])/m).filter(x => /дата-время|верхн(?:яя|ий) границ/i.test(x));
+      const ranges = [...text.matchAll(/верхн(?:яя|ий)\s+границ[аы]\s+(?:диапазона)?\s*:?\s*([0-9.]+)[^\n]*?нижн(?:яя|ий)\s+границ[аы]\s+(?:диапазона)?\s*:?\s*([0-9.]+)/gi)];
+      const candidateBlocks = text.split(/(?=^\s*\d+[.)])/m).filter(x => /дата-время|верхн(?:яя|ий) границ/i.test(x));
       if (!candidateBlocks.length) issues.push("Не удалось выделить отдельные участки проторговки.");
       candidateBlocks.forEach((block, i) => {
         const dates = [...new Set((block.match(timePattern) || []).map(normalizeTime))];
@@ -140,7 +140,7 @@
         }
         const durationHours = (toTime(dates[dates.length - 1]) - toTime(dates[0])) / 3600000;
         if (!(durationHours >= 2)) issues.push("Проторговка " + (i + 1) + ": участок короче трёх часовых свечей; одной или двух свечей недостаточно для подтверждения группы.");
-        const range = block.match(/верхн(?:яя|ий)\\s+границ[аы]\\s+(?:диапазона)?\\s*:?\\s*([0-9.]+)[^\\n]*?нижн(?:яя|ий)\\s+границ[аы]\\s+(?:диапазона)?\\s*:?\\s*([0-9.]+)/i);
+        const range = block.match(/верхн(?:яя|ий)\s+границ[аы]\s+(?:диапазона)?\s*:?\s*([0-9.]+)[^\n]*?нижн(?:яя|ий)\s+границ[аы]\s+(?:диапазона)?\s*:?\s*([0-9.]+)/i);
         if (!range || !(Number(range[1]) > Number(range[2]) && Number(range[2]) > 0)) {
           issues.push("Проторговка " + (i + 1) + ": верхняя и нижняя границы диапазона не заданы корректно.");
         }
