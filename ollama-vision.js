@@ -86,47 +86,73 @@
 
   function validateVisionEvidence(taskKey, text, candles) {
     const issues = [];
-    const timePattern = /\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/g;
-    const toTime = value => Date.parse(value.replace(" UTC", "Z").replace(" ", "T"));
+    const timePattern = /(?:UTC\\s*)?\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}(?:\\s*UTC)?/g;
+    const normalizeTime = value => {
+      const clean = value.replace(/\\s+/g, " ").trim().replace(/^UTC\\s*/, "").replace(/\\s*UTC$/, "");
+      return clean + " UTC";
+    };
+    const toTime = value => Date.parse(normalizeTime(value).replace(" UTC", "Z").replace(" ", "T"));
     const candleByTime = new Map(candles.map(c => [formatUtcChartTime(c.time), c]));
-    const exactTimes = [...new Set(text.match(timePattern) || [])];
-    for (const value of exactTimes) if (!candleByTime.has(value)) issues.push("Время " + value + " отсутствует среди свечей карты OHLC.");
+    const exactTimes = [...new Set((text.match(timePattern) || []).map(normalizeTime))];
+    for (const value of exactTimes) {
+      if (!candleByTime.has(value)) issues.push("Время " + value + " отсутствует среди свечей карты OHLC.");
+    }
     if (taskKey === "false-breakouts") {
-      const blocks = text.split(/(?:Первый|Второй|Третий|\d+[-.)]) кандидат:?/i).slice(1);
-      blocks.forEach((block, i) => {
-        const dates = [...new Set(block.match(timePattern) || [])];
-        const prices = (block.match(/\b0?\.\d{1,10}\b/g) || []).map(Number).filter(Number.isFinite);
-        if (dates.length < 3) issues.push("Ложный пробой " + (i + 1) + ": отсутствуют три раздельные временные отметки — выход, возврат, подтверждение.");
-        else { const t = dates.map(toTime); if (!(t[0] < t[1] && t[1] < t[2])) issues.push("Ложный пробой " + (i + 1) + ": выход, возврат и подтверждение не разделены по времени или нарушен порядок."); }
-        if (prices.length < 2) issues.push("Ложный пробой " + (i + 1) + ": ценовая зона не задана двумя границами.");
-        if (dates.length >= 2 && prices.length >= 2) {
+      const candidateBlocks = text.split(/(?=Кандидат\\s*\\d+|Ложный пробой\\s*\\d+)/i).filter(x => /Кандидат|Ложный пробой/i.test(x));
+      if (!candidateBlocks.length && !/подтверждённых ложных пробоев не обнаружено/i.test(text)) {
+        issues.push("Ответ не содержит распознаваемых кандидатов или явного сообщения об отсутствии пробоев.");
+      }
+      candidateBlocks.forEach((block, i) => {
+        const dates = [...new Set((block.match(timePattern) || []).map(normalizeTime))];
+        const prices = (block.match(/\\b0?\\.\\d{1,10}\\b/g) || []).map(Number).filter(Number.isFinite);
+        if (dates.length < 3) {
+          issues.push("Ложный пробой " + (i + 1) + ": не указаны три отдельные временные точки — выход, возврат и подтверждение. Такой кандидат не подтверждён.");
+        } else {
+          const t = dates.map(toTime);
+          if (!(t[0] < t[1] && t[1] < t[2])) issues.push("Ложный пробой " + (i + 1) + ": нарушен порядок выхода, возврата и подтверждения.");
+        }
+        if (prices.length < 2) issues.push("Ложный пробой " + (i + 1) + ": не указаны обе границы ценовой зоны.");
+        if (dates.length >= 3 && prices.length >= 2) {
           const zoneLow = Math.min(prices[0], prices[1]), zoneHigh = Math.max(prices[0], prices[1]);
-          const start = toTime(dates[0]), end = toTime(dates[1]);
-          const attemptCandles = candles.filter(c => c.time * 1000 >= start && c.time * 1000 <= end);
-          if (!attemptCandles.some(c => c.high > zoneHigh || c.low < zoneLow)) issues.push("Ложный пробой " + (i + 1) + ": OHLC свечей не подтверждает выход за указанную зону.");
+          const startTime = toTime(dates[0]), returnTime = toTime(dates[1]);
+          const attemptCandles = candles.filter(c => c.time * 1000 >= startTime && c.time * 1000 <= returnTime);
+          if (!attemptCandles.some(c => c.high > zoneHigh || c.low < zoneLow)) issues.push("Ложный пробой " + (i + 1) + ": OHLC не подтверждает выход за указанную зону.");
           const returnCandle = candleByTime.get(dates[1]);
-          if (returnCandle && returnCandle.close >= zoneLow && returnCandle.close <= zoneHigh) issues.push("Ложный пробой " + (i + 1) + ": закрытие свечи возврата осталось внутри зоны, возврат на исходную сторону не доказан.");
+          if (returnCandle && returnCandle.close >= zoneLow && returnCandle.close <= zoneHigh) issues.push("Ложный пробой " + (i + 1) + ": закрытие свечи возврата осталось внутри зоны.");
         }
       });
     } else if (taskKey === "repeated-approaches") {
-      const rows = text.split(/\n(?=\s*#?\d+\s*[).:])/).filter(x => /Подход/i.test(x));
-      for (const row of rows) {
-        const ix = [...row.matchAll(/свеч[ьи]?\s*№?\s*(\d+)/gi)].map(m => Number(m[1]));
-        if (ix.length >= 2 && ix[0] === ix[1]) issues.push("Отход и возврат привязаны к одной свече №" + ix[0] + ".");
-        const claimed = [...row.matchAll(/(?:отход до|возвращение до)\s*([0-9]+(?:\.[0-9]+)?)[^\n]{0,60}?свеч[ьи]?\s*№?\s*(\d+)/gi)];
-        for (const m of claimed) {
-          const candle = candles[Number(m[2]) - 1], price = Number(m[1]);
-          if (!candle || price < candle.low || price > candle.high) issues.push("Значение " + price + " не входит в OHLC указанной свечи №" + m[2] + ".");
-        }
-        for (const n of ix) if (n < 1 || n > candles.length) issues.push("Индекс свечи №" + n + " вне карты OHLC.");
+      const hasRequiredRetreat = /(?:2\\s*%|2,0\\s*%|минимум\\s+2\\s*процент)/i.test(text);
+      if (!hasRequiredRetreat) issues.push("Повторный подход не подтверждён: нет измеримого доказательства отхода минимум на 2% от зоны.");
+      if (exactTimes.length < 4) issues.push("Повторные подходы: недостаточно временных точек для визита, отхода и следующего возврата.");
+      if (!/(?:визит\\s*1|первый\\s+визит)/i.test(text) || !/(?:следующ|второй\\s+визит|визит\\s*2)/i.test(text)) {
+        issues.push("Повторные подходы: не разделены первый визит и следующий отдельный визит к той же зоне.");
       }
     } else if (taskKey === "consolidations") {
-      const ranges = [...text.matchAll(/верхн(?:ий|яя) диапазон:?\s*([0-9.]+)[^\n]*?нижн(?:ий|яя) диапазон:?\s*([0-9.]+)/gi)];
-      for (const m of ranges) if (!(Number(m[1]) > Number(m[2]) && Number(m[2]) > 0)) issues.push("Границы диапазона проторговки некорректны.");
-      if (/Статус:\s*подтверждена/i.test(text) && ranges.length === 0) issues.push("Модель присвоила подтверждённый статус без двух границ диапазона.");
+      const ranges = [...text.matchAll(/верхн(?:яя|ий)\\s+границ[аы]\\s+(?:диапазона)?\\s*:?\\s*([0-9.]+)[^\\n]*?нижн(?:яя|ий)\\s+границ[аы]\\s+(?:диапазона)?\\s*:?\\s*([0-9.]+)/gi)];
+      const candidateBlocks = text.split(/(?=^\\s*\\d+[.)])/m).filter(x => /дата-время|верхн(?:яя|ий) границ/i.test(x));
+      if (!candidateBlocks.length) issues.push("Не удалось выделить отдельные участки проторговки.");
+      candidateBlocks.forEach((block, i) => {
+        const dates = [...new Set((block.match(timePattern) || []).map(normalizeTime))];
+        if (dates.length < 2) {
+          issues.push("Проторговка " + (i + 1) + ": не указаны начало и конец участка.");
+          return;
+        }
+        const durationHours = (toTime(dates[dates.length - 1]) - toTime(dates[0])) / 3600000;
+        if (!(durationHours >= 2)) issues.push("Проторговка " + (i + 1) + ": участок короче трёх часовых свечей; одной или двух свечей недостаточно для подтверждения группы.");
+        const range = block.match(/верхн(?:яя|ий)\\s+границ[аы]\\s+(?:диапазона)?\\s*:?\\s*([0-9.]+)[^\\n]*?нижн(?:яя|ий)\\s+границ[аы]\\s+(?:диапазона)?\\s*:?\\s*([0-9.]+)/i);
+        if (!range || !(Number(range[1]) > Number(range[2]) && Number(range[2]) > 0)) {
+          issues.push("Проторговка " + (i + 1) + ": верхняя и нижняя границы диапазона не заданы корректно.");
+        }
+      });
     }
-    return { taskKey, checkedTimestamps: exactTimes.length, issues, passed: issues.length === 0,
-      note: "Проверка формата и хронологии не доказывает визуальную формацию. При ошибках кандидат не подтверждён." };
+    return {
+      taskKey,
+      checkedTimestamps: exactTimes.length,
+      issues,
+      passed: issues.length === 0,
+      note: "passed означает только прохождение формальных проверок. Визуальная формация этим не доказывается."
+    };
   }
 
   function createCleanChart(candles) {
