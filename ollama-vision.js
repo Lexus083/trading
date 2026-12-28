@@ -635,7 +635,7 @@
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               model, stream: false, think: false,
-              options: { temperature: 0, num_predict: numPredict, num_ctx: 4096 },
+              options: { temperature: 0, num_predict: numPredict, num_ctx: 8192 },
               messages: [{ role: "user", content, images: [imageBase64] }]
             })
           });
@@ -737,7 +737,7 @@
           eval_count: result.data.eval_count ?? null,
           contentLength: result.message.content?.length ?? null,
           thinkingLength: result.thinking.length,
-          requestedOptions: { temperature: 0, num_predict: stage === "reference-study" ? 600 : 700, num_ctx: 4096 },
+          requestedOptions: { temperature: 0, num_predict: stage === "reference-study" ? 600 : 700, num_ctx: 8192 },
           requestedThink: false,
           responseLength: result.text.length,
           error: result.data.error || null,
