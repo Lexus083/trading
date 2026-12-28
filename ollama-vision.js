@@ -736,78 +736,54 @@
         ? "Перед текущим графиком приложены " + referenceImages.length + " визуальных эталонов: " + referenceImages.map((file, index) => (index + 1) + ") " + file.name).join("; ") + ". Последнее изображение — чистый график для анализа. Используй эталоны для понимания визуальных признаков, но не переноси их уровни, цены и события на текущий график. "
         : "Визуальные эталоны не найдены; анализируй только текущий график. ";
       if (signal.quickVisionTest) {
-        const controlRequest = async (prompt, imageBase64) => {
+        const referenceResponse = await fetch("/opus-control-reference.png", { cache: "no-store" });
+        if (!referenceResponse.ok) throw new Error("Не найден файл /opus-control-reference.png в папке сайта. Сохраните контрольный график OPUS под этим именем в корень C:\\CryptoChart.");
+        const referenceBlob = await referenceResponse.blob();
+        const referenceBase64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+          reader.onerror = reject;
+          reader.readAsDataURL(referenceBlob);
+        });
+        const controlRequest = async (prompt) => {
           const response = await retryFetch("/api/ollama", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              model, stream: false, think: false,
-              options: { temperature: 0, num_predict: 100, num_ctx: 8192 },
-              messages: [{ role: "user", content: prompt, images: [imageBase64] }]
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ model, stream: false, think: false,
+              options: { temperature: 0, num_predict: 220, num_ctx: 8192 },
+              messages: [{ role: "user", content: prompt, images: [referenceBase64] }]
             })
           });
           const raw = await response.text();
           let data = {};
           try { data = JSON.parse(raw || "{}"); } catch (error) { data = { parseError: error.message }; }
           const message = data.message && typeof data.message === "object" ? data.message : {};
-          return {
-            text: [message.content, data.response].find(value => typeof value === "string" && value.trim()) || "",
-            done_reason: data.done_reason || null,
-            ok: response.ok,
-            status: response.status,
-            raw
-          };
+          return { text: [message.content, data.response].find(v => typeof v === "string" && v.trim()) || "", done_reason: data.done_reason || null, ok: response.ok, status: response.status, raw };
         };
-        const cleanImage = png.slice(png.indexOf(",") + 1);
-        const last = candles[candles.length - 1];
-        const max = candles.reduce((best, candle) => candle.high > best.high ? candle : best, candles[0]);
-        const min = candles.reduce((best, candle) => candle.low < best.low ? candle : best, candles[0]);
-        const markedReference = referenceImages.find(file => /BLESSUSDT.*(уров|level)|уров.*BLESSUSDT/i.test(file.name)) || referenceImages[0] || null;
         const tests = [
           {
-            name: "ТЕСТ 1 — ТЕКУЩАЯ ЦЕНА",
-            prompt: "Назови только цену закрытия последней, самой правой свечи на этом графике. Не используй внешние данные и не угадывай. Если не можешь прочитать цену, ответь НЕ МОГУ ОПРЕДЕЛИТЬ."
+            name: "ТЕСТ 1 — РАСПОЗНАВАНИЕ УРОВНЕЙ",
+            prompt: "Изучи изображение графика OPUSDT. На нём пользователь отметил горизонтальные уровни цветными линиями. Перечисли только видимые отмеченные уровни и их тип. Красная верхняя линия — сопротивление; синяя линия тоже является допустимым сопротивлением; зелёная линия — поддержка. Считай цену с правой шкалы. Не объединяй синюю и красную линии и не объявляй синюю ошибочной. Не анализируй визиты. Формат: ЦВЕТ — ТИП — ЦЕНА. Если цену линии нельзя прочитать, напиши «не могу определить»."
           },
           {
-            name: "ТЕСТ 2 — МАКСИМУМ И МИНИМУМ",
-            prompt: "Назови максимальный High и минимальный Low за весь период, показанный на графике. Не путай High с Close. Не используй внешние данные и не угадывай. Если значения не читаются, ответь НЕ МОГУ ОПРЕДЕЛИТЬ."
+            name: "ТЕСТ 2 — РАСПОЗНАВАНИЕ ОТДЕЛЬНЫХ ВИЗИТОВ",
+            prompt: "Изучи тот же график OPUSDT. Красные прямоугольники отмечают три визуальных участка взаимодействия цены с горизонтальными уровнями. Опиши отдельно каждый прямоугольник: к какому уровню цена подошла, где находится участок по календарной оси (примерный день), и является ли он одним непрерывным эпизодом или содержит несколько раздельных визитов. Не называй точные цены и не выдумывай даты/номера свечей. Не считай каждую соседнюю свечу отдельным визитом. Не анализируй ложные пробои или проторговки. Если границы эпизода неясны, прямо укажи это."
           }
         ];
         const outputs = [];
         for (const test of tests) {
           if (promptView) promptView.textContent = "Модель: " + model + "\n" + test.name + "\n" + test.prompt;
-          setStatus(test.name + " · " + signal.symbol);
-          const answer = await controlRequest(test.prompt, cleanImage);
-          if (!answer.ok) throw new Error(test.name + ": HTTP " + answer.status + " " + answer.raw.slice(0, 200));
-          outputs.push({ name: test.name, ...answer });
-        }
-        if (markedReference) {
-          const prompt = "На изображении показан график BLESSUSDT с горизонтальным уровнем, который пользователь ранее отметил красной линией и стрелкой. Назови только цену этой уже отмеченной горизонтальной линии по правой ценовой шкале. Не ищи другие уровни и не анализируй график. Если значение не читается, ответь НЕ МОГУ ОПРЕДЕЛИТЬ.";
-          if (promptView) promptView.textContent = "Модель: " + model + "\nТЕСТ 3 — РАНЕЕ ОТМЕЧЕННЫЙ УРОВЕНЬ\n" + prompt;
-          setStatus("ТЕСТ 3 — РАНЕЕ ОТМЕЧЕННЫЙ УРОВЕНЬ · BLESSUSDT");
-          const answer = await controlRequest(prompt, markedReference.base64);
-          if (!answer.ok) throw new Error("ТЕСТ 3: HTTP " + answer.status + " " + answer.raw.slice(0, 200));
-          outputs.push({ name: "ТЕСТ 3 — РАНЕЕ ОТМЕЧЕННЫЙ УРОВЕНЬ (" + markedReference.name + ")", ...answer });
-        } else {
-          outputs.push({ name: "ТЕСТ 3 — РАНЕЕ ОТМЕЧЕННЫЙ УРОВЕНЬ", text: "НЕ ВЫПОЛНЕН: CryptoChart не загрузил ранее сохранённое изображение с отмеченным уровнем." });
+          setStatus(test.name + " · OPUSDT");
+          const answer = await controlRequest(test.prompt);
+          if (!answer.ok) throw new Error(test.name + ": HTTP " + answer.status + " " + answer.raw.slice(0, 250));
+          outputs.push({ name: test.name, text: answer.text, done_reason: answer.done_reason });
         }
         const report = outputs.map(item => "### " + item.name + "\n" + (item.text || "[пустой ответ]") + (item.done_reason ? "\nЗавершение: " + item.done_reason : "")).join("\n\n");
-        const groundTruth = {
-          symbol: signal.symbol,
-          timeframe: TIMEFRAME,
-          model,
-          latestClose: { timeUtc: formatUtcChartTime(last.time), value: last.close },
-          maxHigh: { timeUtc: formatUtcChartTime(max.time), value: max.high },
-          minLow: { timeUtc: formatUtcChartTime(min.time), value: min.low },
-          markedReference: markedReference ? markedReference.name : null,
-          markedLevelExpected: 0.0124147
-        };
-        await saveArchive(signal.symbol, archiveSessionId, [
-          { name: "control-test-results.txt", content: report },
-          { name: "control-test-ground-truth.json", content: JSON.stringify(groundTruth, null, 2) }
+        await saveArchive("OPUSDT", archiveSessionId, [
+          { name: "opus-control-test-results.txt", content: report },
+          { name: "opus-control-test-reference.png", encoding: "base64", content: referenceBase64 }
         ]);
-        if (result) result.textContent = report + "\n\nФактические значения для сравнения сохранены в control-test-ground-truth.json.";
-        setStatus("Три независимых контрольных теста завершены · " + model + " · архив: " + archiveDirectory);
+        if (result) result.textContent = report;
+        setStatus("Два визуальных контрольных теста OPUSDT завершены · " + model + " · архив: " + archiveDirectory);
         return;
       }
       if (signal.quickVisionTest) {
