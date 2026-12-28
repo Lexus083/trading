@@ -744,7 +744,7 @@
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               model, stream: false, think: false,
-              options: { temperature: 0.2, top_k: 40, top_p: 0.9, repeat_penalty: 1.15, repeat_last_n: 128, num_predict: Math.min(numPredict, 256), num_ctx: 8192 },
+              options: { temperature: 0.1, top_k: 20, top_p: 0.9, repeat_penalty: 1.1, repeat_last_n: 64, num_predict: numPredict, num_ctx: 8192 },
               messages: [{ role: "user", content, images: [imageBase64] }]
             })
           });
@@ -784,7 +784,7 @@
           const stage1Prompt = "ЭТАП 1 ИЗ 2 — ИЗВЛЕЧЕНИЕ АБСТРАКТНЫХ ВИЗУАЛЬНЫХ ПРАВИЛ. Перед тобой только размеченный эталон. Изучи свечи в отмеченных автором областях, но НЕ описывай саму разметку. Рамки и стрелки служат только указателями на область внимания; не упоминай их цвет, форму, расположение, даты, номера свечей, тикер, цену или конкретный уровень. Не пересказывай события эталона и не используй выражения вроде «слева/справа», «сначала на таком-то участке», «день ...». Тебе нужно вывести только переносимые на любой другой график визуальные признаки.\n\nВерни ровно три раздела:\nЛОЖНЫЙ ПРОБОЙ — общая последовательность свечей относительно горизонтальной зоны: выход за границу, возврат на исходную сторону, затем подтверждение движения от уровня. Несколько свечей за границей до возврата — одна попытка. Подтверждение может быть отчётливым движением от уровня или сильной импульсной свечой; проторговка не обязательна.\nПОВТОРНЫЕ ПОДХОДЫ — общий признак нового визита к той же зоне: цена должна заметно отойти от неё и вернуться; соседние свечи и колебания одного непрерывного эпизода не образуют новые визиты. Визуальный признак отхода описывай качественно, не указывай числовые пороги.\nПРОТОРГОВКА — общие признаки группы свечей, движущихся в ограниченном боковом диапазоне возле зоны; отличай её от одиночного резкого импульса.\n\nВ каждом разделе напиши только: «Что наблюдать» и «Чем не является». Не указывай примеры, конкретные события, направления LONG/SHORT, числовые значения, цены, даты, тикеры или количество свечей. Если признак невозможно вывести из изображения, напиши «по эталону не определяется». До 180 слов. Ответ на русском. Это извлечение общих признаков, не анализ графика.";
           if (promptView) promptView.textContent = "Модель: " + model + "\nЭтап 1/2 · изучение эталона отдельно\nЭталон: " + reference.name + "\nТекущий график на этом этапе НЕ передаётся.\n\n" + stage1Prompt;
           setStatus("Этап 1/2 · изучение визуального эталона " + reference.name + "…");
-          stage1 = await requestVision(stage1Prompt, reference.base64, 600);
+          stage1 = await requestVision(stage1Prompt, reference.base64, 300);
           referenceGuide = stage1.text;
           if (!stage1.response.ok) {
             throw new Error([stage1.data.error, stage1.data.detail].filter(Boolean).join(" | ") || ("Этап 1 HTTP " + stage1.response.status));
@@ -953,7 +953,7 @@
           eval_count: result.data.eval_count ?? null,
           contentLength: result.message.content?.length ?? null,
           thinkingLength: result.thinking.length,
-          requestedOptions: { temperature: 0, num_predict: requestedNumPredict ?? (stage === "reference-study" ? 600 : null), num_ctx: 8192 },
+          requestedOptions: { temperature: 0.1, top_k: 20, top_p: 0.9, repeat_penalty: 1.1, repeat_last_n: 64, num_predict: requestedNumPredict ?? null, num_ctx: 8192 },
           lengthRetry: retried,
           requestedThink: false,
           responseLength: result.text.length,
