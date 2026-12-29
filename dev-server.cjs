@@ -1,5 +1,6 @@
 // CryptoChart local development server with a same-origin Binance USD-M Futures proxy.
 const http = require("node:http");
+const https = require("node:https");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -332,6 +333,37 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+server.on("upgrade", (req, clientSocket, head) => {
+  let requestUrl;
+  try { requestUrl = new URL(req.url, "http://localhost"); } catch { clientSocket.destroy(); return; }
+  if (requestUrl.pathname !== "/ws/binance/stream") { clientSocket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n"); return; }
+  const upstreamRequest = https.request({
+    hostname: "fstream.binance.com", port: 443, method: "GET",
+    path: "/stream" + requestUrl.search,
+    headers: {
+      Host: "fstream.binance.com", Connection: "Upgrade", Upgrade: "websocket",
+      "Sec-WebSocket-Key": req.headers["sec-websocket-key"] || "",
+      "Sec-WebSocket-Version": req.headers["sec-websocket-version"] || "13",
+      ...(req.headers["sec-websocket-protocol"] ? { "Sec-WebSocket-Protocol": req.headers["sec-websocket-protocol"] } : {}),
+      ...(req.headers["sec-websocket-extensions"] ? { "Sec-WebSocket-Extensions": req.headers["sec-websocket-extensions"] } : {})
+    }
+  });
+  upstreamRequest.on("upgrade", (upstreamResponse, upstreamSocket, upstreamHead) => {
+    const status = "HTTP/1.1 " + (upstreamResponse.statusCode || 101) + " " + (upstreamResponse.statusMessage || "Switching Protocols") + "\r\n";
+    const headers = Object.entries(upstreamResponse.headers).filter(([name, value]) => value !== undefined).map(([name, value]) => name + ": " + value + "\r\n").join("");
+    clientSocket.write(status + headers + "\r\n");
+    if (head.length) upstreamSocket.write(head);
+    if (upstreamHead.length) clientSocket.write(upstreamHead);
+    upstreamSocket.pipe(clientSocket); clientSocket.pipe(upstreamSocket);
+    upstreamSocket.on("error", () => clientSocket.destroy());
+    clientSocket.on("error", () => upstreamSocket.destroy());
+    clientSocket.on("close", () => upstreamSocket.destroy());
+  });
+  upstreamRequest.on("response", response => { clientSocket.end("HTTP/1.1 " + (response.statusCode || 502) + " " + (response.statusMessage || "Bad Gateway") + "\r\nConnection: close\r\n\r\n"); });
+  upstreamRequest.on("error", error => { console.warn("Binance WebSocket proxy failed:", error.message); if (!clientSocket.destroyed) clientSocket.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n"); });
+  clientSocket.on("error", () => upstreamRequest.destroy());
+  upstreamRequest.end();
+});
 server.listen(PORT, () => {
   console.log(`CryptoChart local server: http://localhost:${PORT}`);
   console.log("Binance Futures API requests are routed through the local proxy.");
