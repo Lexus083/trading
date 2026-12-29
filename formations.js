@@ -3065,7 +3065,8 @@ function connect(){
  sockets.length=0;
  for(let i=0;i<symbols.length;i+=150){
   const group=symbols.slice(i,i+150),streams=group.map(s=>s.toLowerCase()+"@kline_5m").join("/");
-  const ws=new WebSocket("wss://fstream.binance.com/stream?streams="+streams);
+  const wsProtocol=location.protocol==="https:"?"wss:":"ws:";
+  const ws=new WebSocket(wsProtocol+"//"+location.host+"/ws/binance/stream?streams="+streams);
   ws.lastMessageAt=Date.now();
   sockets.push(ws);
   ws.onopen=()=>{if(gen===generation){ws.lastMessageAt=Date.now();status("WebSocket подключён · "+symbols.length+" пар · 5m закрытые свечи");}};
