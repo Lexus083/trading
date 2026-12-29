@@ -805,7 +805,17 @@
         const regionResponse = await requestVision(regionPrompt, targetImage, 700);
         if (!regionResponse.response.ok) throw new Error(regionResponse.data.error || ("Ollama HTTP " + regionResponse.response.status));
         let regionData;
-        try { const rawRegionText = regionResponse.text.trim().replace(/^```(?:json)?[ \t]*\r?\n?/i, "").replace(/\r?\n?```[ \t]*$/, "").trim(); regionData = JSON.parse(rawRegionText); }
+        try {
+          const responseText = String(regionResponse.text || "").trim();
+          const unfencedText = responseText.replace(/^```(?:json)?[ \t]*\r?\n?/i, "").replace(/\r?\n?```[ \t]*$/, "").trim();
+          try { regionData = JSON.parse(unfencedText); }
+          catch (firstError) {
+            const jsonStart = unfencedText.indexOf("{");
+            const jsonEnd = unfencedText.lastIndexOf("}");
+            if (jsonStart < 0 || jsonEnd <= jsonStart) throw firstError;
+            regionData = JSON.parse(unfencedText.slice(jsonStart, jsonEnd + 1));
+          }
+        }
         catch (error) { throw new Error("Некорректный JSON областей: " + error.message); }
         if (!regionData || !Array.isArray(regionData.regions)) throw new Error("Нет массива regions.");
         const mappedRegions = regionData.regions.map((region, index) => {
