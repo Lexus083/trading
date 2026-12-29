@@ -22,8 +22,8 @@
     const normalized = String(symbol || "ADAUSDT").trim().toUpperCase();
     if (!/^[A-Z0-9]{3,30}$/.test(normalized)) throw new Error("Некорректный символ.");
     const selectedModel = model || MODEL;
-    if (!["qwen3-vl:4b-instruct", "qwen3-vl:8b", "lfm3-vl:2b", "gemma3:4b"].includes(selectedModel)) {
-      throw new Error("Поддерживаются qwen3-vl:4b-instruct, qwen3-vl:8b, lfm3-vl:2b и gemma3:4b.");
+    if (!["qwen3-vl:4b-instruct", "qwen3-vl:8b", "lfm3-vl:2b", "gemma3:4b", "mzfshark/axodus-trading-gemma3-4b-v2"].includes(selectedModel)) {
+      throw new Error("Поддерживаются qwen3-vl:4b-instruct, qwen3-vl:8b, lfm3-vl:2b, gemma3:4b и mzfshark/axodus-trading-gemma3-4b-v2.");
     }
     window.dispatchEvent(new CustomEvent("cryptochart:ollama-confirmed-entry", {
       detail: { symbol: normalized, model: selectedModel, quickVisionTest: true, signalTime: "quick-test-" + Date.now(), candles: [] }
