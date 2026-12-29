@@ -245,7 +245,7 @@
     });
     series.setData(candles);
     chart.timeScale().fitContent();
-    return { host, chart };
+    return { host, chart, series, width, height };
   }
 
   async function loadVisionHistory(symbol, fallbackCandles, requestedLimit = TARGET_CANDLES) {
@@ -799,6 +799,38 @@
         const guideForStage2 = guideAccepted
           ? referenceGuide
           : "ПАМЯТКА ЭТАПА 1 ОТКЛОНЕНА АВТОПРОВЕРКОЙ: она содержит конкретные детали изображения вместо абстрактных правил. Не используй её. Руководствуйся только формальными определениями CryptoChart ниже.";
+        const regionPrompt = "Выдели предполагаемые области сопротивления на чистом графике. Верни JSON {regions:[{id:\"R1\",x1:0,y1:0,x2:100,y2:100,reason:\"...\"}]}. Координаты — пиксели исходного PNG от левого верхнего угла. Не указывай цены и даты и не подтверждай правильность уровня. Размер: " + createdChart.width + "x" + createdChart.height + ". Памятка: " + guideForStage2;
+        if (promptView) promptView.textContent = regionPrompt;
+        setStatus("Ollama выделяет области-кандидаты…");
+        const regionResponse = await requestVision(regionPrompt, targetImage, 700);
+        if (!regionResponse.response.ok) throw new Error(regionResponse.data.error || ("Ollama HTTP " + regionResponse.response.status));
+        let regionData;
+        try { regionData = JSON.parse(regionResponse.text.replace(/^\\s*```(?:json)?\\s*/i, "").replace(/\\s*```\\s*$/, "")); }
+        catch (error) { throw new Error("Некорректный JSON областей: " + error.message); }
+        if (!regionData || !Array.isArray(regionData.regions)) throw new Error("Нет массива regions.");
+        const mappedRegions = regionData.regions.map((region, index) => {
+          const x1=Number(region.x1), y1=Number(region.y1), x2=Number(region.x2), y2=Number(region.y2);
+          const valid=[x1,y1,x2,y2].every(Number.isFinite) && x1>=0 && y1>=0 && x2>x1 && y2>y1 && x2<=createdChart.width && y2<=createdChart.height;
+          if (!valid) return {id:region.id || ("R"+(index+1)),valid:false,raw:region};
+          const ta=chart.timeScale().coordinateToTime(x1), tb=chart.timeScale().coordinateToTime(x2);
+          const pa=createdChart.series.coordinateToPrice(y1), pb=createdChart.series.coordinateToPrice(y2);
+          const sec=t=>typeof t==="number"?t:t&&typeof t==="object"?Date.UTC(t.year,t.month-1,t.day)/1000:NaN;
+          const from=Math.min(sec(ta),sec(tb)), to=Math.max(sec(ta),sec(tb));
+          const top=Math.max(Number(pa),Number(pb)), bottom=Math.min(Number(pa),Number(pb));
+          const inside=candles.map((c,i)=>({c,i})).filter(o=>{const t=sec(o.c.time);return t>=from&&t<=to&&o.c.high>=bottom&&o.c.low<=top;}).map(o=>({index:o.i+1,timeUtc:formatUtcChartTime(o.c.time),open:o.c.open,high:o.c.high,low:o.c.low,close:o.c.close}));
+          return {id:region.id || ("R"+(index+1)),valid:Number.isFinite(from)&&Number.isFinite(to)&&Number.isFinite(top)&&Number.isFinite(bottom),image:{x1,y1,x2,y2},mapped:{startUtc:formatUtcChartTime(from),endUtc:formatUtcChartTime(to),topPrice:top,bottomPrice:bottom},candles:inside,reason:region.reason||""};
+        });
+        const marked=document.createElement("canvas"); marked.width=createdChart.width; marked.height=createdChart.height;
+        const ctx=marked.getContext("2d"); const source=new Image(); source.src=png;
+        await new Promise((resolve,reject)=>{source.onload=resolve;source.onerror=reject;}); ctx.drawImage(source,0,0);
+        mappedRegions.forEach(region=>{if(!region.valid||!region.image)return;ctx.strokeStyle="#e11d48";ctx.lineWidth=3;ctx.strokeRect(region.image.x1,region.image.y1,region.image.x2-region.image.x1,region.image.y2-region.image.y1);ctx.fillStyle="#e11d48";ctx.font="bold 22px Arial";ctx.fillText(region.id,region.image.x1+5,Math.max(24,region.image.y1-6));});
+        const markedPng=marked.toDataURL("image/png"); showImage(markedPng);
+        const review={symbol:signal.symbol,timeframe:TIMEFRAME,model,imageSize:{width:createdChart.width,height:createdChart.height},automaticLevelVerdict:false,userMustReview:true,regions:mappedRegions};
+        await saveArchive(signal.symbol,archiveSessionId,[{name:"regions-response.json",content:JSON.stringify(regionData,null,2)},{name:"regions-mapped-review.json",content:JSON.stringify(review,null,2)},{name:"regions-marked.png",encoding:"base64",content:markedPng.slice(markedPng.indexOf(",")+1)}]);
+        if(result)result.textContent=JSON.stringify(review,null,2);
+        if(meta)meta.textContent=signal.symbol+" · "+candles.length+" свечей · преобразование предварительное, проверяет пользователь.";
+        setStatus("Кандидаты показаны · автоматического признания уровня нет · архив: "+archiveDirectory);
+        return;
 
         // Stage 2: run three focused analyses sequentially against the same clean target PNG.
         // The reference image is never attached to any target-analysis request.
