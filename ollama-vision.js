@@ -159,7 +159,7 @@
         if (!candle) { issues.push("Отход "+(i+1)+": время экстремума отсутствует в OHLC."); continue; }
         if (retreat.extreme<candle.low-1e-10 || retreat.extreme>candle.high+1e-10) issues.push("Отход "+(i+1)+": экстремум не совпадает с диапазоном High/Low свечи.");
         const pct=side==="resistance" ? (level-retreat.extreme)/level*100 : (retreat.extreme-level)/level*100;
-        if (!(pct>=2)) issues.push("Отход "+(i+1)+": программный расчёт "+(Number.isFinite(pct)?pct.toFixed(3):"н/д")+"%; требуется минимум 2%.");
+        // Фактическая дистанция остаётся диагностикой, но не является порогом нового визита.
         if (side==="resistance" && retreat.extreme>=level) issues.push("Отход "+(i+1)+": экстремум не ниже сопротивления.");
         if (side==="support" && retreat.extreme<=level) issues.push("Отход "+(i+1)+": экстремум не выше поддержки.");
         const a=candleByTime.get(from.time), b=candleByTime.get(to.time);
@@ -700,8 +700,8 @@
     const model = signal.model || MODEL;
     if (modelBadge) modelBadge.textContent = model;
     const key = [signal.symbol, signal.signalTime].join("|");
-    if (sent.has(key)) return;
-    sent.add(key);
+    if (!signal.manualRun && sent.has(key)) return;
+    if (!signal.manualRun) sent.add(key);
     let archiveSessionId = null;
     let archiveDirectory = null;
     let overviewForArchive = null;
@@ -799,6 +799,7 @@
         const guideForStage2 = guideAccepted
           ? referenceGuide
           : "ПАМЯТКА ЭТАПА 1 ОТКЛОНЕНА АВТОПРОВЕРКОЙ: она содержит конкретные детали изображения вместо абстрактных правил. Не используй её. Руководствуйся только формальными определениями CryptoChart ниже.";
+        if (!guideAccepted) throw new Error(reference ? "Этап 1 обучения не прошёл проверку. Этап 2 остановлен." : "Этап 1 не выполнен: подходящий эталон не найден. Этап 2 не запускается.");
         // Stage 2: run three focused analyses sequentially against the same clean target PNG.
         // The reference image is never attached to any target-analysis request.
         const commonEvidenceRules = "График: " + signal.symbol + " 1H, " + candles.length + " закрытых свечей. Эталонное изображение не приложено. Анализируй только чистый график. Начинай справа от последней свечи и двигайся влево. Найди ближайший значимый локальный максимум High: перед ним должно быть движение к вершине, после него — видимая реакция цены. Для сопротивления используй структурный излом и продолжение горизонтального уровня влево к предыдущей нисходящей структуре. Не подменяй структурный анализ случайным экстремумом. Укажи время свечи High, её High, связанное сопротивление и краткое обоснование. Максимум 180 слов.\n\n" + coordinateGuide + "\n\nПАМЯТКА ЭТАПА 1:\n" + guideForStage2 + "\n\n";
@@ -915,7 +916,7 @@
           "Единственный разрешённый уровень: " + selectedSide + " " + selectedLevel + ". Не меняй его, не округляй, не предлагай другие уровни и не ищи новый.",
           "Исследуй всю историю только относительно этой цены. Анализируй справа налево, итоговые события записывай хронологически от старых к новым.",
           "Один непрерывный эпизод взаимодействия — один визит; соседние свечи, фитили, проколы и колебания одного эпизода не разделяй.",
-          "Новый визит возможен только после отхода от границы уровня минимум на 2% и последующего возвращения.",
+          "Новый визит возможен только после самостоятельного движения от зоны или отдельной локальной структуры и последующего возвращения; фиксированный процент и число свечей не задаются.",
           "Для сопротивления отход вниз измеряется по минимальному Low между визитами: (уровень − Low) / уровень × 100.",
           "Для поддержки отход вверх измеряется по максимальному High: (High − уровень) / уровень × 100.",
           "После отхода достаточно одного признака: Б — отдельное движение от зоны с возвратом ИЛИ В — отдельная локальная структура с возвратом. Б и В альтернативны.",
@@ -930,7 +931,7 @@
           "Каждый визит должен реально касаться уровня: для сопротивления High свечи не ниже уровня, для поддержки Low свечи не выше уровня.",
           "Для каждого отхода назови время реальной свечи и её экстремум. Не указывай процент — его рассчитает CryptoChart.",
           "Если минимум двух визитов с доказанным отходом не найдено, напиши: Подтверждённых повторных подходов не обнаружено. Максимум 8 визитов."
-        ].join("\n");
+        ].join("\n") + (signal.customPrompt ? "\n\nДОПОЛНИТЕЛЬНЫЙ ПРОМТ ПОЛЬЗОВАТЕЛЯ:\n" + signal.customPrompt : "");
         const stage2Results = [];
         for (let taskIndex = 0; taskIndex < evidenceTasks.length; taskIndex++) {
           const task = evidenceTasks[taskIndex];
@@ -1465,14 +1466,33 @@
   }
 
   window.addEventListener("cryptochart:ollama-confirmed-entry", event => {
-    if (location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
+    function syncManualSymbols() {
+    const target = byId("ollamaManualSymbol"), source = byId("symbolSelect");
+    if (!target || !source) return;
+    const selected = target.value;
+    target.replaceChildren(...Array.from(source.options, option => { const copy=document.createElement("option"); copy.value=option.value; copy.textContent=option.textContent; return copy; }));
+    target.value = Array.from(target.options).some(option => option.value===selected) ? selected : (source.value || target.options[0]?.value || "BTCUSDT");
+  }
+  window.addEventListener("cryptochart:ai-workshop-opened", syncManualSymbols);
+  byId("ollamaManualRun")?.addEventListener("click", () => {
+    const symbol=byId("ollamaManualSymbol")?.value || "BTCUSDT";
+    const customPrompt=byId("ollamaVisionPrompt")?.value.trim() || "";
+    if (!customPrompt) { setStatus("Введите промт для анализа."); return; }
+    window.dispatchEvent(new CustomEvent("cryptochart:ollama-confirmed-entry", { detail:{ symbol, model:MODEL, manualRun:true, customPrompt, signalTime:"manual-"+Date.now(), candles:[] } }));
+  });
+  byId("ollamaPromptReset")?.addEventListener("click", () => {
+    const field=byId("ollamaVisionPrompt");
+    if(field) field.value="Проанализируй выбранный актив на таймфрейме 1H. Найди одну наиболее значимую горизонтальную область по структурным реакциям цены. Затем исследуй повторные визиты к выбранному уровню. Один непрерывный эпизод взаимодействия с зоной — один визит. Новый самостоятельный подход засчитывай только после отдельного движения цены от области уровня или формирования самостоятельной локальной структуры, а затем разворота и возвращения к той же области. Не используй фиксированный процент отхода и обязательное число свечей. Для каждого визита и отхода указывай точные дату-время UTC и фактические OHLC-экстремумы. Не выдумывай данные. Если доказательств недостаточно, так и напиши. Логика симметрична для сопротивления и поддержки.";
+  });
+
+  if (location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
       setStatus("Ollama доступна только при локальном запуске CryptoChart.");
       return;
     }
     const signal = event.detail;
     if (!signal) return;
     const key = [signal.symbol, signal.signalTime].join("|");
-    if (sent.has(key)) return;
+    if (!signal.manualRun && sent.has(key)) return;
     if (busy) {
       queue.push(signal);
       setStatus("В очереди Ollama: " + queue.length + " · " + signal.symbol + " · " + (signal.model || MODEL));
