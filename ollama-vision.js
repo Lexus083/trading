@@ -778,21 +778,48 @@
         let referenceGuide = "";
         let stage1 = null;
 
-        // Stage 1: scan the full clean target chart and identify candidate regions.
-        // No annotated reference is required; this is the user's agreed two-stage visual workflow.
-        const stage1Prompt = "ЭТАП 1/2 — ОБЗОР ВСЕГО ГРАФИКА. Перед тобой чистый график " + signal.symbol + " 1H из " + candles.length + " закрытых свечей. Изучи весь график целиком, не пытайся сразу подробно подтверждать формации. Найди до 5 областей, где потенциально могут находиться значимые горизонтальные уровни, повторные подходы, ложные пробои, импульс с последующей остановкой или проторговка. Для каждой области укажи приблизительный диапазон индексов свечей (от № до №), примерное время UTC, ценовой диапазон и видимую причину, почему участок заслуживает увеличенного изучения. Индексы отсчитываются слева направо от №1 до №" + candles.length + ". Не выдумывай точные OHLC и не объявляй формацию подтверждённой. Если кандидатов нет — прямо скажи. Ответ структурированный, до 250 слов.";
-        if (promptView) promptView.textContent = "Модель: " + model + "\nЭтап 1/2 · обзор всего графика " + signal.symbol + "\nПередаётся чистый график целиком; ищем области для увеличенного изучения.\n\n" + stage1Prompt;
-        setStatus("Этап 1/2 · обзор всего графика " + signal.symbol + "…");
-        stage1 = await requestVision(stage1Prompt, targetImage, 700);
-        referenceGuide = stage1.text;
-        if (!stage1.response.ok) {
-          throw new Error([stage1.data.error, stage1.data.detail].filter(Boolean).join(" | ") || ("Этап 1 HTTP " + stage1.response.status));
+        // Current scope: identify one horizontal resistance from High extremes only.
+        const resistancePrompt = [
+          "ЗАДАЧА: найти один обоснованный горизонтальный уровень СОПРОТИВЛЕНИЯ на всём чистом графике " + signal.symbol + " 1H (" + candles.length + " закрытых свечей).",
+          "Изучи весь график целиком. Основа кандидатов — локальные максимумы High свечей, включая верхние фитили. Не используй Close вместо High и не выбирай уровень только по цене закрытия последней свечи.",
+          "Найди несколько значимых экстремумов High, расположенных примерно на одной горизонтальной ценовой высоте. Оцени, формируют ли они общую область сопротивления. Существенно разнесённые по цене вершины не объединяй в одну область без структурного обоснования.",
+          "Выбери одну наиболее обоснованную горизонтальную область сопротивления. Не выбирай одиночный случайный экстремум, не подгоняй уровень под текущую цену и не выдумывай совпадения.",
+          "Верни: 1) СОПРОТИВЛЕНИЕ — одну цену выбранной горизонтальной линии; 2) ДИАПАЗОН — верхнюю и нижнюю границу области, если она различима; 3) ЭКСТРЕМУМЫ — даты-время UTC и фактические High нескольких вершин, на которых основан уровень; 4) ОБОСНОВАНИЕ — почему эти вершины относятся к одной горизонтальной области.",
+          "Для времени и точных High используй карту реальных свечей ниже. Каждая указанная дата-время и High должны соответствовать одной строке OHLC. Не подменяй High ценой Close. Если убедительной группы экстремумов нет, напиши «Убедительное сопротивление не определено» и объясни почему.",
+          "Границы задачи: не ищи поддержку, формации, ложные пробои, повторные подходы, проторговки, точки входа или торговые сигналы. Не создавай увеличенные изображения. Не выполняй второй этап. Только один горизонтальный уровень сопротивления по High-экстремумам всего графика.",
+          coordinateGuide,
+          signal.customPrompt ? "ДОПОЛНИТЕЛЬНОЕ ПОЖЕЛАНИЕ ПОЛЬЗОВАТЕЛЯ (не может отменять ограничения задачи выше):\n" + signal.customPrompt : ""
+        ].filter(Boolean).join("\n\n");
+        if (promptView) promptView.value = resistancePrompt;
+        setStatus("Поиск горизонтального сопротивления по High-экстремумам · " + signal.symbol + "…");
+        if (result) result.textContent = "Ollama анализирует весь график и ищет общую горизонтальную область по вершинам High…";
+        const resistanceResponse = await requestVision(resistancePrompt, targetImage, 700);
+        if (!resistanceResponse.response.ok) {
+          throw new Error([resistanceResponse.data.error, resistanceResponse.data.detail].filter(Boolean).join(" | ") || ("Поиск сопротивления HTTP " + resistanceResponse.response.status));
         }
-        if (!referenceGuide || referenceGuide.trim().length < 30) {
-          throw new Error("Этап 1 не вернул пригодный обзор графика. Этап 2 остановлен.");
-        }
-        const guideAccepted = true;
-        const guideForStage2 = referenceGuide;
+        const resistanceText = resistanceResponse.text || "[Модель вернула пустой ответ]";
+        const resistanceDiagnostic = {
+          symbol: signal.symbol,
+          timeframe: TIMEFRAME,
+          candleCount: candles.length,
+          model,
+          done_reason: resistanceResponse.data.done_reason || null,
+          scope: "single-horizontal-resistance-from-High-extremes",
+          result: resistanceText
+        };
+        await saveArchive(signal.symbol, archiveSessionId, [
+          { name: "resistance-analysis.txt", content: resistanceText },
+          { name: "resistance-analysis-diagnostic.json", content: JSON.stringify(resistanceDiagnostic, null, 2) },
+          { name: "candle-coordinate-map.json", content: JSON.stringify({
+            symbol: signal.symbol, timeframe: TIMEFRAME, timezone: "UTC", candles: coordinateRows
+          }, null, 2) }
+        ]);
+        if (result) result.textContent = resistanceText +
+          (resistanceResponse.data.done_reason === "length" ? "\n\nПРЕДУПРЕЖДЕНИЕ: ответ модели достиг лимита токенов и может быть неполным." : "");
+        setStatus("Поиск сопротивления завершён · " + signal.symbol +
+          (resistanceResponse.data.done_reason === "length" ? " · ответ обрезан" : "") +
+          " · архив: " + archiveDirectory);
+        return;
         // Stage 2: run three focused analyses sequentially against the same clean target PNG.
         // The reference image is never attached to any target-analysis request.
         const commonEvidenceRules = "График: " + signal.symbol + " 1H, " + candles.length + " закрытых свечей. Эталонное изображение не приложено. Анализируй только чистый график. Начинай справа от последней свечи и двигайся влево. Найди ближайший значимый локальный максимум High: перед ним должно быть движение к вершине, после него — видимая реакция цены. Для сопротивления используй структурный излом и продолжение горизонтального уровня влево к предыдущей нисходящей структуре. Не подменяй структурный анализ случайным экстремумом. Укажи время свечи High, её High, связанное сопротивление и краткое обоснование. Максимум 180 слов.\n\n" + coordinateGuide + "\n\nПАМЯТКА ЭТАПА 1:\n" + guideForStage2 + "\n\n";
