@@ -2642,12 +2642,9 @@ async function loadDrawings() {
 // Automatic trendline calculations
 // ============================================================
 
-function findSwingPoints(sourceCandles) {
+function findSwingPoints(sourceCandles, left = AUTO_TREND_CONFIG.pivotLeft, right = AUTO_TREND_CONFIG.pivotRight) {
   const highs = [];
   const lows = [];
-
-  const left = AUTO_TREND_CONFIG.pivotLeft;
-  const right = AUTO_TREND_CONFIG.pivotRight;
 
   for (
     let i = left;
@@ -2710,67 +2707,67 @@ function buildPriceZones(points, side, currentPrice, options = {}) {
     (a, b) => a.price - b.price
   );
 
+  // Cluster only extrema whose complete price span remains inside
+  // the configured tolerance. This prevents chain-merging distant peaks.
   const clusters = [];
-
   sorted.forEach((point) => {
     let cluster = clusters.find((item) => {
-      const average = item.total / item.count;
-
-      const distance =
-        Math.abs(point.price - average) / average * 100;
-
-      return distance <=
-        SUPPORT_RESISTANCE_CONFIG.clusterPercent;
+      const candidateMin = Math.min(item.minPrice, point.price);
+      const candidateMax = Math.max(item.maxPrice, point.price);
+      const reference = (candidateMin + candidateMax) / 2;
+      return reference > 0 &&
+        (candidateMax - candidateMin) / reference * 100 <=
+          SUPPORT_RESISTANCE_CONFIG.clusterPercent;
     });
 
     if (!cluster) {
-      cluster = {
-        total: 0,
-        count: 0,
-        points: []
-      };
-
+      cluster = { total: 0, count: 0, minPrice: point.price, maxPrice: point.price, points: [] };
       clusters.push(cluster);
     }
-
     cluster.total += point.price;
     cluster.count++;
+    cluster.minPrice = Math.min(cluster.minPrice, point.price);
+    cluster.maxPrice = Math.max(cluster.maxPrice, point.price);
     cluster.points.push(point);
   });
 
   const zones = clusters
-    .filter((cluster) => (
-      cluster.count >= SUPPORT_RESISTANCE_CONFIG.minTouches
-    ))
+    .filter((cluster) => cluster.count >= SUPPORT_RESISTANCE_CONFIG.minTouches)
     .map((cluster) => {
       const center = cluster.total / cluster.count;
-
-      const halfWidth =
-        center *
-        SUPPORT_RESISTANCE_CONFIG.zoneHalfWidthPercent /
-        100;
-
+      const halfWidth = center * SUPPORT_RESISTANCE_CONFIG.zoneHalfWidthPercent / 100;
+      const indices = cluster.points.map(point => point.index).filter(Number.isFinite);
+      const firstIndex = indices.length ? Math.min(...indices) : null;
+      const lastIndex = indices.length ? Math.max(...indices) : null;
       return {
         center,
         lower: center - halfWidth,
         upper: center + halfWidth,
-        touches: cluster.count
+        touches: cluster.count,
+        firstIndex,
+        lastIndex,
+        timeSpan: firstIndex !== null && lastIndex !== null ? lastIndex - firstIndex : 0,
+        extrema: cluster.points.map(point => ({
+          index: point.index,
+          time: point.time,
+          price: point.price
+        }))
       };
     });
 
-  let filtered;
+  let filtered = filterByCurrent
+    ? zones.filter(zone => side === "support"
+        ? zone.center < currentPrice
+        : zone.center > currentPrice)
+    : zones;
 
-  if (!filterByCurrent) {
-    filtered = zones.sort((a, b) => a.center - b.center);
-  } else if (side === "support") {
-    filtered = zones
-      .filter((zone) => zone.center < currentPrice)
-      .sort((a, b) => b.center - a.center);
-  } else {
-    filtered = zones
-      .filter((zone) => zone.center > currentPrice)
-      .sort((a, b) => a.center - b.center);
-  }
+  // Prefer levels with more independent extrema; when touch counts match,
+  // prefer the level confirmed across a larger part of the chart history.
+  filtered = filtered.sort((a, b) =>
+    b.touches - a.touches ||
+    b.timeSpan - a.timeSpan ||
+    (side === "support" ? b.center - a.center : a.center - b.center)
+  );
 
   return filtered.slice(0, maxZones);
 }
@@ -2781,7 +2778,7 @@ window.calculateCryptoChartSupportResistance = function(sourceCandles,currentPri
   if(!Array.isArray(sourceCandles)||sourceCandles.length<20||!Number.isFinite(currentPrice)){
     return {supports:[],resistances:[]};
   }
-  const {highs,lows}=findSwingPoints(sourceCandles);
+  const {highs,lows}=findSwingPoints(sourceCandles,SUPPORT_RESISTANCE_CONFIG.pivotLeft,SUPPORT_RESISTANCE_CONFIG.pivotRight);
   const zoneOptions=options.allZones
     ?{filterByCurrent:false,maxZones:Infinity}
     :{};
@@ -2803,7 +2800,7 @@ function calculateSupportResistance() {
   const closedHourlyCandles = hourlyCandles.slice(0, -1);
 
   const { highs, lows } =
-    findSwingPoints(closedHourlyCandles);
+    findSwingPoints(closedHourlyCandles, SUPPORT_RESISTANCE_CONFIG.pivotLeft, SUPPORT_RESISTANCE_CONFIG.pivotRight);
 
   const currentPrice = candles[candles.length - 1].close;
 
