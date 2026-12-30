@@ -75,10 +75,14 @@ const AUTO_TREND_CONFIG = {
   pivotRight: 2,
 
   // Допустимое расстояние между экстремумами
-  // для объединения их в одну область
+  // внутри первичного кластера
   clusterPercent: 0.25,
 
-  // Ширина области относительно её центральной цены
+  // Объединение уже найденных близких уровней отображения.
+  // Полный ценовой разброс объединённой группы не превышает этот процент.
+  mergeNearbyLevelsPercent: 2.0,
+
+  // Ширина области относительно её центральной цены (оставлено для совместимости)
   zoneHalfWidthPercent: 0.12,
 
   // Минимальное количество касаний
@@ -2771,18 +2775,48 @@ function buildPriceZones(points, side, currentPrice, options = {}) {
     })
     .filter(Boolean);
 
-  let filtered = filterByCurrent
-    ? zones.filter(zone => side === "support"
+  // Merge nearby candidate levels for display. The full span of a merged
+  // group must stay within the configured percentage (no chain merging).
+  const mergeSorted = [...zones].sort((a, b) => a.center - b.center);
+  const mergedZones = [];
+  mergeSorted.forEach(zone => {
+    const last = mergedZones[mergedZones.length - 1];
+    if (last) {
+      const minPrice = Math.min(last.minPrice, zone.center);
+      const maxPrice = Math.max(last.maxPrice, zone.center);
+      const midpoint = (minPrice + maxPrice) / 2;
+      const spanPercent = midpoint > 0 ? (maxPrice - minPrice) / midpoint * 100 : Infinity;
+      if (spanPercent <= SUPPORT_RESISTANCE_CONFIG.mergeNearbyLevelsPercent) {
+        const combinedTouches = last.touches + zone.touches;
+        last.center = (last.center * last.touches + zone.center * zone.touches) / combinedTouches;
+        last.touches = combinedTouches;
+        last.minPrice = minPrice;
+        last.maxPrice = maxPrice;
+        last.isHistoricalExtreme = last.isHistoricalExtreme || zone.isHistoricalExtreme;
+        last.firstIndex = last.firstIndex === null ? zone.firstIndex
+          : zone.firstIndex === null ? last.firstIndex : Math.min(last.firstIndex, zone.firstIndex);
+        last.lastIndex = last.lastIndex === null ? zone.lastIndex
+          : zone.lastIndex === null ? last.lastIndex : Math.max(last.lastIndex, zone.lastIndex);
+        last.timeSpan = last.firstIndex !== null && last.lastIndex !== null
+          ? last.lastIndex - last.firstIndex : 0;
+        last.extrema.push(...zone.extrema);
+        return;
+      }
+    }
+    mergedZones.push({ ...zone, minPrice: zone.center, maxPrice: zone.center, extrema: [...zone.extrema] });
+  });
+
+  // Filter by current price, then number from the nearest level outward:
+  // R1/S1 are nearest; R2/S2 and R3/S3 are progressively farther away.
+  const filtered = filterByCurrent
+    ? mergedZones.filter(zone => side === "support"
         ? zone.center < currentPrice
         : zone.center > currentPrice)
-    : zones;
+    : mergedZones;
 
-  // Prefer levels with more independent extrema; when touch counts match,
-  // prefer the level confirmed across a larger part of the chart history.
-  filtered = filtered.sort((a, b) =>
-    b.touches - a.touches ||
-    b.timeSpan - a.timeSpan ||
-    (side === "support" ? b.center - a.center : a.center - b.center)
+  filtered.sort((a, b) => side === "support"
+    ? b.center - a.center
+    : a.center - b.center
   );
 
   return filtered.slice(0, maxZones);
