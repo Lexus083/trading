@@ -2703,6 +2703,25 @@ function findSwingPoints(
   return { highs, lows };
 }
 
+// Add the absolute high/low of the analyzed history independently
+// from local swing detection. A major crash/reversal wick must not be lost
+// merely because it is not a strict local pivot.
+function includeAbsoluteHistoricalExtremes(sourceCandles, highs, lows) {
+  if (!Array.isArray(sourceCandles) || !sourceCandles.length) return { highs, lows };
+  let highest = null;
+  let lowest = null;
+  sourceCandles.forEach((candle, index) => {
+    if (!Number.isFinite(candle.high) || !Number.isFinite(candle.low)) return;
+    if (!highest || candle.high > highest.price) highest = { index, time: candle.time, price: candle.high };
+    if (!lowest || candle.low < lowest.price) lowest = { index, time: candle.time, price: candle.low };
+  });
+  const resultHighs = [...highs];
+  const resultLows = [...lows];
+  if (highest && !resultHighs.some(point => point.index === highest.index)) resultHighs.push(highest);
+  if (lowest && !resultLows.some(point => point.index === lowest.index)) resultLows.push(lowest);
+  return { highs: resultHighs, lows: resultLows };
+}
+
 // ============================================================
 // Support / Resistance calculations from 1H candles
 // ============================================================
@@ -2837,7 +2856,8 @@ window.calculateCryptoChartSupportResistance = function(sourceCandles,currentPri
   if(!Array.isArray(sourceCandles)||sourceCandles.length<20||!Number.isFinite(currentPrice)){
     return {supports:[],resistances:[]};
   }
-  const {highs,lows}=findSwingPoints(sourceCandles,SUPPORT_RESISTANCE_CONFIG.pivotLeft,SUPPORT_RESISTANCE_CONFIG.pivotRight,{allowPlateau:true});
+  const swings = findSwingPoints(sourceCandles,SUPPORT_RESISTANCE_CONFIG.pivotLeft,SUPPORT_RESISTANCE_CONFIG.pivotRight,{allowPlateau:true});
+  const { highs, lows } = includeAbsoluteHistoricalExtremes(sourceCandles, swings.highs, swings.lows);
   const zoneOptions=options.allZones
     ?{filterByCurrent:false,maxZones:Infinity}
     :{};
@@ -2858,8 +2878,17 @@ function calculateSupportResistance() {
   // Последняя часовая свеча может быть незакрытой.
   const closedHourlyCandles = hourlyCandles.slice(0, -1);
 
-  const { highs, lows } =
-    findSwingPoints(closedHourlyCandles, SUPPORT_RESISTANCE_CONFIG.pivotLeft, SUPPORT_RESISTANCE_CONFIG.pivotRight, { allowPlateau: true });
+  const swings = findSwingPoints(
+    closedHourlyCandles,
+    SUPPORT_RESISTANCE_CONFIG.pivotLeft,
+    SUPPORT_RESISTANCE_CONFIG.pivotRight,
+    { allowPlateau: true }
+  );
+  const { highs, lows } = includeAbsoluteHistoricalExtremes(
+    closedHourlyCandles,
+    swings.highs,
+    swings.lows
+  );
 
   const currentPrice = candles[candles.length - 1].close;
 
