@@ -1478,7 +1478,7 @@
     const symbol=byId("ollamaManualSymbol")?.value || "BTCUSDT";
     const customPrompt=byId("ollamaVisionPrompt")?.value.trim() || "";
     if (!customPrompt) { setStatus("Введите промт для анализа."); return; }
-    window.dispatchEvent(new CustomEvent("cryptochart:ollama-confirmed-entry", { detail:{ symbol, model:MODEL, manualRun:true, customPrompt, signalTime:"manual-"+Date.now(), candles:[] } }));
+    window.dispatchEvent(new CustomEvent("cryptochart:ollama-confirmed-entry", { detail:{ symbol, model:MODEL, manualRun:true, quickVisionTest:true, customPrompt, signalTime:"manual-"+Date.now(), candles:[] } }));
   });
   byId("ollamaPromptReset")?.addEventListener("click", () => {
     const field=byId("ollamaVisionPrompt");
