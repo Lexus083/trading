@@ -761,7 +761,7 @@
         };
 
         const targetImage = png.slice(png.indexOf(",") + 1);
-        const reference = referenceImages[0] || null;
+        const reference = null; // В ИИшнице этап 1 анализирует сам выбранный график; внешний эталон не обязателен.
         const coordinateRows = candles.map((candle, index) => ({
           index: index + 1,
           time: candle.time,
@@ -778,28 +778,21 @@
         let referenceGuide = "";
         let stage1 = null;
 
-        // Stage 1: teach the model the visual appearance from the annotated reference alone.
-        // The target chart is deliberately NOT attached to this request.
-        if (reference) {
-          const stage1Prompt = "ЭТАП 1 ИЗ 2 — ИЗУЧЕНИЕ ЭТАЛОНА ПОИСКА ГОРИЗОНТАЛЬНОГО УРОВНЯ. Перед тобой только размеченный эталонный график. Изучи, какие признаки структуры цены указывают на значимый горизонтальный уровень. Определи связь структурного излома, горизонтальной ценовой области и предыдущего движения. Не копируй цены, даты, тикер или расположение уровня из эталона. Не изучай ложные пробои, повторные визиты, отходы, проторговки или торговые сигналы. Верни краткую переносимую памятку: признаки значимого уровня; отличие от случайного локального экстремума; признаки, недостаточные для выбора уровня. Не выдумывай то, чего нельзя установить по эталону. До 140 слов, русский язык.";
-          if (promptView) promptView.textContent = "Модель: " + model + "\nЭтап 1/2 · изучение эталона отдельно\nЭталон: " + reference.name + "\nТекущий график на этом этапе НЕ передаётся.\n\n" + stage1Prompt;
-          setStatus("Этап 1/2 · изучение визуального эталона " + reference.name + "…");
-          stage1 = await requestVision(stage1Prompt, reference.base64, 300);
-          referenceGuide = stage1.text;
-          if (!stage1.response.ok) {
-            throw new Error([stage1.data.error, stage1.data.detail].filter(Boolean).join(" | ") || ("Этап 1 HTTP " + stage1.response.status));
-          }
-          if (!referenceGuide) throw new Error("Этап 1 не вернул текстовое описание эталона.");
+        // Stage 1: scan the full clean target chart and identify candidate regions.
+        // No annotated reference is required; this is the user's agreed two-stage visual workflow.
+        const stage1Prompt = "ЭТАП 1/2 — ОБЗОР ВСЕГО ГРАФИКА. Перед тобой чистый график " + signal.symbol + " 1H из " + candles.length + " закрытых свечей. Изучи весь график целиком, не пытайся сразу подробно подтверждать формации. Найди до 5 областей, где потенциально могут находиться значимые горизонтальные уровни, повторные подходы, ложные пробои, импульс с последующей остановкой или проторговка. Для каждой области укажи приблизительный диапазон индексов свечей (от № до №), примерное время UTC, ценовой диапазон и видимую причину, почему участок заслуживает увеличенного изучения. Индексы отсчитываются слева направо от №1 до №" + candles.length + ". Не выдумывай точные OHLC и не объявляй формацию подтверждённой. Если кандидатов нет — прямо скажи. Ответ структурированный, до 250 слов.";
+        if (promptView) promptView.textContent = "Модель: " + model + "\nЭтап 1/2 · обзор всего графика " + signal.symbol + "\nПередаётся чистый график целиком; ищем области для увеличенного изучения.\n\n" + stage1Prompt;
+        setStatus("Этап 1/2 · обзор всего графика " + signal.symbol + "…");
+        stage1 = await requestVision(stage1Prompt, targetImage, 700);
+        referenceGuide = stage1.text;
+        if (!stage1.response.ok) {
+          throw new Error([stage1.data.error, stage1.data.detail].filter(Boolean).join(" | ") || ("Этап 1 HTTP " + stage1.response.status));
         }
-        const guideValidationIssues = [];
-        if (/\d/.test(referenceGuide)) guideValidationIssues.push("numeric detail");
-        if (/(?:0[.,]\d+|\d+(?:[.,]\d+)?\s*%)/.test(referenceGuide)) guideValidationIssues.push("price or percentage");
-        if (/(?:слева|справа|вверху|внизу|зел[её]н|красн|син|стрелк|рамк)/i.test(referenceGuide)) guideValidationIssues.push("image-layout or annotation reference");
-        const guideAccepted = Boolean(reference && referenceGuide && guideValidationIssues.length === 0);
-        const guideForStage2 = guideAccepted
-          ? referenceGuide
-          : "ПАМЯТКА ЭТАПА 1 ОТКЛОНЕНА АВТОПРОВЕРКОЙ: она содержит конкретные детали изображения вместо абстрактных правил. Не используй её. Руководствуйся только формальными определениями CryptoChart ниже.";
-        if (!guideAccepted) throw new Error(reference ? "Этап 1 обучения не прошёл проверку. Этап 2 остановлен." : "Этап 1 не выполнен: подходящий эталон не найден. Этап 2 не запускается.");
+        if (!referenceGuide || referenceGuide.trim().length < 30) {
+          throw new Error("Этап 1 не вернул пригодный обзор графика. Этап 2 остановлен.");
+        }
+        const guideAccepted = true;
+        const guideForStage2 = referenceGuide;
         // Stage 2: run three focused analyses sequentially against the same clean target PNG.
         // The reference image is never attached to any target-analysis request.
         const commonEvidenceRules = "График: " + signal.symbol + " 1H, " + candles.length + " закрытых свечей. Эталонное изображение не приложено. Анализируй только чистый график. Начинай справа от последней свечи и двигайся влево. Найди ближайший значимый локальный максимум High: перед ним должно быть движение к вершине, после него — видимая реакция цены. Для сопротивления используй структурный излом и продолжение горизонтального уровня влево к предыдущей нисходящей структуре. Не подменяй структурный анализ случайным экстремумом. Укажи время свечи High, её High, связанное сопротивление и краткое обоснование. Максимум 180 слов.\n\n" + coordinateGuide + "\n\nПАМЯТКА ЭТАПА 1:\n" + guideForStage2 + "\n\n";
@@ -888,7 +881,7 @@
             "\n\nУРОВЕНЬ НЕ ПРИНЯТ:\n" + levelSelectionIssues.map((x, i) => (i + 1) + ". " + x).join("\n") +
             "\nФаза B не запускалась: нельзя искать визиты без принятого единственного уровня.";
           const failureFiles = [
-            { name: "stage1-reference-guide.txt", content: referenceGuide },
+            { name: "stage1-full-chart-overview.txt", content: referenceGuide },
             { name: "level-selection.txt", content: levelSelection.text || "[empty response]" },
             { name: "level-selection-diagnostic.json", content: JSON.stringify({
               symbol: signal.symbol, model, done_reason: levelSelection.data.done_reason,
@@ -1005,13 +998,13 @@
             ohlcRange: { min: minChartPrice, max: maxChartPrice }
           }, null, 2) },
           { name: "stage2-repeated-approaches.txt", content: stage2Results[0]?.response.text || "[empty response]" },
-          { name: "stage1-reference-diagnostic.json", content: JSON.stringify(stage1 ? diagnostics("reference-study", stage1, "reference-only") : { stage: "reference-study", skipped: true, reason: "matching reference not found" }, null, 2) },
+          { name: "stage1-full-chart-overview-diagnostic.json", content: JSON.stringify(stage1 ? diagnostics("full-chart-overview", stage1, "clean-target-full-chart") : { stage: "reference-study", skipped: true, reason: "matching reference not found" }, null, 2) },
           { name: "stage2-repeated-approaches-diagnostic.json", content: JSON.stringify(diagnostics("repeated-approaches", stage2Results[0].response, "clean-target-only", stage2Results[0].lengthRetry ? Math.max(stage2Results[0].task.limit + 500, 1200) : stage2Results[0].task.limit, stage2Results[0].lengthRetry), null, 2) },
           { name: "quick-test.json", content: JSON.stringify({
             model, symbol: signal.symbol, candleCount: candles.length,
-            method: "reference-study-then-one-level-selection-then-visit-sequence-analysis",
+            method: "full-chart-overview-then-focused-evidence-analysis",
             analysisTasks: stage2Results.map(({task,response,lengthRetry}) => ({ key: task.key, title: task.title, responseLength: response.text.length, done: response.data.done ?? null, done_reason: response.data.done_reason ?? null, lengthRetry: Boolean(lengthRetry), complete: response.data.done_reason !== "length" })),
-            referenceCount: reference ? 1 : 0, referenceFiles: reference ? [reference.name] : [],
+            referenceCount: 0, referenceFiles: [],
             stage1ResponseLength: referenceGuide.length, stage1GuideAccepted: guideAccepted, stage1GuideValidationIssues: guideValidationIssues, stage2ResponseLength: quickText.length,
             stage2TaskCount: stage2Results.length,
             levelSelection: { selectedLevel, selectedSide, done_reason: levelSelection.data.done_reason, responseLength: levelSelection.text.length, issues: levelSelectionIssues },
