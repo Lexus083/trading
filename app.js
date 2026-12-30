@@ -5384,7 +5384,7 @@ async function handleChartClick(param) {
   }
 
   function setMainTab(tab) {
-    activeMainTab = ["alerts", "volume500", "formations", "entries", "pumpHistory", "statistics"].includes(tab)
+    activeMainTab = ["alerts", "volume500", "formations", "entries", "aiWorkshop", "pumpHistory", "statistics"].includes(tab)
       ? tab
       : "chart";
 
@@ -5408,6 +5408,8 @@ async function handleChartClick(param) {
       "hidden",
       activeMainTab !== "entries"
     );
+    $("ollamaVisionWorkspace")?.classList.toggle("hidden", activeMainTab !== "aiWorkshop");
+    if (activeMainTab === "aiWorkshop") window.dispatchEvent(new CustomEvent("cryptochart:ai-workshop-opened"));
     $("pumpHistoryWorkspace")?.classList.toggle(
       "hidden",
       activeMainTab !== "pumpHistory"
