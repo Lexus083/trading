@@ -1466,26 +1466,7 @@
   }
 
   window.addEventListener("cryptochart:ollama-confirmed-entry", event => {
-    function syncManualSymbols() {
-    const target = byId("ollamaManualSymbol"), source = byId("symbolSelect");
-    if (!target || !source) return;
-    const selected = target.value;
-    target.replaceChildren(...Array.from(source.options, option => { const copy=document.createElement("option"); copy.value=option.value; copy.textContent=option.textContent; return copy; }));
-    target.value = Array.from(target.options).some(option => option.value===selected) ? selected : (source.value || target.options[0]?.value || "BTCUSDT");
-  }
-  window.addEventListener("cryptochart:ai-workshop-opened", syncManualSymbols);
-  byId("ollamaManualRun")?.addEventListener("click", () => {
-    const symbol=byId("ollamaManualSymbol")?.value || "BTCUSDT";
-    const customPrompt=byId("ollamaVisionPrompt")?.value.trim() || "";
-    if (!customPrompt) { setStatus("Введите промт для анализа."); return; }
-    window.dispatchEvent(new CustomEvent("cryptochart:ollama-confirmed-entry", { detail:{ symbol, model:MODEL, manualRun:true, quickVisionTest:true, customPrompt, signalTime:"manual-"+Date.now(), candles:[] } }));
-  });
-  byId("ollamaPromptReset")?.addEventListener("click", () => {
-    const field=byId("ollamaVisionPrompt");
-    if(field) field.value="Проанализируй выбранный актив на таймфрейме 1H. Найди одну наиболее значимую горизонтальную область по структурным реакциям цены. Затем исследуй повторные визиты к выбранному уровню. Один непрерывный эпизод взаимодействия с зоной — один визит. Новый самостоятельный подход засчитывай только после отдельного движения цены от области уровня или формирования самостоятельной локальной структуры, а затем разворота и возвращения к той же области. Не используй фиксированный процент отхода и обязательное число свечей. Для каждого визита и отхода указывай точные дату-время UTC и фактические OHLC-экстремумы. Не выдумывай данные. Если доказательств недостаточно, так и напиши. Логика симметрична для сопротивления и поддержки.";
-  });
-
-  if (location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
+    if (location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
       setStatus("Ollama доступна только при локальном запуске CryptoChart.");
       return;
     }
@@ -1502,7 +1483,55 @@
     void processSignal(signal);
   });
 
+  function syncManualSymbols() {
+    const target = byId("ollamaManualSymbol");
+    const source = byId("symbolSelect");
+    if (!target || !source) return;
+    const selected = target.value;
+    const options = Array.from(source.options).map(option => {
+      const copy = document.createElement("option");
+      copy.value = option.value;
+      copy.textContent = option.textContent;
+      return copy;
+    });
+    target.replaceChildren(...options);
+    target.value = Array.from(target.options).some(option => option.value === selected)
+      ? selected
+      : (source.value || target.options[0]?.value || "BTCUSDT");
+  }
 
+  window.addEventListener("cryptochart:ai-workshop-opened", syncManualSymbols);
+  const symbolSource = byId("symbolSelect");
+  if (symbolSource && typeof MutationObserver === "function") {
+    const symbolObserver = new MutationObserver(syncManualSymbols);
+    symbolObserver.observe(symbolSource, { childList: true });
+  }
+  syncManualSymbols();
+
+  byId("ollamaManualRun")?.addEventListener("click", () => {
+    const symbol = byId("ollamaManualSymbol")?.value || "BTCUSDT";
+    const customPrompt = byId("ollamaVisionPrompt")?.value.trim() || "";
+    if (!customPrompt) {
+      setStatus("Введите промт для анализа.");
+      return;
+    }
+    window.dispatchEvent(new CustomEvent("cryptochart:ollama-confirmed-entry", {
+      detail: {
+        symbol,
+        model: MODEL,
+        manualRun: true,
+        quickVisionTest: true,
+        customPrompt,
+        signalTime: "manual-" + Date.now(),
+        candles: []
+      }
+    }));
+  });
+
+  byId("ollamaPromptReset")?.addEventListener("click", () => {
+    const field = byId("ollamaVisionPrompt");
+    if (field) field.value = "Проанализируй выбранный актив на таймфрейме 1H. Найди одну наиболее значимую горизонтальную область по структурным реакциям цены. Затем исследуй повторные визиты к выбранному уровню. Один непрерывный эпизод взаимодействия с зоной — один визит. Новый самостоятельный подход засчитывай только после отдельного движения цены от области уровня или формирования самостоятельной локальной структуры, а затем разворота и возвращения к той же области. Не используй фиксированный процент отхода и обязательное число свечей. Для каждого визита и отхода указывай точные дату-время UTC и фактические OHLC-экстремумы. Не выдумывай данные. Если доказательств недостаточно, так и напиши. Логика симметрична для сопротивления и поддержки.";
+  });
 
   if (location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
     setStatus("Локальная Ollama не подключена: открой CryptoChart через node dev-server.cjs.");
