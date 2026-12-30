@@ -743,12 +743,25 @@ function detectMultipleApproach1H(source){
    }
   }
   for(const group of groups){
-   // Несколько соседних экстремумов одной волны — один подход.
+   // Новый подход отделяется от предыдущего не процентом и не фиксированным
+   // числом свечей, а самостоятельной структурой движения от уровня и возврата.
+   // Для сопротивления ищем локальный минимум вдали от уровня; для поддержки —
+   // локальный максимум. Две контактные swing-точки без такой структуры
+   // остаются одним подходом, даже если между ними прошло много свечей.
    const ordered=group.items.sort((a,b)=>a.index-b.index);
+   const awayPivots=[];
+   for(let i=2;i<w.length-2;i++){
+    const b=w[i];
+    const awayPivot=side==="Сопротивление"
+     ?b.l<w[i-1].l&&b.l<=w[i-2].l&&b.l<=w[i+1].l&&b.l<w[i+2].l&&b.c<group.level
+     :b.h>w[i-1].h&&b.h>=w[i-2].h&&b.h>=w[i+1].h&&b.h>w[i+2].h&&b.c>group.level;
+    if(awayPivot)awayPivots.push({index:i,price:side==="Сопротивление"?b.l:b.h});
+   }
    const touches=[];
    for(const p of ordered){
     const last=touches[touches.length-1];
-    if(last&&p.index-last.end<=5){
+    const hasIndependentMove=!!last&&awayPivots.some(q=>q.index>last.end&&q.index<p.index);
+    if(last&&!hasIndependentMove){
      last.end=p.index;last.items.push(p);
      const vals=last.items.map(x=>x.price).sort((a,b)=>a-b);
      last.price=vals[Math.floor(vals.length/2)];
