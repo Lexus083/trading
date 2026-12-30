@@ -2699,9 +2699,11 @@ function buildPriceZones(points, side, currentPrice, options = {}) {
     return [];
   }
   const filterByCurrent = options.filterByCurrent !== false;
-  const maxZones = Number.isFinite(options.maxZones)
-    ? Math.max(0, options.maxZones)
-    : SUPPORT_RESISTANCE_CONFIG.maxZonesPerSide;
+  const maxZones = options.maxZones === Infinity
+    ? Infinity
+    : Number.isFinite(options.maxZones)
+      ? Math.max(0, options.maxZones)
+      : SUPPORT_RESISTANCE_CONFIG.maxZonesPerSide;
 
   const sorted = [...points].sort(
     (a, b) => a.price - b.price
