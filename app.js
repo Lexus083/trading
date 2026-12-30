@@ -5480,6 +5480,23 @@ async function handleChartClick(param) {
       ? tab
       : "chart";
 
+    // Keep exactly one main workspace visible. Inline display is intentional:
+    // it prevents stale/overridden CSS from leaving inactive panels at page bottom.
+    const workspaceVisibility = [
+      ["chartWorkspace", activeMainTab === "chart"],
+      ["alertsWorkspace", activeMainTab === "alerts"],
+      ["volumeWorkspace", isVolumeTab()],
+      ["formationsWorkspace", activeMainTab === "formations"],
+      ["entriesWorkspace", activeMainTab === "entries"],
+      ["ollamaVisionWorkspace", activeMainTab === "aiWorkshop"],
+      ["pumpHistoryWorkspace", activeMainTab === "pumpHistory"],
+      ["statisticsWorkspace", activeMainTab === "statistics"]
+    ];
+    workspaceVisibility.forEach(([id, visible]) => {
+      const workspace = $(id);
+      if (workspace) workspace.style.display = visible ? "" : "none";
+    });
+
     $("chartWorkspace")?.classList.toggle(
       "hidden",
       activeMainTab !== "chart"
