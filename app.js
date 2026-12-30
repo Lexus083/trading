@@ -70,6 +70,7 @@ const AUTO_TREND_CONFIG = {
   enabled: true,
 
   sourceInterval: "1h",
+  historyLimit: 1000,
 
   pivotLeft: 2,
   pivotRight: 2,
@@ -1559,7 +1560,7 @@ async function loadHourlyCandles() {
   try {
     const query =
       `/fapi/v1/klines?symbol=${encodeURIComponent(symbolAtRequest)}` +
-      `&interval=1h&limit=1000`;
+      `&interval=1h&limit=${SUPPORT_RESISTANCE_CONFIG.historyLimit}`;
 
     const data = await binanceRequest(query);
 
@@ -2646,49 +2647,57 @@ async function loadDrawings() {
 // Automatic trendline calculations
 // ============================================================
 
-function findSwingPoints(sourceCandles, left = AUTO_TREND_CONFIG.pivotLeft, right = AUTO_TREND_CONFIG.pivotRight) {
+function findSwingPoints(
+  sourceCandles,
+  left = AUTO_TREND_CONFIG.pivotLeft,
+  right = AUTO_TREND_CONFIG.pivotRight,
+  options = {}
+) {
   const highs = [];
   const lows = [];
+  const allowPlateau = options.allowPlateau === true;
 
-  for (
-    let i = left;
-    i < sourceCandles.length - right;
-    i++
-  ) {
+  for (let i = left; i < sourceCandles.length - right; i++) {
     const current = sourceCandles[i];
-
+    const from = i - left;
+    const to = i + right;
     let isHigh = true;
     let isLow = true;
+    let hasLowerHighNeighbor = false;
+    let hasHigherLowNeighbor = false;
+    const equalHighIndices = [];
+    const equalLowIndices = [];
 
-    for (let j = i - left; j <= i + right; j++) {
+    for (let j = from; j <= to; j++) {
       if (j === i) continue;
+      const neighbor = sourceCandles[j];
 
-      if (sourceCandles[j].high >= current.high) {
-        isHigh = false;
-      }
+      if (neighbor.high > current.high) isHigh = false;
+      if (neighbor.high < current.high) hasLowerHighNeighbor = true;
+      if (neighbor.high === current.high) equalHighIndices.push(j);
 
-      if (sourceCandles[j].low <= current.low) {
-        isLow = false;
-      }
-
-      if (!isHigh && !isLow) break;
+      if (neighbor.low < current.low) isLow = false;
+      if (neighbor.low > current.low) hasHigherLowNeighbor = true;
+      if (neighbor.low === current.low) equalLowIndices.push(j);
     }
 
-    if (isHigh) {
-      highs.push({
-        index: i,
-        time: current.time,
-        price: current.high
-      });
+    if (allowPlateau) {
+      // Equal-height/equal-low plateaus produce one central swing point,
+      // rather than losing the whole extremum because adjacent candles tie.
+      const highPlateau = [i, ...equalHighIndices].sort((a, b) => a - b);
+      const lowPlateau = [i, ...equalLowIndices].sort((a, b) => a - b);
+      const isPlateauHighCenter = highPlateau[Math.floor(highPlateau.length / 2)] === i;
+      const isPlateauLowCenter = lowPlateau[Math.floor(lowPlateau.length / 2)] === i;
+      isHigh = isHigh && hasLowerHighNeighbor && isPlateauHighCenter;
+      isLow = isLow && hasHigherLowNeighbor && isPlateauLowCenter;
+    } else {
+      // Preserve the original strict-pivot behavior for trendline detection.
+      isHigh = isHigh && equalHighIndices.length === 0;
+      isLow = isLow && equalLowIndices.length === 0;
     }
 
-    if (isLow) {
-      lows.push({
-        index: i,
-        time: current.time,
-        price: current.low
-      });
-    }
+    if (isHigh) highs.push({ index: i, time: current.time, price: current.high });
+    if (isLow) lows.push({ index: i, time: current.time, price: current.low });
   }
 
   return { highs, lows };
@@ -2828,7 +2837,7 @@ window.calculateCryptoChartSupportResistance = function(sourceCandles,currentPri
   if(!Array.isArray(sourceCandles)||sourceCandles.length<20||!Number.isFinite(currentPrice)){
     return {supports:[],resistances:[]};
   }
-  const {highs,lows}=findSwingPoints(sourceCandles,SUPPORT_RESISTANCE_CONFIG.pivotLeft,SUPPORT_RESISTANCE_CONFIG.pivotRight);
+  const {highs,lows}=findSwingPoints(sourceCandles,SUPPORT_RESISTANCE_CONFIG.pivotLeft,SUPPORT_RESISTANCE_CONFIG.pivotRight,{allowPlateau:true});
   const zoneOptions=options.allZones
     ?{filterByCurrent:false,maxZones:Infinity}
     :{};
@@ -2850,7 +2859,7 @@ function calculateSupportResistance() {
   const closedHourlyCandles = hourlyCandles.slice(0, -1);
 
   const { highs, lows } =
-    findSwingPoints(closedHourlyCandles, SUPPORT_RESISTANCE_CONFIG.pivotLeft, SUPPORT_RESISTANCE_CONFIG.pivotRight);
+    findSwingPoints(closedHourlyCandles, SUPPORT_RESISTANCE_CONFIG.pivotLeft, SUPPORT_RESISTANCE_CONFIG.pivotRight, { allowPlateau: true });
 
   const currentPrice = candles[candles.length - 1].close;
 
