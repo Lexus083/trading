@@ -1510,6 +1510,12 @@
     syncManualSymbols(event.detail?.symbols);
   });
   window.addEventListener("cryptochart:ai-workshop-opened", () => syncManualSymbols());
+  const sourceSelect = byId("symbolSelect");
+  if (sourceSelect && typeof MutationObserver === "function") {
+    const symbolObserver = new MutationObserver(() => syncManualSymbols());
+    symbolObserver.observe(sourceSelect, { childList: true });
+    sourceSelect.addEventListener("change", () => syncManualSymbols());
+  }
   syncManualSymbols();
 
   document.addEventListener("click", event => {
