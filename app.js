@@ -2790,7 +2790,7 @@ function buildPriceZones(points, side, currentPrice, options = {}) {
         lower: center,
         upper: center,
         touches: cluster.count,
-        isHistoricalExtreme: isGlobalExtreme && cluster.count === 1,
+        isHistoricalExtreme: isGlobalExtreme,
         firstIndex,
         lastIndex,
         timeSpan: firstIndex !== null && lastIndex !== null ? lastIndex - firstIndex : 0,
@@ -2847,7 +2847,24 @@ function buildPriceZones(points, side, currentPrice, options = {}) {
     : a.center - b.center
   );
 
-  return filtered.slice(0, maxZones);
+  if (maxZones === Infinity || filtered.length <= maxZones) {
+    return filtered;
+  }
+
+  const selected = filtered.slice(0, maxZones);
+  // Keep the absolute historical extreme visible even when it is farther
+  // away than the nearest-level display limit. Replace the farthest regular
+  // level, preserving the nearest levels and the historical extreme.
+  const historicalExtreme = filtered.find(zone => zone.isHistoricalExtreme);
+  if (historicalExtreme && !selected.includes(historicalExtreme) && selected.length) {
+    selected[selected.length - 1] = historicalExtreme;
+    selected.sort((a, b) => side === "support"
+      ? b.center - a.center
+      : a.center - b.center
+    );
+  }
+
+  return selected;
 }
 
 // Shared S/R calculator used by the chart and entry scanner.
