@@ -874,8 +874,6 @@
         if (!Number.isInteger(reportedHighIndex) || reportedHighIndex < 1 || reportedHighIndex > candles.length) levelSelectionIssues.push("Не указан корректный индекс свечи High.");
         if (Number.isInteger(reportedHighIndex) && matchedHighIndex >= 0 && reportedHighIndex !== matchedHighIndex + 1) levelSelectionIssues.push("Индекс, время и цена High относятся к разным свечам.");
         if (matchedHighCandle && Number.isFinite(reportedHigh) && Math.abs(matchedHighCandle.high - reportedHigh) > highPriceTolerance) levelSelectionIssues.push("Цена High модели не совпадает с High реальной свечи: модель " + reportedHigh + ", OHLC " + matchedHighCandle.high + ".");
-        if (matchedHighCandle && !hasTwoFollowingCandles) levelSelectionIssues.push("После выбранной свечи нет двух закрытых свечей для подтверждения завершённой вершины.");
-        if (matchedHighCandle && hasTwoFollowingCandles && !isConfirmedLocalHigh) levelSelectionIssues.push("OHLC не подтверждает локальную вершину по двум свечам слева и двум справа.");
         if (!(selectedLevel > 0)) levelSelectionIssues.push("Не получена одна числовая цена уровня.");
         if (Number.isFinite(selectedLevel) && (selectedLevel < minChartPrice || selectedLevel > maxChartPrice)) {
           levelSelectionIssues.push("Уровень находится за пределами фактического диапазона OHLC графика.");
