@@ -65,6 +65,7 @@
       <button class="main-tab" data-main-tab="volume500" type="button">Рост объёма &gt;500%</button>
       <button class="main-tab" data-main-tab="formations" type="button">Формации</button>
       <button class="main-tab" data-main-tab="entries" type="button">Точки входа</button>
+      <button class="main-tab" data-main-tab="aiWorkshop" type="button">ИИшница</button>
       <button class="main-tab" data-main-tab="pumpHistory" type="button">Исторические пампы</button>
       <button class="main-tab" data-main-tab="statistics" type="button">Статистика</button>
     </nav>
@@ -294,42 +295,6 @@
         <span id="entriesCount">Кандидатов: 0</span>
         <span>Уровни 1H · трендовые 15m · глобальный контекст D · закрытые свечи</span>
       </div>
-    <section id="ollamaVisionWorkspace" class="ollama-vision-workspace">
-      <div class="entries-heading">
-        <div>
-          <h2>Визуальный анализ Ollama</h2>
-          <span id="ollamaVisionStatus">Ожидание подтверждённой точки входа · локальный режим</span>
-        </div>
-        <span id="ollamaVisionModel" class="ollama-vision-model">Модель не выбрана</span>
-      </div>
-      <div class="ollama-vision-meta" id="ollamaVisionMeta">Будут отправляться только точки со статусом «Вход подтверждён». Для анализа используется отдельный чистый график 1H без объёма и разметки CryptoChart.</div>
-      <div class="ollama-vision-preview-wrap">
-        <div class="ollama-vision-preview-heading">
-          <strong>Точное изображение, переданное Ollama</strong>
-          <a id="ollamaVisionOpenImage" class="ollama-vision-open hidden" target="_blank" rel="noopener">Открыть PNG</a>
-        </div>
-        <div id="ollamaVisionPreview" class="ollama-vision-preview">
-          <span>Здесь появится PNG, отправленный модели.</span>
-        </div>
-      </div>
-      <div class="ollama-vision-result-wrap">
-        <strong>Промт, отправленный модели</strong>
-        <pre id="ollamaVisionPrompt">Здесь будет показан точный текст инструкции, отправленной Ollama.</pre>
-      </div>
-      <div class="ollama-vision-result-wrap">
-        <strong>Ответ модели и техническая проверка</strong>
-        <pre id="ollamaVisionResult">Ожидание первого подтверждённого сигнала.</pre>
-      </div>
-      <div class="ollama-vision-findings-wrap">
-        <div class="ollama-vision-findings-heading">
-          <strong>Что Ollama нашла на графике</strong>
-          <span>Зелёная рамка — структура прошла формальную проверку. Жёлтая пунктирная — требует ручной проверки.</span>
-        </div>
-        <div id="ollamaVisionFindings" class="ollama-vision-findings">
-          <p class="ollama-finding-muted">После анализа здесь появится общий график с выбранными участками и увеличенные фрагменты с отметками найденных формаций.</p>
-        </div>
-      </div>
-    </section>
       <div class="entries-table-wrap">
         <table class="entries-table">
           <thead><tr><th>Актив</th><th>Направление</th><th>Стадия</th><th>Формация</th><th>Контекст D</th><th>Контекст 1H</th><th>Цена входа</th><th>Сила уровня</th><th>Запас хода: мин. / сред. / макс.</th><th>Риск до защиты</th><th>Оценка</th><th>Подтверждение</th></tr></thead>
@@ -342,6 +307,39 @@
 
 
 
+
+    <section id="ollamaVisionWorkspace" class="ollama-vision-workspace hidden">
+      <div class="entries-heading">
+        <div><h2>ИИшница · визуальный анализ</h2><span id="ollamaVisionStatus">Выберите актив и задайте промт для анализа</span></div>
+        <span id="ollamaVisionModel" class="ollama-vision-model">Модель: gemma3:4b</span>
+      </div>
+      <div class="ollama-vision-meta" id="ollamaVisionMeta">Локальный анализ через Ollama. Модели передаётся чистый график 1H: свечи и время, без объёма и разметки CryptoChart.</div>
+      <div class="ai-workshop-controls">
+        <label for="ollamaManualSymbol">Актив</label>
+        <select id="ollamaManualSymbol"><option value="BTCUSDT">BTCUSDT</option></select>
+        <button id="ollamaManualRun" class="primary-button" type="button">Запустить анализ</button>
+      </div>
+      <div class="ollama-vision-preview-wrap">
+        <div class="ollama-vision-preview-heading"><strong>График, переданный Ollama</strong><a id="ollamaVisionOpenImage" class="ollama-vision-open hidden" target="_blank" rel="noopener">Открыть PNG</a></div>
+        <div id="ollamaVisionPreview" class="ollama-vision-preview"><span>После запуска здесь появится точное изображение, переданное модели.</span></div>
+      </div>
+      <div class="ollama-vision-result-wrap">
+        <label for="ollamaVisionPrompt"><strong>Промт для Ollama · можно редактировать</strong></label>
+        <textarea id="ollamaVisionPrompt" rows="12" spellcheck="false">Проанализируй выбранный актив на таймфрейме 1H. Найди одну наиболее значимую горизонтальную область по структурным реакциям цены. Затем исследуй повторные визиты к выбранному уровню.
+
+Один непрерывный эпизод взаимодействия с зоной — один визит. Соседние свечи, фитили, проколы и колебания одного эпизода не разделяй.
+
+Новый самостоятельный подход засчитывай только после отдельного движения цены от области уровня или формирования самостоятельной локальной структуры, а затем разворота и возвращения к той же области. Не используй фиксированный процент отхода и обязательное число свечей.
+
+Для каждого визита и отхода указывай точные дату-время UTC и фактические OHLC-экстремумы. Не выдумывай данные. Если доказательств недостаточно, так и напиши. Логика должна быть симметричной для сопротивления и поддержки.</textarea>
+        <div class="ai-workshop-actions"><span class="ollama-vision-hint">Редактируемый промт добавляется к правилам проверки CryptoChart.</span><button id="ollamaPromptReset" class="secondary-button" type="button">Вернуть стандартный промт</button></div>
+      </div>
+      <div class="ollama-vision-result-wrap"><strong>Ответ модели и техническая проверка</strong><pre id="ollamaVisionResult">Ожидание запуска анализа.</pre></div>
+      <div class="ollama-vision-findings-wrap">
+        <div class="ollama-vision-findings-heading"><strong>Что Ollama нашла на графике</strong><span>Зелёная рамка — структура прошла формальную проверку. Жёлтая пунктирная — требует ручной проверки.</span></div>
+        <div id="ollamaVisionFindings" class="ollama-vision-findings"><p class="ollama-finding-muted">Здесь появятся найденные участки и увеличенные фрагменты.</p></div>
+      </div>
+    </section>
 
     <section id="statisticsWorkspace" class="statistics-workspace hidden">
       <div class="statistics-heading">
