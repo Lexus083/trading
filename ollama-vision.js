@@ -1483,38 +1483,46 @@
     void processSignal(signal);
   });
 
-  function syncManualSymbols() {
+  function syncManualSymbols(symbolList) {
     const target = byId("ollamaManualSymbol");
+    if (!target) return;
     const source = byId("symbolSelect");
-    if (!target || !source) return;
+    const values = Array.isArray(symbolList) && symbolList.length
+      ? symbolList
+      : source
+        ? Array.from(source.options, option => option.value)
+        : [];
+    if (!values.length) return;
     const selected = target.value;
-    const options = Array.from(source.options).map(option => {
-      const copy = document.createElement("option");
-      copy.value = option.value;
-      copy.textContent = option.textContent;
-      return copy;
-    });
-    target.replaceChildren(...options);
-    target.value = Array.from(target.options).some(option => option.value === selected)
-      ? selected
-      : (source.value || target.options[0]?.value || "BTCUSDT");
+    target.replaceChildren(...values.map(symbol => {
+      const option = document.createElement("option");
+      option.value = symbol;
+      option.textContent = symbol;
+      return option;
+    }));
+    const current = source?.value;
+    target.value = values.includes(selected) ? selected
+      : values.includes(current) ? current
+      : values[0];
   }
 
-  window.addEventListener("cryptochart:ai-workshop-opened", syncManualSymbols);
-  const symbolSource = byId("symbolSelect");
-  if (symbolSource && typeof MutationObserver === "function") {
-    const symbolObserver = new MutationObserver(syncManualSymbols);
-    symbolObserver.observe(symbolSource, { childList: true });
-  }
+  window.addEventListener("cryptochart:symbols-ready", event => {
+    syncManualSymbols(event.detail?.symbols);
+  });
+  window.addEventListener("cryptochart:ai-workshop-opened", () => syncManualSymbols());
   syncManualSymbols();
 
-  byId("ollamaManualRun")?.addEventListener("click", () => {
+  document.addEventListener("click", event => {
+    const button = event.target?.closest?.("#ollamaManualRun");
+    if (!button) return;
     const symbol = byId("ollamaManualSymbol")?.value || "BTCUSDT";
     const customPrompt = byId("ollamaVisionPrompt")?.value.trim() || "";
     if (!customPrompt) {
       setStatus("Введите промт для анализа.");
       return;
     }
+    setStatus("Запуск визуального анализа " + symbol + " · подготовка 500 часовых свечей…");
+    if (result) result.textContent = "Подготовка чистого графика для Ollama…";
     window.dispatchEvent(new CustomEvent("cryptochart:ollama-confirmed-entry", {
       detail: {
         symbol,
@@ -1528,7 +1536,9 @@
     }));
   });
 
-  byId("ollamaPromptReset")?.addEventListener("click", () => {
+  document.addEventListener("click", event => {
+    const button = event.target?.closest?.("#ollamaPromptReset");
+    if (!button) return;
     const field = byId("ollamaVisionPrompt");
     if (field) field.value = "Проанализируй выбранный актив на таймфрейме 1H. Найди одну наиболее значимую горизонтальную область по структурным реакциям цены. Затем исследуй повторные визиты к выбранному уровню. Один непрерывный эпизод взаимодействия с зоной — один визит. Новый самостоятельный подход засчитывай только после отдельного движения цены от области уровня или формирования самостоятельной локальной структуры, а затем разворота и возвращения к той же области. Не используй фиксированный процент отхода и обязательное число свечей. Для каждого визита и отхода указывай точные дату-время UTC и фактические OHLC-экстремумы. Не выдумывай данные. Если доказательств недостаточно, так и напиши. Логика симметрична для сопротивления и поддержки.";
   });
