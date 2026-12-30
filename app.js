@@ -2733,19 +2733,32 @@ function buildPriceZones(points, side, currentPrice, options = {}) {
     cluster.points.push(point);
   });
 
+  const globalExtreme = points.reduce((best, point) => {
+    if (!best) return point;
+    return side === "resistance"
+      ? (point.price > best.price ? point : best)
+      : (point.price < best.price ? point : best);
+  }, null);
+
   const zones = clusters
-    .filter((cluster) => cluster.count >= SUPPORT_RESISTANCE_CONFIG.minTouches)
     .map((cluster) => {
       const center = cluster.total / cluster.count;
-      const halfWidth = center * SUPPORT_RESISTANCE_CONFIG.zoneHalfWidthPercent / 100;
       const indices = cluster.points.map(point => point.index).filter(Number.isFinite);
       const firstIndex = indices.length ? Math.min(...indices) : null;
       const lastIndex = indices.length ? Math.max(...indices) : null;
+      const isGlobalExtreme = !!globalExtreme &&
+        cluster.points.some(point => point.index === globalExtreme.index);
+      // A single highest/lowest swing of the full analysed history is retained
+      // as an important historical level even without a second touch.
+      if (cluster.count < SUPPORT_RESISTANCE_CONFIG.minTouches && !isGlobalExtreme) {
+        return null;
+      }
       return {
         center,
-        lower: center - halfWidth,
-        upper: center + halfWidth,
+        lower: center,
+        upper: center,
         touches: cluster.count,
+        isHistoricalExtreme: isGlobalExtreme && cluster.count === 1,
         firstIndex,
         lastIndex,
         timeSpan: firstIndex !== null && lastIndex !== null ? lastIndex - firstIndex : 0,
@@ -2755,7 +2768,8 @@ function buildPriceZones(points, side, currentPrice, options = {}) {
           price: point.price
         }))
       };
-    });
+    })
+    .filter(Boolean);
 
   let filtered = filterByCurrent
     ? zones.filter(zone => side === "support"
@@ -2863,25 +2877,15 @@ function renderSupportResistance() {
     calculateSupportResistance();
 
   function drawZone(zone, color, label) {
-    const lowerLine = candleSeries.createPriceLine({
-      price: zone.lower,
+    const line = candleSeries.createPriceLine({
+      price: zone.center,
       color,
       lineWidth: 1,
       lineStyle: LightweightCharts.LineStyle.Dashed,
       axisLabelVisible: true,
-      title: `${label} нижняя`
+      title: label
     });
-
-    const upperLine = candleSeries.createPriceLine({
-      price: zone.upper,
-      color,
-      lineWidth: 1,
-      lineStyle: LightweightCharts.LineStyle.Dashed,
-      axisLabelVisible: true,
-      title: `${label} верхняя`
-    });
-
-    supportResistanceLines.push(lowerLine, upperLine);
+    supportResistanceLines.push(line);
   }
 
   supports.forEach((zone, index) => {
