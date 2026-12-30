@@ -1494,3 +1494,11 @@ select:focus {
 .ollama-finding-detail p { margin: 5px 0 0; overflow-wrap: anywhere; }
 .ollama-finding-warning { color: #d69a16; }
 .ollama-finding-muted { margin: 4px 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+
+.ai-workshop-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0}
+.ai-workshop-controls label{color:var(--muted);font-size:12px;font-weight:700}
+.ai-workshop-controls select{min-width:220px;max-width:100%}
+.ai-workshop-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:10px}
+.ollama-vision-hint{color:var(--muted);font-size:11px}
+#ollamaVisionPrompt{display:block;width:100%;min-height:220px;margin-top:10px;padding:12px;resize:vertical;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:7px;font:13px/1.55 Consolas,monospace}
+#ollamaVisionPrompt:focus{outline:1px solid var(--accent);border-color:var(--accent)}
