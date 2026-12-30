@@ -1560,7 +1560,7 @@ async function loadHourlyCandles() {
   try {
     const query =
       `/fapi/v1/klines?symbol=${encodeURIComponent(symbolAtRequest)}` +
-      `&interval=1h&limit=${SUPPORT_RESISTANCE_CONFIG.historyLimit}`;
+      `&interval=1h&limit=${SUPPORT_RESISTANCE_CONFIG.historyLimit + 1}`;
 
     const data = await binanceRequest(query);
 
