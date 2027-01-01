@@ -336,7 +336,7 @@ const server = http.createServer(async (req, res) => {
 server.on("upgrade", (req, clientSocket, head) => {
   let requestUrl;
   try { requestUrl = new URL(req.url, "http://localhost"); } catch { clientSocket.destroy(); return; }
-  if (requestUrl.pathname !== "/ws/binance/stream") { clientSocket.end("HTTP/1.1 404 Not Found\\r\\nConnection: close\\r\\n\\r\\n"); return; }
+  if (requestUrl.pathname !== "/ws/binance/stream") { clientSocket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n"); return; }
 
   const connectionId = "BNWS-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
   const startedAt = Date.now();
@@ -397,9 +397,9 @@ server.on("upgrade", (req, clientSocket, head) => {
       headers: safeHeaders, upstreamHeadBytes: upstreamHead.length
     }));
 
-    const status = "HTTP/1.1 " + (upstreamResponse.statusCode || 101) + " " + (upstreamResponse.statusMessage || "Switching Protocols") + "\\r\\n";
-    const headers = Object.entries(upstreamResponse.headers).filter(([name, value]) => value !== undefined).map(([name, value]) => name + ": " + value + "\\r\\n").join("");
-    clientSocket.write(status + headers + "\\r\\n");
+    const status = "HTTP/1.1 " + (upstreamResponse.statusCode || 101) + " " + (upstreamResponse.statusMessage || "Switching Protocols") + "\r\n";
+    const headers = Object.entries(upstreamResponse.headers).filter(([name, value]) => value !== undefined).map(([name, value]) => name + ": " + value + "\r\n").join("");
+    clientSocket.write(status + headers + "\r\n");
     if (head.length) upstreamSocket.write(head);
     if (upstreamHead.length) clientSocket.write(upstreamHead);
 
@@ -451,12 +451,12 @@ server.on("upgrade", (req, clientSocket, head) => {
       statusCode: response.statusCode, statusMessage: response.statusMessage,
       date: response.headers.date, retryAfter: response.headers["retry-after"]
     }));
-    clientSocket.end("HTTP/1.1 " + (response.statusCode || 502) + " " + (response.statusMessage || "Bad Gateway") + "\\r\\nConnection: close\\r\\n\\r\\n");
+    clientSocket.end("HTTP/1.1 " + (response.statusCode || 502) + " " + (response.statusMessage || "Bad Gateway") + "\r\nConnection: close\r\n\r\n");
     logClose("upstream rejected upgrade with HTTP " + response.statusCode);
   });
   upstreamRequest.on("error", error => {
     console.warn("[Binance WS " + connectionId + "] UPSTREAM REQUEST ERROR:", error.message);
-    if (!clientSocket.destroyed) clientSocket.end("HTTP/1.1 502 Bad Gateway\\r\\nConnection: close\\r\\n\\r\\n");
+    if (!clientSocket.destroyed) clientSocket.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n");
     logClose("upstream request error");
   });
   clientSocket.on("error", error => {
