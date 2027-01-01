@@ -336,10 +336,37 @@ const server = http.createServer(async (req, res) => {
 server.on("upgrade", (req, clientSocket, head) => {
   let requestUrl;
   try { requestUrl = new URL(req.url, "http://localhost"); } catch { clientSocket.destroy(); return; }
-  if (requestUrl.pathname !== "/ws/binance/stream") { clientSocket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n"); return; }
+  if (requestUrl.pathname !== "/ws/binance/stream") { clientSocket.end("HTTP/1.1 404 Not Found\\r\\nConnection: close\\r\\n\\r\\n"); return; }
+
+  const connectionId = "BNWS-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+  const startedAt = Date.now();
+  const streams = (requestUrl.searchParams.get("streams") || "").split("/").filter(Boolean);
+  const upstreamPath = "/stream" + requestUrl.search;
+  let upstreamSocketRef = null;
+  let upstreamBytes = 0;
+  let browserBytes = 0;
+  let upstreamChunks = 0;
+  let browserChunks = 0;
+  let closedLogged = false;
+
+  const logClose = (reason) => {
+    if (closedLogged) return;
+    closedLogged = true;
+    console.log("[Binance WS " + connectionId + "] CLOSED", JSON.stringify({
+      reason, durationMs: Date.now() - startedAt, streamCount: streams.length,
+      upstreamBytes, upstreamChunks, browserBytes, browserChunks
+    }));
+  };
+
+  console.log("[Binance WS " + connectionId + "] CONNECT", JSON.stringify({
+    method: req.method, path: upstreamPath, streamCount: streams.length,
+    streamsPreview: streams.slice(0, 5), urlLength: req.url.length,
+    browserHeadBytes: head.length
+  }));
+
   const upstreamRequest = https.request({
     hostname: "fstream.binance.com", port: 443, method: "GET",
-    path: "/stream" + requestUrl.search,
+    path: upstreamPath,
     headers: {
       Host: "fstream.binance.com", Connection: "Upgrade", Upgrade: "websocket",
       "Sec-WebSocket-Key": req.headers["sec-websocket-key"] || "",
@@ -348,20 +375,95 @@ server.on("upgrade", (req, clientSocket, head) => {
       ...(req.headers["sec-websocket-extensions"] ? { "Sec-WebSocket-Extensions": req.headers["sec-websocket-extensions"] } : {})
     }
   });
+
+  upstreamRequest.setTimeout(15000, () => {
+    console.warn("[Binance WS " + connectionId + "] UPSTREAM REQUEST TIMEOUT");
+    upstreamRequest.destroy(new Error("upstream handshake timeout"));
+  });
+
   upstreamRequest.on("upgrade", (upstreamResponse, upstreamSocket, upstreamHead) => {
-    const status = "HTTP/1.1 " + (upstreamResponse.statusCode || 101) + " " + (upstreamResponse.statusMessage || "Switching Protocols") + "\r\n";
-    const headers = Object.entries(upstreamResponse.headers).filter(([name, value]) => value !== undefined).map(([name, value]) => name + ": " + value + "\r\n").join("");
-    clientSocket.write(status + headers + "\r\n");
+    upstreamSocketRef = upstreamSocket;
+    const safeHeaders = {
+      upgrade: upstreamResponse.headers.upgrade,
+      connection: upstreamResponse.headers.connection,
+      "sec-websocket-accept": upstreamResponse.headers["sec-websocket-accept"],
+      "sec-websocket-protocol": upstreamResponse.headers["sec-websocket-protocol"],
+      "sec-websocket-extensions": upstreamResponse.headers["sec-websocket-extensions"],
+      date: upstreamResponse.headers.date,
+      server: upstreamResponse.headers.server
+    };
+    console.log("[Binance WS " + connectionId + "] UPSTREAM UPGRADE", JSON.stringify({
+      statusCode: upstreamResponse.statusCode, statusMessage: upstreamResponse.statusMessage,
+      headers: safeHeaders, upstreamHeadBytes: upstreamHead.length
+    }));
+
+    const status = "HTTP/1.1 " + (upstreamResponse.statusCode || 101) + " " + (upstreamResponse.statusMessage || "Switching Protocols") + "\\r\\n";
+    const headers = Object.entries(upstreamResponse.headers).filter(([name, value]) => value !== undefined).map(([name, value]) => name + ": " + value + "\\r\\n").join("");
+    clientSocket.write(status + headers + "\\r\\n");
     if (head.length) upstreamSocket.write(head);
     if (upstreamHead.length) clientSocket.write(upstreamHead);
-    upstreamSocket.pipe(clientSocket); clientSocket.pipe(upstreamSocket);
-    upstreamSocket.on("error", () => clientSocket.destroy());
-    clientSocket.on("error", () => upstreamSocket.destroy());
-    clientSocket.on("close", () => upstreamSocket.destroy());
+
+    upstreamSocket.on("data", chunk => {
+      upstreamBytes += chunk.length;
+      upstreamChunks++;
+      if (upstreamChunks <= 4) {
+        console.log("[Binance WS " + connectionId + "] UPSTREAM DATA", JSON.stringify({
+          chunk: upstreamChunks, bytes: chunk.length, totalBytes: upstreamBytes,
+          hexPreview: chunk.subarray(0, 32).toString("hex")
+        }));
+      }
+    });
+    clientSocket.on("data", chunk => {
+      browserBytes += chunk.length;
+      browserChunks++;
+      if (browserChunks <= 3) {
+        console.log("[Binance WS " + connectionId + "] BROWSER DATA", JSON.stringify({
+          chunk: browserChunks, bytes: chunk.length, totalBytes: browserBytes,
+          hexPreview: chunk.subarray(0, 24).toString("hex")
+        }));
+      }
+    });
+
+    upstreamSocket.on("end", () => logClose("upstream end"));
+    upstreamSocket.on("close", hadError => logClose("upstream close; hadError=" + hadError));
+    upstreamSocket.on("error", error => {
+      console.warn("[Binance WS " + connectionId + "] UPSTREAM SOCKET ERROR:", error.message);
+      if (!clientSocket.destroyed) clientSocket.destroy();
+      logClose("upstream socket error");
+    });
+    clientSocket.on("end", () => logClose("browser end"));
+    clientSocket.on("close", hadError => {
+      if (upstreamSocketRef && !upstreamSocketRef.destroyed) upstreamSocketRef.destroy();
+      logClose("browser close; hadError=" + hadError);
+    });
+    clientSocket.on("error", error => {
+      console.warn("[Binance WS " + connectionId + "] BROWSER SOCKET ERROR:", error.message);
+      if (!upstreamSocket.destroyed) upstreamSocket.destroy();
+      logClose("browser socket error");
+    });
+
+    upstreamSocket.pipe(clientSocket);
+    clientSocket.pipe(upstreamSocket);
   });
-  upstreamRequest.on("response", response => { clientSocket.end("HTTP/1.1 " + (response.statusCode || 502) + " " + (response.statusMessage || "Bad Gateway") + "\r\nConnection: close\r\n\r\n"); });
-  upstreamRequest.on("error", error => { console.warn("Binance WebSocket proxy failed:", error.message); if (!clientSocket.destroyed) clientSocket.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n"); });
-  clientSocket.on("error", () => upstreamRequest.destroy());
+
+  upstreamRequest.on("response", response => {
+    console.warn("[Binance WS " + connectionId + "] UPSTREAM HTTP RESPONSE", JSON.stringify({
+      statusCode: response.statusCode, statusMessage: response.statusMessage,
+      date: response.headers.date, retryAfter: response.headers["retry-after"]
+    }));
+    clientSocket.end("HTTP/1.1 " + (response.statusCode || 502) + " " + (response.statusMessage || "Bad Gateway") + "\\r\\nConnection: close\\r\\n\\r\\n");
+    logClose("upstream rejected upgrade with HTTP " + response.statusCode);
+  });
+  upstreamRequest.on("error", error => {
+    console.warn("[Binance WS " + connectionId + "] UPSTREAM REQUEST ERROR:", error.message);
+    if (!clientSocket.destroyed) clientSocket.end("HTTP/1.1 502 Bad Gateway\\r\\nConnection: close\\r\\n\\r\\n");
+    logClose("upstream request error");
+  });
+  clientSocket.on("error", error => {
+    console.warn("[Binance WS " + connectionId + "] BROWSER SOCKET ERROR:", error.message);
+    upstreamRequest.destroy();
+    logClose("browser socket error before upgrade");
+  });
   upstreamRequest.end();
 });
 server.listen(PORT, () => {
