@@ -715,119 +715,77 @@ function detectLectureLevels(hourly,currentPrice){
  return {supports:build(supports,"Поддержка"),resistances:build(resistances,"Сопротивление")};
 }
 function detectMultipleApproach1H(source){
- const bars=(source||[]).filter(x=>x.closed&&[x.o,x.h,x.l,x.c].every(Number.isFinite));
- if(bars.length<40)return [];
- const w=bars.slice(-Math.min(240,bars.length));
+ const bars=(source||[]).filter(x=>x.closed&&[x.o,x.h,x.l,x.c,x.t].every(Number.isFinite));
+ if(bars.length<40||typeof window.calculateCryptoChartSupportResistance!=="function")return [];
+ const chartBars=bars.map(x=>({time:Math.floor(x.t/1000),high:x.h,low:x.l,close:x.c}));
+ const currentPrice=bars.at(-1).c;
+ // Use exactly the same S/R zone calculator as the chart. The visible nearest
+ // levels and historical extremes therefore come from one shared algorithm.
+ const calculated=window.calculateCryptoChartSupportResistance(chartBars,currentPrice);
  const candidates=[];
- // Сначала ищем видимые горизонтальные группы swing-экстремумов.
- // Уровень задаётся медианой экстремумов, а не средним всех свечей.
- for(const side of ["Сопротивление","Поддержка"]){
-  const field=side==="Сопротивление"?"h":"l";
-  const pivotsFound=[];
-  for(let i=2;i<w.length-2;i++){
-   const b=w[i],v=b[field];
-   const pivot=side==="Сопротивление"
-    ?v>w[i-1].h&&v>=w[i-2].h&&v>=w[i+1].h&&v>w[i+2].h
-    :v<w[i-1].l&&v<=w[i-2].l&&v<=w[i+1].l&&v<w[i+2].l;
-   if(pivot)pivotsFound.push({index:i,price:v});
-  }
-  // Объединяем близкие по цене swing-точки в одну визуальную область.
-  const groups=[];
-  for(const pivot of pivotsFound){
-   let group=groups.find(g=>Math.abs(g.level-pivot.price)/g.level<=.016);
-   if(!group){group={items:[pivot],level:pivot.price};groups.push(group);}
-   else{
-    group.items.push(pivot);
-    const sorted=group.items.map(x=>x.price).sort((a,b)=>a-b);
-    group.level=sorted[Math.floor(sorted.length/2)];
+ for(const [side,zones] of [["Сопротивление",calculated.resistances||[]],["Поддержка",calculated.supports||[]]]){
+  for(const zone of zones){
+   const level=Number(zone.center);
+   if(!Number.isFinite(level)||level<=0)continue;
+   const zoneLower=level*(1-.0012),zoneUpper=level*(1+.0012);
+   const contacts=[];
+   for(let i=0;i<bars.length;i++){
+    const bar=bars[i];
+    if(bar.h>=zoneLower&&bar.l<=zoneUpper){
+     const previous=contacts.at(-1);
+     if(previous&&i-previous.end<=2){previous.end=i;previous.bars++;}
+     else contacts.push({start:i,end:i,bars:1});
+    }
    }
-  }
-  for(const group of groups){
-   // Новый подход отделяется от предыдущего не процентом и не фиксированным
-   // числом свечей, а самостоятельной структурой движения от уровня и возврата.
-   // Для сопротивления ищем локальный минимум вдали от уровня; для поддержки —
-   // локальный максимум. Две контактные swing-точки без такой структуры
-   // остаются одним подходом, даже если между ними прошло много свечей.
-   const ordered=group.items.sort((a,b)=>a.index-b.index);
-   const awayPivots=[];
-   for(let i=2;i<w.length-2;i++){
-    const b=w[i];
-    const awayPivot=side==="Сопротивление"
-     ?b.l<w[i-1].l&&b.l<=w[i-2].l&&b.l<=w[i+1].l&&b.l<w[i+2].l&&b.c<group.level
-     :b.h>w[i-1].h&&b.h>=w[i-2].h&&b.h>=w[i+1].h&&b.h>w[i+2].h&&b.c>group.level;
-    if(awayPivot)awayPivots.push({index:i,price:side==="Сопротивление"?b.l:b.h});
-   }
-   const touches=[];
-   for(const p of ordered){
-    const last=touches[touches.length-1];
-    const hasIndependentMove=!!last&&awayPivots.some(q=>q.index>last.end&&q.index<p.index);
-    if(last&&!hasIndependentMove){
-     last.end=p.index;last.items.push(p);
-     const vals=last.items.map(x=>x.price).sort((a,b)=>a-b);
-     last.price=vals[Math.floor(vals.length/2)];
-    }else touches.push({start:p.index,end:p.index,price:p.price,items:[p]});
-   }
-   if(touches.length<3)continue;
-   // Для каждого касания проверяем, что цена пришла к области с ожидаемой стороны.
    const valid=[];
-   for(const touch of touches){
-    const before=w.slice(Math.max(0,touch.start-8),touch.start);
-    if(!before.length)continue;
-    const approached=side==="Сопротивление"
-     ?before.some(x=>x.c<group.level)&&w[touch.start].h>=group.level*.985
-     :before.some(x=>x.c>group.level)&&w[touch.start].l<=group.level*1.015;
-    if(!approached)continue;
-    const after=w.slice(touch.end+1,Math.min(w.length,touch.end+9));
-    const reaction=after.some(x=>side==="Сопротивление"?x.c<group.level:x.c>group.level);
-    const contactBars=w.slice(touch.start,touch.end+1);
+   for(const episode of contacts){
+    const before=bars[episode.start-1];
+    if(!before)continue;
+    const approachedFromExpectedSide=side==="Поддержка"
+     ?before.c>zoneUpper:before.c<zoneLower;
+    if(!approachedFromExpectedSide)continue;
+    const after=bars.slice(episode.end+1,Math.min(bars.length,episode.end+13));
+    const reaction=after.some(x=>side==="Поддержка"?x.c>zoneUpper:x.c<zoneLower);
+    const contactBars=bars.slice(episode.start,episode.end+1);
     const extreme=side==="Сопротивление"?Math.max(...contactBars.map(x=>x.h)):Math.min(...contactBars.map(x=>x.l));
-    const penetration=Math.max(0,side==="Сопротивление"?(extreme-group.level)/group.level*100:(group.level-extreme)/group.level*100);
-    const follow=w.slice(touch.end+1,Math.min(w.length,touch.end+13));
-    const closedBeyond=contactBars.some(x=>side==="Сопротивление"?x.c>group.level:x.c<group.level);
-    const returned=closedBeyond&&follow.some(x=>side==="Сопротивление"?x.c<group.level:x.c>group.level);
+    const penetration=Math.max(0,side==="Сопротивление"?(extreme-level)/level*100:(level-extreme)/level*100);
+    const closedBeyond=contactBars.some(x=>side==="Сопротивление"?x.c>zoneUpper:x.c<zoneLower);
+    const returned=closedBeyond&&after.some(x=>side==="Сопротивление"?x.c<zoneLower:x.c>zoneUpper);
     valid.push({
-     startTime:Math.floor(w[touch.start].t/1000),
-     endTime:Math.floor((w[touch.end].t+3600000)/1000),
-     contactBars:touch.items.length,reaction,
+     startTime:Math.floor(bars[episode.start].t/1000),
+     endTime:Math.floor((bars[episode.end].t+3600000)/1000),
+     contactBars:episode.bars,reaction,
      maxPenetrationPercent:penetration,falseBreakout:returned
     });
    }
-   if(valid.length<3)continue;
-   // Проторговка усиливает один подход, но не увеличивает их число.
-   const consolidation=touches.some(x=>x.items.length>=3);
-   const latest=w[w.length-1];
+   // A single historical extreme remains a chart level, but is not a
+   // "multiple approach" formation until at least two separate approaches.
+   if(valid.length<2)continue;
+   const latest=bars.at(-1);
+   const consolidation=contacts.some(x=>x.bars>=3);
    candidates.push({
-    type:"Многократный подход",
-    dir:"Нейтрально",
-    level:group.level,levelKind:side,
-    levelLower:group.level*(1-.016),levelUpper:group.level*(1+.016),
+    type:"Многократный подход",dir:"Нейтрально",level,
+    levelKind:side,levelLower:zoneLower,levelUpper:zoneUpper,
     approaches:valid.length,levelEpisodes:valid,
     rejections:valid.filter(x=>x.reaction).length,
     falseBreakouts:valid.filter(x=>x.falseBreakout).length,
-    consolidation,
-    consolidationTouches:consolidation?Math.max(...touches.map(x=>x.items.length)):0,
+    consolidation,consolidationTouches:consolidation?Math.max(...contacts.map(x=>x.bars)):0,
     roundLevel:false,roundDistancePercent:null,
     time:latest.t+3600000,startTime:valid[0].startTime,
     endTime:Math.floor((latest.t+3600000)/1000),
-    markerTime:Math.floor((latest.t+3600000)/1000),v:latest.v
+    markerTime:Math.floor((latest.t+3600000)/1000),v:latest.v,
+    levelTouches:zone.touches,isHistoricalExtreme:!!zone.isHistoricalExtreme
    });
   }
  }
- // Выбираем наиболее убедительные горизонтальные структуры, а не ближайшее круглое число.
  candidates.sort((a,b)=>
   (b.approaches-a.approaches)||
   (b.rejections-a.rejections)||
   (b.falseBreakouts-a.falseBreakouts)||
   (Number(b.consolidation)-Number(a.consolidation))||
-  (Math.abs(a.level-w.at(-1).c)-Math.abs(b.level-w.at(-1).c))
+  (Math.abs(a.level-currentPrice)-Math.abs(b.level-currentPrice))
  );
- const selected=[];
- for(const item of candidates){
-  if(selected.some(x=>x.levelKind===item.levelKind&&Math.abs(x.level-item.level)/item.level<=.008))continue;
-  selected.push(item);
-  if(selected.length>=4)break;
- }
- return selected;
+ return candidates;
 }
 function classifyDailyStructure(bars,highs,lows){
  const direction=(source)=>{
