@@ -922,19 +922,35 @@
         if (!levelSelection.response.ok) {
           throw new Error([levelSelection.data.error, levelSelection.data.detail].filter(Boolean).join(" | ") || ("Выбор уровня HTTP " + levelSelection.response.status));
         }
+        const candidateMatch = levelSelection.text.match(/^КАНДИДАТ\s+(\d+)\s*:\s*(сопротивлени[ея]|поддержк[аи])\s*\|\s*([0-9]+(?:[.,][0-9]+)?)\s*\|\s*([0-9]+(?:[.,][0-9]+)?)\s*\|\s*([0-9]+(?:[.,][0-9]+)?)/im);
+        const selectedCandidateMatch = levelSelection.text.match(/^ВЫБРАННЫЙ КАНДИДАТ\s*:\s*(\d+|НЕТ)/im);
+        const candidateNumber = candidateMatch ? Number(candidateMatch[1]) : NaN;
+        const candidateLow = candidateMatch ? Math.min(Number(candidateMatch[3].replace(",", ".")), Number(candidateMatch[4].replace(",", "."))) : NaN;
+        const candidateHigh = candidateMatch ? Math.max(Number(candidateMatch[3].replace(",", ".")), Number(candidateMatch[4].replace(",", "."))) : NaN;
+        const selectedLevel = candidateMatch && selectedCandidateMatch && /^\d+$/.test(selectedCandidateMatch[1]) && Number(selectedCandidateMatch[1]) === candidateNumber ? Number(candidateMatch[5].replace(",", ".")) : NaN;
+        const anchorMatch = levelSelection.text.match(/^ОПОРНЫЙ ЭКСТРЕМУМ[ \t]*:[ \t]*(\d+)[ \t]*\|[ \t]*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*UTC[ \t]*\|[ \t]*(High|Low)[ \t]*:[ \t]*([0-9]+(?:[.,][0-9]+)?)/im);
+        const reportedHighIndex = anchorMatch ? Number(anchorMatch[1]) : NaN;
+        const reportedHighTime = anchorMatch ? anchorMatch[2].replace(/\s+/g, " ") + " UTC" : null;
+        const anchorSide = anchorMatch ? anchorMatch[3].toLowerCase() : null;
+        const reportedHigh = anchorMatch ? Number(anchorMatch[4].replace(",", ".")) : NaN;
+        const matchedHighIndex = reportedHighTime ? candles.findIndex(candle => formatUtcChartTime(candle.time) === reportedHighTime) : -1;
+        const matchedHighCandle = matchedHighIndex >= 0 ? candles[matchedHighIndex] : null;
+        const previousHighCandles = matchedHighIndex >= 2 ? candles.slice(matchedHighIndex - 2, matchedHighIndex) : [];
+        const followingHighCandles = matchedHighIndex >= 0 ? candles.slice(matchedHighIndex + 1, matchedHighIndex + 3) : [];
+        const hasTwoFollowingCandles = followingHighCandles.length === 2;
+        const actualAnchor = matchedHighCandle ? (anchorSide === "low" ? matchedHighCandle.low : matchedHighCandle.high) : NaN;
+        const isConfirmedLocalHigh = !!matchedHighCandle && previousHighCandles.length === 2 && hasTwoFollowingCandles && previousHighCandles.every(candle => actualAnchor >= (anchorSide === "low" ? candle.low : candle.high)) && followingHighCandles.every(candle => actualAnchor >= (anchorSide === "low" ? candle.low : candle.high));
         const selectedSide = candidateMatch ? (candidateMatch[2].toLowerCase().startsWith("сопротив") ? "сопротивление" : "поддержка") : null;
         const levelSelectionIssues = [];
+        if (!candidateMatch) levelSelectionIssues.push("Не найден кандидат в новом формате.");
+        if (!selectedCandidateMatch || !/^\d+$/.test(selectedCandidateMatch[1]) || Number(selectedCandidateMatch[1]) !== candidateNumber) levelSelectionIssues.push("Не выбран номер существующего кандидата.");
         if (!selectedSide) levelSelectionIssues.push("Не выбрана сторона обоснованного кандидата.");
         if (!/^ОБОСНОВАНИЕ\s+\d+[ \t]*:[ \t]*\S/im.test(levelSelection.text)) levelSelectionIssues.push("Нет структурного обоснования кандидата.");
         if (!/^РЕАКЦИИ\s+\d+[ \t]*:[ \t]*\S/im.test(levelSelection.text)) levelSelectionIssues.push("Нет конкретных исторических реакций кандидата.");
         if (!anchorMatch) levelSelectionIssues.push("Не указан опорный экстремум в новом формате.");
-        if (reportedHighTime && !matchedHighCandle) levelSelectionIssues.push("Время опорного экстремума отсутствует в карте реальных закрытых свечей.");
-        if (!Number.isInteger(reportedHighIndex) || reportedHighIndex < 1 || reportedHighIndex > candles.length) levelSelectionIssues.push("Не указан корректный индекс опорной свечи.");
-        if (Number.isInteger(reportedHighIndex) && matchedHighIndex >= 0 && reportedHighIndex !== matchedHighIndex + 1) levelSelectionIssues.push("Индекс и время опорного экстремума относятся к разным свечам.");
-        if (matchedHighCandle && Number.isFinite(reportedHigh)) {
-          const actualExtreme = anchorSide === "low" ? matchedHighCandle.low : matchedHighCandle.high;
-          if (Math.abs(actualExtreme - reportedHigh) > Math.max(1e-10, Math.abs(actualExtreme) * 1e-7)) levelSelectionIssues.push("Опорный экстремум не совпадает с фактическим " + anchorSide + " свечи.");
-        }
+        if (!matchedHighCandle) levelSelectionIssues.push("Время опорного экстремума отсутствует в карте реальных закрытых свечей.");
+        if (!Number.isInteger(reportedHighIndex) || reportedHighIndex !== matchedHighIndex + 1) levelSelectionIssues.push("Индекс и время опорного экстремума относятся к разным свечам.");
+        if (matchedHighCandle && Number.isFinite(reportedHigh) && Math.abs(actualAnchor - reportedHigh) > Math.max(1e-10, Math.abs(actualAnchor) * 1e-7)) levelSelectionIssues.push("Опорный экстремум не совпадает с фактическим " + anchorSide + " свечи.");
         if (!(selectedLevel > 0)) levelSelectionIssues.push("Не выбран обоснованный кандидат горизонтальной области.");
         if (!Number.isFinite(candidateLow) || !Number.isFinite(candidateHigh) || candidateLow <= 0 || candidateHigh < candidateLow || !(selectedLevel >= candidateLow && selectedLevel <= candidateHigh)) levelSelectionIssues.push("Границы и ориентир выбранной области не согласованы.");
         if (Number.isFinite(selectedLevel) && (selectedLevel < minChartPrice || selectedLevel > maxChartPrice)) levelSelectionIssues.push("Уровень находится за пределами фактического диапазона OHLC графика.");
