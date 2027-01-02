@@ -903,9 +903,12 @@
         // Phase A: choose and validate one level before asking for any visits.
         const levelSelectionPrompt = [
           commonEvidenceRules,
-          "ФАЗА A — ВЫБЕРИ ОДИН ЗНАЧИМЫЙ ИСТОРИЧЕСКИЙ УРОВЕНЬ СОПРОТИВЛЕНИЯ ПО ВСЕМУ ГРАФИКУ. На этом этапе НЕ анализируй визиты, отходы, ложные пробои или проторговки.",
-          "Изучи всю историю графика справа налево, но не выбирай просто ближайший к правому краю локальный High. Найди одну значимую горизонтальную ценовую область, которая объединяет несколько исторических вершин и объясняет повторные реакции цены. Ищи структурную причину уровня: предшествующее движение, излом текущей структуры и горизонтальную проекцию влево к предыдущим реакциям/вершинам. Уровень должен описывать общую область реакции цены на протяжении истории, а не одну случайную свечу.",
-          "Цена СОПРОТИВЛЕНИЕ — приблизительное, визуально усреднённое положение общей ценовой области. Не привязывай её к High одной свечи, не выбирай автоматически самый высокий High и не требуй точного совпадения с экстремумом. Не вводи и не используй фиксированный процент допуска для положения уровня. Несколько вершин могут находиться немного выше или ниже линии; оценивай их как общую структуру, а не как отдельные точные значения.",
+          "ФАЗА A — ПОИСК КАНДИДАТОВ ЗНАЧИМЫХ ГОРИЗОНТАЛЬНЫХ ОБЛАСТЕЙ ПО ВСЕМУ ГРАФИКУ. Не анализируй визиты, отходы, ложные пробои или проторговки.",
+          "Сначала найди реальные структурные экстремумы и реакции цены на всём графике. Выдели несколько кандидатов поддержки и сопротивления, если они действительно видны. Не выбирай один уровень заранее и не подгоняй цену под среднее арифметическое экстремумов.",
+          "Область допускает естественный разброс экстремумов: не требуй идеального совпадения High/Low с центральной ценой и не используй фиксированный процент допуска. Но не объединяй явно разные ценовые области только ради количества реакций. Близость экстремума сама по себе не доказывает визит.",
+          "Для каждого кандидата укажи сторону, нижнюю и верхнюю границы, ориентировочную центральную цену, структурное обоснование и минимум две конкретные исторические реакции с временем UTC и фактическим High для сопротивления либо Low для поддержки.",
+          "Не создавай уровень из произвольной цены, не связанной с реальными реакциями. Не выбирай одиночный максимум без структурной связи. Сначала перечисли кандидатов, затем выбери не более одного наиболее обоснованного. Если подходящей области нет, напиши ЗНАЧИМЫЙ УРОВЕНЬ НЕ ОПРЕДЕЛЁН и не запускай фазу B.",
+          "Формат: КАНДИДАТ N: сторона | нижняя граница | верхняя граница | ориентир. РЕАКЦИИ N: время UTC | High/Low | контекст. ОБОСНОВАНИЕ N: ... ВЫБРАННЫЙ КАНДИДАТ: номер или НЕТ.",
           "Укажи одну реальную свечу High как опорную. Дополнительно перечисли минимум три исторические вершины, формирующие общую область: для каждой укажи время UTC и High. Индекс, время и High опорной свечи должны соответствовать одной строке OHLC. Опорная свеча не обязана быть локальным максимумом относительно двух свечей слева и двух справа и не обязана совпадать по цене с усреднённым сопротивлением.",
           "Не выбирай уровень только потому, что он ближе к текущей цене. Не выбирай одиночный локальный максимум без связи с другими историческими реакциями. Не объединяй в один уровень явно разные ценовые области. Если на графике невозможно обосновать одну значимую область по нескольким историческим реакциям, прямо сообщи, что значимый уровень не определён; не выдумывай его.",
           "Верни семь строк:",
@@ -925,8 +928,12 @@
           throw new Error([levelSelection.data.error, levelSelection.data.detail].filter(Boolean).join(" | ") || ("Выбор уровня HTTP " + levelSelection.response.status));
         }
         const levelTypeMatch = levelSelection.text.match(/ТИП ЗОНЫ\s*:\s*(сопротивлени[ея]|поддержк[аи])/i);
-        const levelPriceMatch = levelSelection.text.match(/СОПРОТИВЛЕНИЕ\s*:\s*([0-9]+(?:[.,][0-9]+)?)/i);
-        const selectedLevel = levelPriceMatch ? Number(levelPriceMatch[1].replace(",", ".")) : NaN;
+        const candidateMatch = levelSelection.text.match(/^КАНДИДАТ\s+(\d+)\s*:\s*(сопротивлени[ея]|поддержк[аи])\s*\|\s*([0-9]+(?:[.,][0-9]+)?)\s*\|\s*([0-9]+(?:[.,][0-9]+)?)\s*\|\s*([0-9]+(?:[.,][0-9]+)?)/im);
+        const selectedCandidateMatch = levelSelection.text.match(/^ВЫБРАННЫЙ КАНДИДАТ\s*:\s*(\d+|НЕТ)/im);
+        const candidateNumber = candidateMatch ? Number(candidateMatch[1]) : NaN;
+        const candidateLow = candidateMatch ? Math.min(Number(candidateMatch[3].replace(",", ".")), Number(candidateMatch[4].replace(",", "."))) : NaN;
+        const candidateHigh = candidateMatch ? Math.max(Number(candidateMatch[3].replace(",", ".")), Number(candidateMatch[4].replace(",", "."))) : NaN;
+        const selectedLevel = candidateMatch && selectedCandidateMatch && /^\d+$/.test(selectedCandidateMatch[1]) && Number(selectedCandidateMatch[1]) === candidateNumber ? Number(candidateMatch[5].replace(",", ".")) : NaN;
         const highTimeMatch = levelSelection.text.match(/ВРЕМЯ HIGH\s*:\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*UTC/i);
         const highIndexMatch = levelSelection.text.match(/^ИНДЕКС HIGH[ \t]*:[ \t]*(\d+)[ \t]*$/im);
         const reportedHighIndex = highIndexMatch ? Number(highIndexMatch[1]) : NaN;
@@ -950,7 +957,8 @@
         if (!Number.isInteger(reportedHighIndex) || reportedHighIndex < 1 || reportedHighIndex > candles.length) levelSelectionIssues.push("Не указан корректный индекс свечи High.");
         if (Number.isInteger(reportedHighIndex) && matchedHighIndex >= 0 && reportedHighIndex !== matchedHighIndex + 1) levelSelectionIssues.push("Индекс, время и цена High относятся к разным свечам.");
         if (matchedHighCandle && Number.isFinite(reportedHigh) && Math.abs(matchedHighCandle.high - reportedHigh) > highPriceTolerance) levelSelectionIssues.push("Цена High модели не совпадает с High реальной свечи: модель " + reportedHigh + ", OHLC " + matchedHighCandle.high + ".");
-        if (!(selectedLevel > 0)) levelSelectionIssues.push("Не получена одна числовая цена уровня.");
+        if (!(selectedLevel > 0)) levelSelectionIssues.push("Не выбран обоснованный кандидат горизонтальной области.");
+        if (!Number.isFinite(candidateLow) || !Number.isFinite(candidateHigh) || candidateLow <= 0 || candidateHigh < candidateLow || !(selectedLevel >= candidateLow && selectedLevel <= candidateHigh)) levelSelectionIssues.push("Границы и ориентир выбранной области не согласованы.");
         if (Number.isFinite(selectedLevel) && (selectedLevel < minChartPrice || selectedLevel > maxChartPrice)) {
           levelSelectionIssues.push("Уровень находится за пределами фактического диапазона OHLC графика.");
         }
