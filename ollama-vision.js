@@ -3,7 +3,7 @@
 
   const MODEL = "gemma3:4b";
   const TIMEFRAME = "1h";
-  const TARGET_CANDLES = 500;
+  const TARGET_CANDLES = 1000;
   const sent = new Set();
   let busy = false;
   const queue = [];
