@@ -1572,14 +1572,14 @@
       setStatus("Введите промт для анализа.");
       return;
     }
-    setStatus("Запуск визуального анализа " + symbol + " · подготовка 500 часовых свечей…");
+    setStatus("Запуск визуального анализа " + symbol + " · подготовка 1000 часовых свечей…");
     if (result) result.textContent = "Подготовка чистого графика для Ollama…";
     window.dispatchEvent(new CustomEvent("cryptochart:ollama-confirmed-entry", {
       detail: {
         symbol,
         model: MODEL,
         manualRun: true,
-        quickVisionTest: true,
+        quickVisionTest: false,
         customPrompt,
         signalTime: "manual-" + Date.now(),
         candles: []
