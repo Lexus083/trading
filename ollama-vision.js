@@ -32,16 +32,41 @@
 
   async function retryFetch(input, init) {
     let lastError;
+    let requestInit = init;
+    let repeatRecoveryUsed = false;
     const maxAttempts = 5;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        const response = await fetch(input, init);
+        const response = await fetch(input, requestInit);
         if (![429, 500, 502, 503, 504].includes(response.status) || attempt === maxAttempts) return response;
         const detail = await response.clone().text().catch(() => "");
         lastError = new Error("HTTP " + response.status + (detail ? ": " + detail.slice(0, 240) : ""));
-        if (/prediction aborted|token repeat limit reached/i.test(detail)) return response;
+        if (/prediction aborted|token repeat limit reached/i.test(detail)) {
+          // llama.cpp can abort a generation when it detects a repeated-token loop.
+          // Retry that request once with stronger anti-repetition settings instead
+          // of allowing later analysis stages to continue with an empty response.
+          if (!repeatRecoveryUsed && typeof requestInit?.body === "string") {
+            try {
+              const payload = JSON.parse(requestInit.body);
+              payload.options = {
+                ...(payload.options || {}),
+                temperature: Math.max(0.15, Number(payload.options?.temperature) || 0),
+                repeat_penalty: 1.2,
+                repeat_last_n: 128
+              };
+              requestInit = { ...requestInit, body: JSON.stringify(payload) };
+              repeatRecoveryUsed = true;
+              console.warn("[CryptoChart Ollama] token repetition detected; retrying once with stronger repetition penalty.");
+              continue;
+            } catch (parseError) {
+              console.warn("[CryptoChart Ollama] could not prepare repetition-recovery request:", parseError);
+            }
+          }
+          throw new Error("Ollama остановила генерацию из-за повторяющихся токенов. Выполнена одна повторная попытка с усиленным repeat_penalty; проверьте модель или сократите запрос, если ошибка повторится.");
+        }
         console.warn("[CryptoChart Ollama] retryable HTTP response", attempt + "/" + maxAttempts, lastError.message);
       } catch (error) {
+        if (/повторяющихся токенов/.test(error.message)) throw error;
         lastError = error;
         console.warn("[CryptoChart Ollama] connection attempt " + attempt + "/" + maxAttempts + " failed:", error);
       }
