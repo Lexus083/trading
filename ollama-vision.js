@@ -1095,7 +1095,7 @@
       const overviewNarrativeResponse = await retryFetch("/api/ollama", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: model, stream: false, think: false,
-          options: { temperature: 0, num_predict: 700, num_ctx: 8192 },
+          options: { temperature: 0.1, repeat_penalty: 1.2, repeat_last_n: 128, num_predict: 500, num_ctx: 8192 },
           messages: [{ role: "user", content: overviewNarrativePrompt, images: [overviewImage] }] })
       });
       const overviewRawResponse = await overviewNarrativeResponse.text();
@@ -1180,21 +1180,22 @@
       // Analyze the complete candle history as one continuous chart.
       // No segmentation: repeated levels, approaches and false-breakout attempts
       // must be judged in their full historical context.
-      const segmentCount = 1;
-      const windowSize = candles.length;
-      const maxStart = 0;
-      const coverageWindows = Array.from({ length: segmentCount }, (_, index) => {
-        const from = 0;
-        const to = candles.length;
-        return {
-          index: index + 1,
+      // Stage 1 reviews the complete 1000-candle chart. Stage 2 uses
+      // two chronological 500-candle windows so the vision model can inspect
+      // candle structure at a readable scale without dropping any history.
+      const windowSize = 500;
+      const coverageWindows = [];
+      for (let from = 0; from < candles.length; from += windowSize) {
+        const to = Math.min(from + windowSize, candles.length);
+        coverageWindows.push({
+          index: coverageWindows.length + 1,
           from,
           to,
           candles: candles.slice(from, to),
           startTime: formatCandleTime(candles[from]),
           endTime: formatCandleTime(candles[to - 1])
-        };
-      });
+        });
+      }
       // De-duplicate identical ranges on very short histories and verify there are no uncovered candles.
       const uniqueWindows = coverageWindows.filter((windowInfo, index, all) =>
         index === 0 || windowInfo.from !== all[index - 1].from || windowInfo.to !== all[index - 1].to);
@@ -1283,7 +1284,7 @@
           const detailResponse = await retryFetch("/api/ollama", {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ model: model, stream: false, think: false, format: "json",
-              options: { temperature: 0, num_predict: 1200, num_ctx: 8192 },
+              options: { temperature: 0.1, repeat_penalty: 1.2, repeat_last_n: 128, num_predict: 900, num_ctx: 8192 },
               messages: [{ role: "user", content: detailPrompt, images: buildVisionImages(imageBase64, referenceImages) }] })
           });
           const detailData = await detailResponse.json().catch(() => ({}));
@@ -1303,7 +1304,7 @@
             const focusedResponse = await retryFetch("/api/ollama", {
               method: "POST", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ model: model, stream: false, think: false, format: "json",
-                options: { temperature: 0, num_predict: 1800, num_ctx: 8192 },
+                options: { temperature: 0.1, repeat_penalty: 1.2, repeat_last_n: 128, num_predict: 1200, num_ctx: 8192 },
                 messages: [{ role: "user", content: focusedRetryPrompt, images: buildVisionImages(imageBase64, referenceImages) }] })
             });
             const focusedData = await focusedResponse.json().catch(() => ({}));
