@@ -914,7 +914,7 @@
         ].join("\\n");
         if (promptView) promptView.textContent = "Модель: " + model + "\\nЭтап 1/2 · визуальная карта всего графика\\n\\n" + visualOverviewPrompt;
         setStatus("Этап 1/2 · визуальный обзор всей истории · " + signal.symbol + "…");
-        const visualOverview = await requestVision(visualOverviewPrompt, targetImage, 420);
+        const visualOverview = await requestVision(visualOverviewPrompt, targetImage, 600);
         if (!visualOverview.response.ok) {
           throw new Error([visualOverview.data.error, visualOverview.data.detail].filter(Boolean).join(" | ") || ("Визуальный обзор HTTP " + visualOverview.response.status));
         }
@@ -946,7 +946,7 @@
         if (!levelSelection.response.ok) {
           throw new Error([levelSelection.data.error, levelSelection.data.detail].filter(Boolean).join(" | ") || ("Выбор области HTTP " + levelSelection.response.status));
         }
-        const visualCandidateMatches = [...levelSelection.text.matchAll(/^КАНДИДАТ\s+(\d+)\s*:\s*(сопротивлени[ея]|поддержк[аи])\s*\|\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*UTC\s*\|\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*UTC/im)];
+        const visualCandidateMatches = [...levelSelection.text.matchAll(/^КАНДИДАТ\s+(\d+)\s*:\s*(сопротивлени[ея]|поддержк[аи])\s*\|\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*UTC\s*\|\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*UTC/gim)];
         const selectedCandidateMatch = levelSelection.text.match(/^ВЫБРАННЫЙ КАНДИДАТ\s*:\s*(\d+|НЕТ)/im);
         const derivedCandidates = visualCandidateMatches.map(match => {
           const firstTime = match[3].replace(/\s+/g, " ") + " UTC";
