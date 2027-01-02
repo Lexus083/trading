@@ -385,10 +385,12 @@
     if (problems.length) return { ok: false, problems, analysis };
 
     const statusAliases = {
-      detected: "detected", found: "detected", present: "detected",
+      detected: "detected", found: "detected", present: "detected", true: "detected",
       exactly_detected: "detected", "exactly detected": "detected", "clearly detected": "detected",
-      not_detected: "not_detected", "not found": "not_detected", absent: "not_detected",
-      insufficient_data: "insufficient_data", unclear: "insufficient_data", uncertain: "insufficient_data"
+      not_detected: "not_detected", "not detected": "not_detected", "not_found": "not_detected",
+      "not found": "not_detected", absent: "not_detected", false: "not_detected",
+      insufficient_data: "insufficient_data", insufficient: "insufficient_data",
+      unclear: "insufficient_data", uncertain: "insufficient_data", unknown: "insufficient_data"
     };
     analysis.category_checks = analysis.category_checks.map(check => {
       if (typeof check === "string") {
@@ -396,7 +398,7 @@
         if (match) check = { category: match[1].trim(), status: match[2].toLowerCase() };
       }
       if (check && typeof check === "object") {
-        const rawValue = check.status ?? check.result;
+        const rawValue = check.status ?? check.result ?? check.detected;
         const rawStatus = String(rawValue ?? "").toLowerCase().replace(/[ -]+/g, "_");
         const normalizedStatus = typeof rawValue === "boolean"
           ? (rawValue ? "detected" : "not_detected")
@@ -418,7 +420,12 @@
         problems.push("Некорректная запись category_checks.");
         return { ...(check || {}), verification_status: "invalid" };
       }
-      return { ...check, verification_status: "valid" };
+      const evidence = typeof check.evidence === "string" ? check.evidence.trim() : "";
+      if (check.status === "detected" && evidence.length < 12) {
+        problems.push("Категория «" + check.category + "» помечена detected без содержательного evidence.");
+        return { ...check, verification_status: "needs_evidence" };
+      }
+      return { ...check, evidence, verification_status: "valid" };
     });
 
     analysis.line_annotations = analysis.line_annotations.map(line => ({
@@ -1317,7 +1324,7 @@
 
           const detailPrompt = "ЭТАП 2Б — КЛАССИФИКАЦИЯ И СТРУКТУРИРОВАНИЕ. " + segmentLabel +
             " Используй приложенное изображение и визуальное описание предыдущего прохода. Сверяй описание с изображением; если они расходятся, приоритет у видимых свечей. Не добавляй неподтверждённые факты. Все ответы на русском. " +
-            "Проверь категории: устойчивый тренд; многократный подход; проторговка у уровня; импульс; ложный пробой; ретест; ступенчатое движение; диапазон. Для каждой category_checks укажи detected/not_detected/insufficient_data и краткое evidence. " +
+            "Сначала выдели видимые горизонтальные области поддержки/сопротивления как line_annotations: для каждой укажи одну цену, локальные start_candle/end_candle и evidence, если границы действительно читаются. Затем отдельно оцени взаимодействие цены с каждой найденной областью. Для многократного подхода считай независимые визиты только после отдельного движения от области или отдельной локальной структуры и последующего возврата; один непрерывный контакт — один визит. Не объединяй разные уровни в одну формацию. Если уровень виден, но число визитов неясно, уровень всё равно сохраняй, а подходы помечай insufficient_data. Проверь категории: устойчивый тренд; многократный подход; проторговка у уровня; импульс; ложный пробой; ретест; ступенчатое движение; диапазон. Для каждой category_checks укажи category, status и конкретное evidence; status только detected/not_detected/insufficient_data. Не используй detected без фактического evidence. " +
             "МНОГОКРАТНЫЙ ПОДХОД: новый визит к той же зоне только после самостоятельного движения от области уровня или отдельной локальной структуры, а затем разворота и возврата. Фиксированный процент и обязательное число свечей не задаются. Б (отдельное движение с возвратом) и В (локальная структура с возвратом) — альтернативные признаки. Проторговка, хвосты и соседние свечи внутри контакта не создают новый подход. "
             "ЛОЖНЫЙ ПРОБОЙ: простой — одна отдельная попытка за границей, затем возврат и подтверждение; сложный — минимум две отдельные попытки, затем возврат и подтверждение. Не считать свечи одной попытки отдельными. Правила подсчёта подходов сюда не переносить. Возврат и подтверждение фиксировать отдельно. " +
             "Для каждой detected категории создай formation. Для повторных подходов включи approach_count и visits с локальными start_candle/end_candle, price_band, approach_side, reaction, separation_percent и separation_type (Б/В). Для ложного пробоя включи тип простой/сложный, уровень, сторону выхода, отдельные попытки, возврат и статус подтверждения. Для горизонтального уровня создавай line_annotations только при читаемой цене и локальных номерах свечей. Не выдумывай цены/индексы. " +
@@ -1342,7 +1349,7 @@
           };
           if (!hasUsefulObservations(parsedAnalysis)) {
             setStatus("Этап 2/3 · повторная проверка участка " + (index + 1) + ": ответ слишком общий или пустой…");
-            const focusedRetryPrompt = "Повторно проанализируй приложенный график этого участка. Предыдущий ответ был пустым или не содержал фактических наблюдений. Не повторяй его. Ответ только на русском. Сначала перечисли минимум 3 РАЗНЫХ наблюдаемых факта: локальный диапазон свечей, движение цены и приблизительная ценовая область. Затем оцени каждую категорию отдельно: тренд, повторные отдельные подходы, проторговка у уровня, импульс, ложный пробой, ретест, ступенчатое движение, диапазон. Для каждой верни status detected/not_detected/insufficient_data и краткое evidence. Не называй отсутствие данных отсутствием формации. Не выдумывай цену, номера свечей или события. Если факт невозможно определить, укажи insufficient_data. Если категория detected, добавь formation с локальными номерами свечей и конкретным обоснованием. Горизонтальные линии добавляй только для читаемых ценовых уровней с точными локальными номерами свечей. JSON: {window,observations,category_checks,formations,line_annotations,unclear_observations}." + visualReferenceRules;
+            const focusedRetryPrompt = "Повторно проанализируй приложенный график этого участка. Сначала найди все различимые горизонтальные области поддержки и сопротивления, затем независимо проверь каждую область на отдельные визиты. Не начинай с подсчёта касаний. Один непрерывный контакт — один визит; новый визит только после отдельного движения от уровня ИЛИ отдельной локальной структуры и последующего возврата. Если область видна, но число визитов не доказано, сохрани уровень и поставь insufficient_data для многократного подхода. Перечисли минимум 3 разных фактических наблюдения. Для каждой категории верни объект {category,status,evidence}; status только detected/not_detected/insufficient_data. detected требует конкретного evidence. Не называй недостаток данных отсутствием формации. Не выдумывай цены, номера свечей или события. Если JSON-структура не совпадает, сохрани исходные наблюдения и исправь только структуру. Верни JSON: {window,observations,category_checks,formations,line_annotations,unclear_observations}." + visualReferenceRules;
             const focusedResponse = await retryFetch("/api/ollama", {
               method: "POST", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ model: model, stream: false, think: false, format: "json",
