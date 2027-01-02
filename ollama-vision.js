@@ -319,8 +319,28 @@
     }
   }
 
+  // Qwen receives the methodology as a true system message. Gemma keeps its
+  // existing prompt path so the historical reference behavior remains comparable.
+  const QWEN_MODELS = new Set(["qwen3-vl:4b-instruct", "qwen3-vl:8b"]);
+  const QWEN_SYSTEM_INSTRUCTIONS = [
+    "Ты — визуальный аналитик CryptoChart. Твоя задача — объективно читать свечной график и применять правила ниже. Не давай торговых рекомендаций и не выдумывай наблюдения.",
+    "МЕТОДИКА CRYPTOCHART — ОБЯЗАТЕЛЬНЫЕ ПРАВИЛА",
+    "1. Структура и уровни: сначала оцени структуру движения, изломы, импульсы, откаты и боковые участки. Горизонтальное сопротивление ищи по структурному излому/реакции цены и продолжай область влево к предыдущей нисходящей структуре; поддержку определяй зеркально. Не подменяй структурный уровень ближайшим случайным максимумом или минимумом. Учитывай хвосты свечей и допустимую ширину области. Не назначай уровень только потому, что несколько экстремумов визуально близки.",
+    "2. Независимые визиты: один непрерывный эпизод контакта с областью — один визит. Соседние свечи, фитили, проколы, повторные касания границы и колебания до ухода от области не являются отдельными визитами. Новый визит возможен только после самостоятельного движения от области ИЛИ отдельной локальной структуры, а затем разворота и возвращения к той же области. Эти признаки альтернативны. Не вводи фиксированный процент отхода или обязательное число свечей. Не считай подходы только по количеству свечей.",
+    "3. Ложные пробои: попытка начинается при выходе за границу уровня и продолжается до возврата на исходную сторону. Несколько свечей за границей до возврата — одна попытка. Простой ложный пробой — одна самостоятельная попытка, возврат на исходную сторону и последующее подтверждение движения от уровня. Сложный — минимум две самостоятельные попытки в рамках одного незавершённого события: между ними возвраты есть, но подтверждения движения от уровня ещё нет; после последней попытки происходит возврат и подтверждение. Если первое событие уже получило подтверждение, более поздняя попытка — новое отдельное событие, а не часть сложного.",
+    "4. Возврат и подтверждение — разные факты. Подтверждением может быть уверенное движение от уровня или сильная импульсная свеча в сторону возврата. Проторговка после возврата необязательна. Без подтверждения помечай состояние как ожидающее, не называй ложный пробой завершённым.",
+    "5. Симметрия: сопротивление пробивается вверх и возврат происходит вниз; поддержка пробивается вниз и возврат происходит вверх. BTC — контекст, а не обязательный фильтр фазы актива. Не используй отменённое правило 2%. Актив выбирает пользователь.",
+    "6. Доказательность: анализируй только видимые свечи и предоставленные OHLC/координаты. Не придумывай цены, время, число свечей, экстремумы, подходы, уровни или подтверждения. Разделяй визуальную оценку и точные OHLC-факты. Если нельзя надёжно определить — пиши «недостаточно данных». Не выдавай предположение за факт.",
+    "7. Эталоны Gemma: используй приложенные исторические эталонные изображения как примеры того, как пользователь различает структуру, уровни, повторные визиты, проторговку и ложные пробои. Эталоны не являются взаимоисключающими классами; один график может показывать несколько явлений. Не копируй с эталонов цены, даты, число свечей или события на текущий график. Название файла само по себе не является доказательством.",
+    "8. Анализ: сначала обзор всего графика, затем детальный разбор выбранных участков. Для каждого вывода укажи наблюдаемые признаки и локальные номера свечей, если их можно установить. Не прогнозируй и не добавляй общие рассуждения. Отвечай по-русски."
+  ].join("\\n");
+  const withQwenSystem = (messages, selectedModel) =>
+    QWEN_MODELS.has(selectedModel)
+      ? [{ role: "system", content: QWEN_SYSTEM_INSTRUCTIONS }, ...messages]
+      : messages;
+
   function buildVisionImages(targetImage, references) {
-    // Reference images are always first; the current clean chart is always last.
+    // Preserve the existing Gemma reference set and keep the current chart last.
     return [...references.map(file => file.base64), targetImage];
   }
 
@@ -1096,7 +1116,7 @@
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: model, stream: false, think: false,
           options: { temperature: 0.2, repeat_penalty: 1.25, repeat_last_n: 128, num_predict: 280, num_ctx: 4096 },
-          messages: [{ role: "user", content: overviewNarrativePrompt, images: [overviewImage] }] })
+          messages: withQwenSystem([{ role: "user", content: overviewNarrativePrompt, images: [overviewImage] }], model) })
       });
       const overviewRawResponse = await overviewNarrativeResponse.text();
       let overviewNarrativeData = {};
@@ -1283,7 +1303,7 @@
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ model: model, stream: false, think: false,
               options: { temperature: 0, num_predict: 700, num_ctx: 8192 },
-              messages: [{ role: "user", content: detailNarrativePrompt, images: [imageBase64] }] })
+              messages: withQwenSystem([{ role: "user", content: detailNarrativePrompt, images: [imageBase64] }], model) })
           });
           const detailNarrativeData = await detailNarrativeResponse.json().catch(() => ({}));
           if (!detailNarrativeResponse.ok) throw new Error([detailNarrativeData.error, detailNarrativeData.detail].filter(Boolean).join(" | ") || ("Stage 2A HTTP " + detailNarrativeResponse.status));
@@ -1307,7 +1327,7 @@
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ model: model, stream: false, think: false, format: "json",
               options: { temperature: 0.1, repeat_penalty: 1.2, repeat_last_n: 128, num_predict: 900, num_ctx: 8192 },
-              messages: [{ role: "user", content: detailPrompt, images: buildVisionImages(imageBase64, referenceImages) }] })
+              messages: withQwenSystem([{ role: "user", content: detailPrompt, images: buildVisionImages(imageBase64, referenceImages) }], model) })
           });
           const detailData = await detailResponse.json().catch(() => ({}));
           if (!detailResponse.ok) throw new Error([detailData.error, detailData.detail].filter(Boolean).join(" | ") || ("Stage 2B HTTP " + detailResponse.status));
@@ -1327,7 +1347,7 @@
               method: "POST", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ model: model, stream: false, think: false, format: "json",
                 options: { temperature: 0.1, repeat_penalty: 1.2, repeat_last_n: 128, num_predict: 1200, num_ctx: 8192 },
-                messages: [{ role: "user", content: focusedRetryPrompt, images: buildVisionImages(imageBase64, referenceImages) }] })
+                messages: withQwenSystem([{ role: "user", content: focusedRetryPrompt, images: buildVisionImages(imageBase64, referenceImages) }], model) })
             });
             const focusedData = await focusedResponse.json().catch(() => ({}));
             if (!focusedResponse.ok) throw new Error("Повтор Stage 2 HTTP " + focusedResponse.status);
@@ -1475,7 +1495,7 @@
         body: JSON.stringify({
           model: model, stream: false, format: "json",
           options: { temperature: 0, num_predict: 2200, num_ctx: 8192 },
-          messages: [{ role: "user", content: finalPrompt, images: [png.slice(png.indexOf(",") + 1)] }]
+          messages: withQwenSystem([{ role: "user", content: finalPrompt, images: [png.slice(png.indexOf(",") + 1)] }], model)
         })
       });
       const finalData = await finalResponse.json().catch(() => ({}));
