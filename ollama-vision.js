@@ -932,38 +932,54 @@
         // Stage 2 uses the overview as a map, then verifies candidate zones on the clean chart.
         // Phase A: choose and validate one level before asking for any visits.
         const levelSelectionPrompt = [
-          "График: " + signal.symbol + " 1H, " + candles.length + " закрытых свечей. Эталонное изображение не приложено. Это ЭТАП 2: используй визуальную карту этапа 1 и повторно просмотри приложенный чистый график СПРАВА НАЛЕВО — от последней свечи у правого края к самой старой слева — для выбора кандидатов.",
-          "НАБЛЮДЕНИЯ ЭТАПА 1 (ориентиры для проверки, не готовые уровни):\\n" + visualOverviewText,
-          "ЭТАП 2 — ПРОВЕРКА ВИЗУАЛЬНЫХ КАНДИДАТОВ И ВЫБОР ОБОСНОВАННОЙ ОБЛАСТИ. Не анализируй визиты, отходы, ложные пробои или проторговки.",
-          "Просматривай график справа налево, начиная с последней свечи и двигаясь к самой старой. Как Gemma, визуально оцени общую структуру движения, найди заметные локальные вершины и впадины, затем проведи мысленную горизонтальную проекцию через области, где цена ранее меняла направление или заметно реагировала. Ищи естественные ценовые области, а не математически точные линии. Не требуй заранее нескольких визитов и не отбрасывай хороший уровень только потому, что пока виден один явный экстремум.",
-          "Область допускает естественный разброс High/Low. Не требуй идеального совпадения с центральной ценой и не используй фиксированный процент допуска. Не объединяй разные ценовые области ради количества реакций. Близость экстремума сама по себе не доказывает визит.",
-          "Для каждого кандидата укажи сторону, примерные нижнюю и верхнюю границы, ориентировочный центр, один или несколько наиболее показательных реальных локальных экстремумов с временем UTC и фактическим High для сопротивления либо Low для поддержки, а также визуальное структурное обоснование. Не превращай требование перечислить экстремумы в требование доказать многократные визиты на этой фазе.",
-          "Не создавай уровень из произвольной цены и не усредняй несвязанные максимумы. Один локальный экстремум может быть кандидатом, если он значим в контексте всей структуры графика; оценивай его положение, предшествующее движение и реакцию цены, а не только число совпадений. После сравнения выбери не более одного наиболее обоснованного кандидата. Отсутствие уже доказанных повторных визитов не является причиной отклонять уровень. Если на графике действительно нет различимой значимой горизонтальной области, напиши ЗНАЧИМЫЙ УРОВЕНЬ НЕ ОПРЕДЕЛЁН.",
-          "ФОРМАТ ОТВЕТА — не используй старые строки СОПРОТИВЛЕНИЕ, ТИП ЗОНЫ и усреднённую цену отдельно:",
-          "КАНДИДАТ N: сторона | нижняя граница | верхняя граница | ориентир",
-          "РЕАКЦИИ N: YYYY-MM-DD HH:MM UTC | High/Low | контекст; перечисли каждую реакцию отдельно",
-          "ОБОСНОВАНИЕ N: почему реакции относятся к одной горизонтальной области",
-          "ВЫБРАННЫЙ КАНДИДАТ: номер или НЕТ",
-          "ОПОРНЫЙ ЭКСТРЕМУМ: индекс | YYYY-MM-DD HH:MM UTC | High/Low: цена. Это проверка экстремума, а не готовый визит.",
-          "Не вставляй полную таблицу OHLC в запрос. Опорные свечи используй только для привязки координат, а не как готовые визиты."
-        ].join("\n");
-        if (promptView) promptView.textContent = "Модель: " + model + "\nФАЗА A — ВЫБОР ОДНОГО УРОВНЯ\nЭталон изучен отдельно: " + (reference ? reference.name : "нет") + "\nПрикреплён только чистый график.\n\n" + levelSelectionPrompt;
-        setStatus("Фаза A · выбор одного уровня · " + signal.symbol + "…");
-        const levelSelection = await requestVision(levelSelectionPrompt, targetImage, 350);
+          "ЭТАП 2 — ПРОВЕРКА ВИЗУАЛЬНЫХ ОБЛАСТЕЙ. График " + signal.symbol + " 1H, " + candles.length + " закрытых свечей. Иди строго СПРАВА НАЛЕВО.",
+          "НАБЛЮДЕНИЯ ЭТАПА 1:\\n" + visualOverviewText,
+          "Не угадывай цены по шкале изображения. Не пиши цены, High, Low, границы или ориентиры уровня. Все цены программа возьмёт из реальных OHLC.",
+          "По каждой визуально интересной области укажи только: номер, сторону (сопротивление или поддержка), примерное время начала и конца участка по оси времени в формате YYYY-MM-DD HH:MM UTC. Время должно соответствовать видимой части графика. Начинай с самой поздней области справа и двигайся к ранним слева.",
+          "Выдели до 5 областей. Не требуй нескольких визитов для признания кандидата. Не объединяй разные участки истории. Для каждой области кратко объясни видимую структуру и почему там стоит проверить экстремумы.",
+          "Формат строго: КАНДИДАТ N: сторона | YYYY-MM-DD HH:MM UTC | YYYY-MM-DD HH:MM UTC; затем ОБОСНОВАНИЕ N: текст. В конце ВЫБРАННЫЙ КАНДИДАТ: номер или НЕТ. Выбирай наиболее перспективную область по визуальной структуре, а не по выдуманной цене.",
+          "Не выводи ОПОРНЫЙ ЭКСТРЕМУМ и не считай визиты. Не называй ценовых значений."
+        ].join("\\n");
+        if (promptView) promptView.textContent = "Модель: " + model + "\\nЭТАП 2/2 · визуальные области и временные координаты\\n\\n" + levelSelectionPrompt;
+        setStatus("Этап 2/2 · поиск областей справа налево · " + signal.symbol + "…");
+        const levelSelection = await requestVision(levelSelectionPrompt, targetImage, 520);
         if (!levelSelection.response.ok) {
-          throw new Error([levelSelection.data.error, levelSelection.data.detail].filter(Boolean).join(" | ") || ("Выбор уровня HTTP " + levelSelection.response.status));
+          throw new Error([levelSelection.data.error, levelSelection.data.detail].filter(Boolean).join(" | ") || ("Выбор области HTTP " + levelSelection.response.status));
         }
-        const candidateMatch = levelSelection.text.match(/^КАНДИДАТ\s+(\d+)\s*:\s*(сопротивлени[ея]|поддержк[аи])\s*\|\s*([0-9]+(?:[.,][0-9]+)?)\s*\|\s*([0-9]+(?:[.,][0-9]+)?)\s*\|\s*([0-9]+(?:[.,][0-9]+)?)/im);
-        const selectedCandidateMatch = levelSelection.text.match(/^ВЫБРАННЫЙ КАНДИДАТ\s*:\s*(\d+|НЕТ)/im);
-        const candidateNumber = candidateMatch ? Number(candidateMatch[1]) : NaN;
-        const candidateLow = candidateMatch ? Math.min(Number(candidateMatch[3].replace(",", ".")), Number(candidateMatch[4].replace(",", "."))) : NaN;
-        const candidateHigh = candidateMatch ? Math.max(Number(candidateMatch[3].replace(",", ".")), Number(candidateMatch[4].replace(",", "."))) : NaN;
-        const selectedLevel = candidateMatch && selectedCandidateMatch && /^\d+$/.test(selectedCandidateMatch[1]) && Number(selectedCandidateMatch[1]) === candidateNumber ? Number(candidateMatch[5].replace(",", ".")) : NaN;
-        const anchorMatch = levelSelection.text.match(/^ОПОРНЫЙ ЭКСТРЕМУМ[ \t]*:[ \t]*(\d+)[ \t]*\|[ \t]*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*UTC[ \t]*\|[ \t]*(High|Low)[ \t]*:[ \t]*([0-9]+(?:[.,][0-9]+)?)/im);
-        const reportedHighIndex = anchorMatch ? Number(anchorMatch[1]) : NaN;
-        const reportedHighTime = anchorMatch ? anchorMatch[2].replace(/\s+/g, " ") + " UTC" : null;
-        const anchorSide = anchorMatch ? anchorMatch[3].toLowerCase() : null;
-        const reportedHigh = anchorMatch ? Number(anchorMatch[4].replace(",", ".")) : NaN;
+        const visualCandidateMatches = [...levelSelection.text.matchAll(/^КАНДИДАТ\\s+(\\d+)\\s*:\\s*(сопротивлени[ея]|поддержк[аи])\\s*\\|\\s*(\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2})\\s*UTC\\s*\\|\\s*(\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2})\\s*UTC/im)];
+        const selectedCandidateMatch = levelSelection.text.match(/^ВЫБРАННЫЙ КАНДИДАТ\\s*:\\s*(\\d+|НЕТ)/im);
+        const derivedCandidates = visualCandidateMatches.map(match => {
+          const firstTime = match[3].replace(/\\s+/g, " ") + " UTC";
+          const secondTime = match[4].replace(/\\s+/g, " ") + " UTC";
+          const firstIndex = candles.findIndex(candle => formatUtcChartTime(candle.time) === firstTime);
+          const secondIndex = candles.findIndex(candle => formatUtcChartTime(candle.time) === secondTime);
+          if (firstIndex < 0 || secondIndex < 0) return null;
+          const from = Math.min(firstIndex, secondIndex);
+          const to = Math.max(firstIndex, secondIndex);
+          const segment = candles.slice(from, to + 1);
+          if (!segment.length) return null;
+          const isResistance = match[2].toLowerCase().startsWith("сопротив");
+          let anchorIndex = from;
+          for (let index = from + 1; index <= to; index++) {
+            if (isResistance ? candles[index].high > candles[anchorIndex].high : candles[index].low < candles[anchorIndex].low) anchorIndex = index;
+          }
+          const anchorCandle = candles[anchorIndex];
+          const anchorPrice = isResistance ? anchorCandle.high : anchorCandle.low;
+          const bodyEdge = isResistance ? Math.max(anchorCandle.open, anchorCandle.close) : Math.min(anchorCandle.open, anchorCandle.close);
+          const zoneLow = isResistance ? bodyEdge : anchorCandle.low;
+          const zoneHigh = isResistance ? anchorCandle.high : bodyEdge;
+          return { number: Number(match[1]), side: isResistance ? "сопротивление" : "поддержка", zoneLow: Math.min(zoneLow, zoneHigh), zoneHigh: Math.max(zoneLow, zoneHigh), anchorIndex, anchorCandle, anchorPrice, rationale: (levelSelection.text.match(new RegExp("^ОБОСНОВАНИЕ\\\\s+" + match[1] + "[ \\t]*:[ \\t]*(.*)$", "im")) || [,"Визуальный кандидат по временному участку"])[1] };
+        }).filter(Boolean);
+        const chosenNumber = selectedCandidateMatch && /^\\d+$/.test(selectedCandidateMatch[1]) ? Number(selectedCandidateMatch[1]) : NaN;
+        const chosenCandidate = derivedCandidates.find(candidate => candidate.number === chosenNumber) || null;
+        const candidateMatch = chosenCandidate ? [null, String(chosenCandidate.number), chosenCandidate.side, String(chosenCandidate.zoneLow), String(chosenCandidate.zoneHigh), String((chosenCandidate.zoneLow + chosenCandidate.zoneHigh) / 2)] : null;
+        const selectedLevel = chosenCandidate ? (chosenCandidate.zoneLow + chosenCandidate.zoneHigh) / 2 : NaN;
+        const anchorMatch = chosenCandidate ? [null, String(chosenCandidate.anchorIndex + 1), formatUtcChartTime(chosenCandidate.anchorCandle.time).replace(" UTC",""), chosenCandidate.side === "сопротивление" ? "High" : "Low", String(chosenCandidate.anchorPrice)] : null;
+        const reportedHighIndex = chosenCandidate ? chosenCandidate.anchorIndex + 1 : NaN;
+        const reportedHighTime = chosenCandidate ? formatUtcChartTime(chosenCandidate.anchorCandle.time) : null;
+        const anchorSide = chosenCandidate ? (chosenCandidate.side === "сопротивление" ? "high" : "low") : null;
+        const reportedHigh = chosenCandidate ? chosenCandidate.anchorPrice : NaN;
+        const normalizedLevelSelectionText = chosenCandidate ? ("КАНДИДАТ " + chosenCandidate.number + ": " + chosenCandidate.side + " | " + chosenCandidate.zoneLow + " | " + chosenCandidate.zoneHigh + " | " + selectedLevel + "\\nОБОСНОВАНИЕ " + chosenCandidate.number + ": " + chosenCandidate.rationale + "\\nРЕАКЦИИ " + chosenCandidate.number + ": экстремум из реальной OHLC-свечи\\nВЫБРАННЫЙ КАНДИДАТ: " + chosenCandidate.number + "\\nОПОРНЫЙ ЭКСТРЕМУМ: " + (chosenCandidate.anchorIndex + 1) + " | " + reportedHighTime.replace(" UTC","") + " UTC | " + (anchorSide === "high" ? "High" : "Low") + ": " + reportedHigh) : levelSelection.text;
         const matchedHighIndex = reportedHighTime ? candles.findIndex(candle => formatUtcChartTime(candle.time) === reportedHighTime) : -1;
         const matchedHighCandle = matchedHighIndex >= 0 ? candles[matchedHighIndex] : null;
         const previousHighCandles = matchedHighIndex >= 2 ? candles.slice(matchedHighIndex - 2, matchedHighIndex) : [];
@@ -973,7 +989,7 @@
         const isConfirmedLocalHigh = !!matchedHighCandle && previousHighCandles.length === 2 && hasTwoFollowingCandles && previousHighCandles.every(candle => actualAnchor >= (anchorSide === "low" ? candle.low : candle.high)) && followingHighCandles.every(candle => actualAnchor >= (anchorSide === "low" ? candle.low : candle.high));
         const selectedSide = candidateMatch ? (candidateMatch[2].toLowerCase().startsWith("сопротив") ? "сопротивление" : "поддержка") : null;
         const levelSelectionIssues = [];
-        if (!candidateMatch) levelSelectionIssues.push("Не найден кандидат в новом формате.");
+        if (!candidateMatch) levelSelectionIssues.push("Не найден выбранный временной участок с подходящими реальными OHLC-экстремумами.");
         if (!selectedCandidateMatch || !/^\d+$/.test(selectedCandidateMatch[1]) || Number(selectedCandidateMatch[1]) !== candidateNumber) levelSelectionIssues.push("Не выбран номер существующего кандидата.");
         if (!selectedSide) levelSelectionIssues.push("Не выбрана сторона обоснованного кандидата.");
         if (!/^ОБОСНОВАНИЕ\s+\d+[ \t]*:[ \t]*\S/im.test(levelSelection.text)) levelSelectionIssues.push("Нет структурного обоснования кандидата.");
@@ -992,7 +1008,7 @@
             "\nФаза B не запускалась: нельзя искать визиты без принятого единственного уровня.";
           const failureFiles = [
             { name: "stage1-full-chart-overview.txt", content: referenceGuide },
-            { name: "level-selection.txt", content: levelSelection.text || "[empty response]" },
+            { name: "level-selection.txt", content: normalizedLevelSelectionText || "[empty response]" },
             { name: "level-selection-diagnostic.json", content: JSON.stringify({
               symbol: signal.symbol, model, done_reason: levelSelection.data.done_reason,
               selectedLevel: Number.isFinite(selectedLevel) ? selectedLevel : null,
@@ -1103,7 +1119,7 @@
           { name: "stage1-guide-validation.json", content: JSON.stringify({ accepted: guideAccepted, issues: guideValidationIssues }, null, 2) },
           { name: "stage2-target-analysis.txt", content: quickText || "[empty user-facing response]" },
           { name: "stage2-evidence-validation.json", content: JSON.stringify(evidenceAudits, null, 2) },
-          { name: "level-selection.txt", content: levelSelection.text || "[empty response]" },
+          { name: "level-selection.txt", content: normalizedLevelSelectionText || "[empty response]" },
           { name: "level-selection-diagnostic.json", content: JSON.stringify({
             symbol: signal.symbol, model, done_reason: levelSelection.data.done_reason,
             selectedLevel, selectedSide, issues: levelSelectionIssues,
