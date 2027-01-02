@@ -1309,7 +1309,7 @@
           const detailNarrativeResponse = await retryFetch("/api/ollama", {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ model: model, stream: false, think: false,
-              options: { temperature: 0, num_predict: 700, num_ctx: 8192 },
+              options: { temperature: 0, repeat_penalty: 1.25, repeat_last_n: 256, num_predict: 420, num_ctx: 8192 },
               messages: withQwenSystem([{ role: "user", content: detailNarrativePrompt, images: [imageBase64] }], model) })
           });
           const detailNarrativeData = await detailNarrativeResponse.json().catch(() => ({}));
@@ -1333,14 +1333,41 @@
           const detailResponse = await retryFetch("/api/ollama", {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ model: model, stream: false, think: false, format: "json",
-              options: { temperature: 0.1, repeat_penalty: 1.2, repeat_last_n: 128, num_predict: 900, num_ctx: 8192 },
+              options: { temperature: 0, repeat_penalty: 1.25, repeat_last_n: 256, num_predict: 1800, num_ctx: 8192 },
               messages: withQwenSystem([{ role: "user", content: detailPrompt, images: buildVisionImages(imageBase64, referenceImages) }], model) })
           });
           const detailData = await detailResponse.json().catch(() => ({}));
           if (!detailResponse.ok) throw new Error([detailData.error, detailData.detail].filter(Boolean).join(" | ") || ("Stage 2B HTTP " + detailResponse.status));
           detailText = detailData.message?.content || detailData.response || "";
           if (!detailText) throw new Error("Пустой ответ Ollama.");
-          let parsedAnalysis = normalizeVisionAnalysis(JSON.parse(detailText));
+          let parsedAnalysis;
+          try {
+            parsedAnalysis = normalizeVisionAnalysis(JSON.parse(detailText));
+          } catch (parseError) {
+            // Qwen may stop mid-JSON. Ask for a compact structural repair using
+            // the original text only; do not request a new visual interpretation.
+            setStatus("Этап 2Б · JSON повреждён, восстановление структуры участка " + (index + 1) + "…");
+            const jsonRepairPrompt = "Восстанови только синтаксис JSON из исходного ответа ниже. Не анализируй график заново, не добавляй и не удаляй факты, не придумывай цены, номера свечей, уровни или формации. Если значение нельзя восстановить однозначно, используй null или массив []. Все category_checks должны иметь category, status (detected/not_detected/insufficient_data) и evidence. Верни компактный корректный JSON строго с ключами window, observations, category_checks, formations, line_annotations, unclear_observations. Исходный повреждённый ответ:\\n" + detailText;
+            const jsonRepairResponse = await retryFetch("/api/ollama", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ model: model, stream: false, think: false, format: "json",
+                options: { temperature: 0, repeat_penalty: 1.25, num_predict: 1800, num_ctx: 8192 },
+                messages: withQwenSystem([{ role: "user", content: jsonRepairPrompt }], model) })
+            });
+            const jsonRepairData = await jsonRepairResponse.json().catch(() => ({}));
+            const jsonRepairText = jsonRepairData.message?.content || jsonRepairData.response || "";
+            if (!jsonRepairResponse.ok || !jsonRepairText) throw new Error("JSON repair failed: " + (jsonRepairData.error || parseError.message));
+            try {
+              parsedAnalysis = normalizeVisionAnalysis(JSON.parse(jsonRepairText));
+              detailText = jsonRepairText;
+              await saveArchive(signal.symbol, archiveSessionId, [{
+                name: "region-" + String(windowInfo.index).padStart(2, "0") + "-json-repair.json",
+                content: JSON.stringify({ original: detailText, repaired: jsonRepairText }, null, 2)
+              }]);
+            } catch (repairParseError) {
+              throw new Error("Qwen вернула повреждённый JSON даже после восстановления: " + repairParseError.message);
+            }
+          }
           const hasUsefulObservations = value => {
             const observations = Array.isArray(value?.observations) ? value.observations : [];
             const distinct = new Set(observations.map(item => String(item || "").toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim()).filter(item => item.length >= 18));
