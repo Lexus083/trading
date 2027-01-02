@@ -875,6 +875,11 @@
         const guideAccepted = true;
         const guideValidationIssues = [];
 
+        // Actual chart bounds used to validate a proposed zone against all closed OHLC candles.
+        const validChartPrices = candles.flatMap(candle => [Number(candle.low), Number(candle.high)]).filter(value => Number.isFinite(value) && value > 0);
+        const minChartPrice = validChartPrices.length ? Math.min(...validChartPrices) : NaN;
+        const maxChartPrice = validChartPrices.length ? Math.max(...validChartPrices) : NaN;
+
         // The reference image is never attached to any target-analysis request.
         const commonEvidenceRules = "График: " + signal.symbol + " 1H, " + candles.length + " закрытых свечей. Эталонное изображение не приложено. Анализируй только чистый график. Начинай справа от последней свечи и двигайся влево. Найди ближайший значимый локальный максимум High: перед ним должно быть движение к вершине, после него — видимая реакция цены. Для сопротивления используй структурный излом и продолжение горизонтального уровня влево к предыдущей нисходящей структуре. Не подменяй структурный анализ случайным экстремумом. Укажи время свечи High, её High, связанное сопротивление и краткое обоснование. Максимум 180 слов.\n\n" + coordinateGuide + "\n\nПАМЯТКА ЭТАПА 1:\n" + guideForStage2 + "\n\n";
         const evidenceTasks = [
