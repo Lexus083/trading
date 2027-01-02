@@ -736,7 +736,7 @@
     let host = null;
     let chart = null;
     try {
-      const candles = await loadVisionHistory(signal.symbol, signal.candles, signal.quickVisionTest ? 500 : TARGET_CANDLES);
+      const candles = await loadVisionHistory(signal.symbol, signal.candles, TARGET_CANDLES);
       const createdChart = createCleanChart(candles);
       host = createdChart.host;
       chart = createdChart.chart;
