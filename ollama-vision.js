@@ -946,7 +946,7 @@
         if (!levelSelection.response.ok) {
           throw new Error([levelSelection.data.error, levelSelection.data.detail].filter(Boolean).join(" | ") || ("Выбор области HTTP " + levelSelection.response.status));
         }
-        const visualCandidateMatches = [...levelSelection.text.matchAll(/^КАНДИДАТ\s+(\d+)\s*:\s*(сопротивлени[ея]|поддержк[аи])\s*\\|\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*UTC\s*\\|\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*UTC/im)];
+        const visualCandidateMatches = [...levelSelection.text.matchAll(/^КАНДИДАТ\s+(\d+)\s*:\s*(сопротивлени[ея]|поддержк[аи])\s*\|\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*UTC\s*\|\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*UTC/im)];
         const selectedCandidateMatch = levelSelection.text.match(/^ВЫБРАННЫЙ КАНДИДАТ\s*:\s*(\d+|НЕТ)/im);
         const derivedCandidates = visualCandidateMatches.map(match => {
           const firstTime = match[3].replace(/\s+/g, " ") + " UTC";
@@ -979,7 +979,7 @@
         const reportedHighTime = chosenCandidate ? formatUtcChartTime(chosenCandidate.anchorCandle.time) : null;
         const anchorSide = chosenCandidate ? (chosenCandidate.side === "сопротивление" ? "high" : "low") : null;
         const reportedHigh = chosenCandidate ? chosenCandidate.anchorPrice : NaN;
-        const normalizedLevelSelectionText = chosenCandidate ? ("КАНДИДАТ " + chosenCandidate.number + ": " + chosenCandidate.side + " | " + chosenCandidate.zoneLow + " | " + chosenCandidate.zoneHigh + " | " + selectedLevel + "\\nОБОСНОВАНИЕ " + chosenCandidate.number + ": " + chosenCandidate.rationale + "\\nРЕАКЦИИ " + chosenCandidate.number + ": экстремум из реальной OHLC-свечи\\nВЫБРАННЫЙ КАНДИДАТ: " + chosenCandidate.number + "\\nОПОРНЫЙ ЭКСТРЕМУМ: " + (chosenCandidate.anchorIndex + 1) + " | " + reportedHighTime.replace(" UTC","") + " UTC | " + (anchorSide === "high" ? "High" : "Low") + ": " + reportedHigh) : levelSelection.text;
+        const normalizedLevelSelectionText = chosenCandidate ? ("КАНДИДАТ " + chosenCandidate.number + ": " + chosenCandidate.side + " | " + chosenCandidate.zoneLow + " | " + chosenCandidate.zoneHigh + " | " + selectedLevel + "\nОБОСНОВАНИЕ " + chosenCandidate.number + ": " + chosenCandidate.rationale + "\nРЕАКЦИИ " + chosenCandidate.number + ": экстремум из реальной OHLC-свечи\\nВЫБРАННЫЙ КАНДИДАТ: " + chosenCandidate.number + "\nОПОРНЫЙ ЭКСТРЕМУМ: " + (chosenCandidate.anchorIndex + 1) + " | " + reportedHighTime.replace(" UTC","") + " UTC | " + (anchorSide === "high" ? "High" : "Low") + ": " + reportedHigh) : levelSelection.text;
         const matchedHighIndex = reportedHighTime ? candles.findIndex(candle => formatUtcChartTime(candle.time) === reportedHighTime) : -1;
         const matchedHighCandle = matchedHighIndex >= 0 ? candles[matchedHighIndex] : null;
         const previousHighCandles = matchedHighIndex >= 2 ? candles.slice(matchedHighIndex - 2, matchedHighIndex) : [];
