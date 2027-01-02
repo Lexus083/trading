@@ -339,8 +339,11 @@
       ? [{ role: "system", content: QWEN_SYSTEM_INSTRUCTIONS }, ...messages]
       : messages;
 
-  function buildVisionImages(targetImage, references) {
-    // Preserve the existing Gemma reference set and keep the current chart last.
+  function buildVisionImages(targetImage, references, selectedModel) {
+    // Qwen must inspect only the current clean chart. Reference images can
+    // contaminate price/level recognition by making it copy annotations.
+    if (QWEN_MODELS.has(selectedModel)) return [targetImage];
+    // Preserve the historical Gemma reference set and keep the current chart last.
     return [...references.map(file => file.base64), targetImage];
   }
 
@@ -369,19 +372,30 @@
       else analysis.formations = [];
     }
     if (!Array.isArray(analysis.line_annotations)) analysis.line_annotations = [];
-    analysis.line_annotations = analysis.line_annotations.map((line, index) => {
-      const price = Number(line?.price);
-      const first = Number(line?.start_candle);
-      const last = Number(line?.end_candle);
-      const valid = line && line.type === "horizontal_level" && Number.isFinite(price) && price > 0 &&
+    const unverifiedLineCandidates = [];
+    analysis.line_annotations = analysis.line_annotations.flatMap((line, index) => {
+      const rawPrice = line?.price ?? line?.price_level;
+      const price = rawPrice == null || rawPrice === "" ? NaN : Number(rawPrice);
+      const first = line?.start_candle == null ? NaN : Number(line.start_candle);
+      const last = line?.end_candle == null ? NaN : Number(line.end_candle);
+      const valid = line && Number.isFinite(price) && price > 0 &&
         Number.isInteger(first) && Number.isInteger(last) && first >= 1 && last >= first && last <= cropCandles.length;
-      if (!valid) problems.push("Линия " + (index + 1) + ": некорректная цена или диапазон свечей.");
-      return {
-        ...line, price,
-        start_candle: first, end_candle: last,
-        verification_status: valid ? "verified" : "needs_review"
-      };
+      if (!valid) {
+        unverifiedLineCandidates.push({
+          price_level: line?.price_level ?? line?.price ?? null,
+          evidence: typeof line?.evidence === "string" ? line.evidence : "",
+          reason: "Не указаны проверяемые локальные номера свечей или цена."
+        });
+        return [];
+      }
+      return [{ ...line, type: "horizontal_level", price, start_candle: first, end_candle: last, verification_status: "verified" }];
     });
+    if (unverifiedLineCandidates.length) {
+      analysis.unclear_observations = Array.isArray(analysis.unclear_observations) ? analysis.unclear_observations : [];
+      analysis.unclear_observations.push(...unverifiedLineCandidates.map(item =>
+        "Непроверенный кандидат уровня " + (item.price_level ?? "без цены") + ": " + item.reason
+      ));
+    }
     if (problems.length) return { ok: false, problems, analysis };
 
     const statusAliases = {
@@ -1324,7 +1338,7 @@
 
           const detailPrompt = "ЭТАП 2Б — КЛАССИФИКАЦИЯ И СТРУКТУРИРОВАНИЕ. " + segmentLabel +
             " Используй приложенное изображение и визуальное описание предыдущего прохода. Сверяй описание с изображением; если они расходятся, приоритет у видимых свечей. Не добавляй неподтверждённые факты. Все ответы на русском. " +
-            "Сначала выдели видимые горизонтальные области поддержки/сопротивления как line_annotations: для каждой укажи одну цену, локальные start_candle/end_candle и evidence, если границы действительно читаются. Затем отдельно оцени взаимодействие цены с каждой найденной областью. Для многократного подхода считай независимые визиты только после отдельного движения от области или отдельной локальной структуры и последующего возврата; один непрерывный контакт — один визит. Не объединяй разные уровни в одну формацию. Если уровень виден, но число визитов неясно, уровень всё равно сохраняй, а подходы помечай insufficient_data. Проверь категории: устойчивый тренд; многократный подход; проторговка у уровня; импульс; ложный пробой; ретест; ступенчатое движение; диапазон. Для каждой category_checks укажи category, status и конкретное evidence; status только detected/not_detected/insufficient_data. Не используй detected без фактического evidence. " +
+            "Тебе передано только чистое изображение текущего участка без нарисованных горизонтальных линий, цветных уровней, стрелок или маркеров CryptoChart. Не утверждай, что видишь такие линии или маркеры. Сначала выдели возможные горизонтальные области поддержки/сопротивления по повторным реакциям самих свечей. Для line_annotations указывай цену и локальные start_candle/end_candle только если можешь привязать область к видимым свечам и шкале. Если номера свечей или цена не читаются, не создавай line_annotations; опиши область в observations/unclear_observations как приблизительную и непроверенную. Затем отдельно оцени взаимодействие цены с каждой найденной областью. Для многократного подхода считай независимые визиты только после отдельного движения от области или отдельной локальной структуры и последующего возврата; один непрерывный контакт — один визит. Не объединяй разные уровни в одну формацию. Если уровень виден, но число визитов неясно, уровень всё равно сохраняй, а подходы помечай insufficient_data. Проверь категории: устойчивый тренд; многократный подход; проторговка у уровня; импульс; ложный пробой; ретест; ступенчатое движение; диапазон. Для каждой category_checks укажи category, status и конкретное evidence; status только detected/not_detected/insufficient_data. Не используй detected без фактического evidence. " +
             "МНОГОКРАТНЫЙ ПОДХОД: новый визит к той же зоне только после самостоятельного движения от области уровня или отдельной локальной структуры, а затем разворота и возврата. Фиксированный процент и обязательное число свечей не задаются. Б (отдельное движение с возвратом) и В (локальная структура с возвратом) — альтернативные признаки. Проторговка, хвосты и соседние свечи внутри контакта не создают новый подход. "
             "ЛОЖНЫЙ ПРОБОЙ: простой — одна отдельная попытка за границей, затем возврат и подтверждение; сложный — минимум две отдельные попытки, затем возврат и подтверждение. Не считать свечи одной попытки отдельными. Правила подсчёта подходов сюда не переносить. Возврат и подтверждение фиксировать отдельно. " +
             "Для каждой detected категории создай formation. Для повторных подходов включи approach_count и visits с локальными start_candle/end_candle, price_band, approach_side, reaction, separation_percent и separation_type (Б/В). Для ложного пробоя включи тип простой/сложный, уровень, сторону выхода, отдельные попытки, возврат и статус подтверждения. Для горизонтального уровня создавай line_annotations только при читаемой цене и локальных номерах свечей. Не выдумывай цены/индексы. " +
@@ -1334,7 +1348,7 @@
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ model: model, stream: false, think: false, format: "json",
               options: { temperature: 0, repeat_penalty: 1.25, repeat_last_n: 256, num_predict: 1800, num_ctx: 8192 },
-              messages: withQwenSystem([{ role: "user", content: detailPrompt, images: buildVisionImages(imageBase64, referenceImages) }], model) })
+              messages: withQwenSystem([{ role: "user", content: detailPrompt, images: buildVisionImages(imageBase64, referenceImages, model) }], model) })
           });
           const detailData = await detailResponse.json().catch(() => ({}));
           if (!detailResponse.ok) throw new Error([detailData.error, detailData.detail].filter(Boolean).join(" | ") || ("Stage 2B HTTP " + detailResponse.status));
@@ -1381,7 +1395,7 @@
               method: "POST", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ model: model, stream: false, think: false, format: "json",
                 options: { temperature: 0.1, repeat_penalty: 1.2, repeat_last_n: 128, num_predict: 1200, num_ctx: 8192 },
-                messages: withQwenSystem([{ role: "user", content: focusedRetryPrompt, images: buildVisionImages(imageBase64, referenceImages) }], model) })
+                messages: withQwenSystem([{ role: "user", content: focusedRetryPrompt, images: buildVisionImages(imageBase64, referenceImages, model) }], model) })
             });
             const focusedData = await focusedResponse.json().catch(() => ({}));
             if (!focusedResponse.ok) throw new Error("Повтор Stage 2 HTTP " + focusedResponse.status);
