@@ -905,10 +905,36 @@
         const repeatedApproachTask = evidenceTasks.find(task => task.key === "repeated-approaches");
         evidenceTasks.splice(0, evidenceTasks.length, repeatedApproachTask);
 
+        // Gemma-style two-stage visual search: first map the whole chart, then inspect candidate areas.
+        const visualOverviewPrompt = [
+          "ЭТАП 1 — ВИЗУАЛЬНЫЙ ОБЗОР ВСЕГО ГРАФИКА. Перед тобой чистый график " + signal.symbol + " 1H из " + candles.length + " закрытых свечей.",
+          "Просмотри всю историю слева направо. Опиши общую структуру движения и отметь 2–5 конкретных горизонтальных ценовых областей, где видны заметные локальные вершины/впадины, развороты или реакции. Это предварительная карта наблюдений, а не окончательный выбор уровней.",
+          "Не считай визиты, не требуй повторных подходов и не отбрасывай область только потому, что пока виден один яркий экстремум. Не придумывай точные цены, если шкала не позволяет их уверенно прочитать. Для каждой области укажи примерный ценовой диапазон, положение по истории (ранняя/средняя/поздняя часть графика), тип экстремумов и видимую реакцию. Не усредняй несвязанные экстремумы.",
+          "Ответь по-русски короткими пунктами. Если график слишком сжат для точной цены, всё равно перечисли визуальные области и отметь, что границы приблизительные."
+        ].join("\\n");
+        if (promptView) promptView.textContent = "Модель: " + model + "\\nЭтап 1/2 · визуальная карта всего графика\\n\\n" + visualOverviewPrompt;
+        setStatus("Этап 1/2 · визуальный обзор всей истории · " + signal.symbol + "…");
+        const visualOverview = await requestVision(visualOverviewPrompt, targetImage, 420);
+        if (!visualOverview.response.ok) {
+          throw new Error([visualOverview.data.error, visualOverview.data.detail].filter(Boolean).join(" | ") || ("Визуальный обзор HTTP " + visualOverview.response.status));
+        }
+        const visualOverviewText = String(visualOverview.text || visualOverview.thinking || "").trim();
+        await saveArchive(signal.symbol, archiveSessionId, [
+          { name: "stage-1-visual.txt", content: visualOverviewText || "[empty visual overview]" },
+          { name: "stage-1-response-diagnostic.json", content: JSON.stringify({
+            model, httpStatus: visualOverview.response.status, done: visualOverview.data.done ?? null,
+            done_reason: visualOverview.data.done_reason ?? null, prompt_eval_count: visualOverview.data.prompt_eval_count ?? null,
+            eval_count: visualOverview.data.eval_count ?? null, responseLength: visualOverviewText.length, error: visualOverview.data.error || null
+          }, null, 2) }
+        ]);
+        if (!visualOverviewText) throw new Error("Этап 1: Qwen не вернула визуальный обзор графика. Диагностика сохранена в архиве.");
+
+        // Stage 2 uses the overview as a map, then verifies candidate zones on the clean chart.
         // Phase A: choose and validate one level before asking for any visits.
         const levelSelectionPrompt = [
-          "График: " + signal.symbol + " 1H, " + candles.length + " закрытых свечей. Анализируй только приложенный чистый график целиком, от левой крайней свечи к правой. Эталонное изображение не приложено.",
-          "ФАЗА A — ПОИСК КАНДИДАТОВ ЗНАЧИМЫХ ГОРИЗОНТАЛЬНЫХ ОБЛАСТЕЙ. Не анализируй визиты, отходы, ложные пробои или проторговки.",
+          "График: " + signal.symbol + " 1H, " + candles.length + " закрытых свечей. Эталонное изображение не приложено. Это ЭТАП 2: используй визуальную карту этапа 1 и повторно просмотри приложенный чистый график для выбора кандидатов.",
+          "НАБЛЮДЕНИЯ ЭТАПА 1 (ориентиры для проверки, не готовые уровни):\\n" + visualOverviewText,
+          "ЭТАП 2 — ПРОВЕРКА ВИЗУАЛЬНЫХ КАНДИДАТОВ И ВЫБОР ОБОСНОВАННОЙ ОБЛАСТИ. Не анализируй визиты, отходы, ложные пробои или проторговки.",
           "Сначала просмотри весь график так, как это делала Gemma: визуально оцени общую структуру движения, найди заметные локальные вершины и впадины, затем проведи мысленную горизонтальную проекцию через области, где цена ранее меняла направление или заметно реагировала. Ищи естественные ценовые области, а не математически точные линии. Не требуй заранее нескольких визитов и не отбрасывай хороший уровень только потому, что пока виден один явный экстремум.",
           "Область допускает естественный разброс High/Low. Не требуй идеального совпадения с центральной ценой и не используй фиксированный процент допуска. Не объединяй разные ценовые области ради количества реакций. Близость экстремума сама по себе не доказывает визит.",
           "Для каждого кандидата укажи сторону, примерные нижнюю и верхнюю границы, ориентировочный центр, один или несколько наиболее показательных реальных локальных экстремумов с временем UTC и фактическим High для сопротивления либо Low для поддержки, а также визуальное структурное обоснование. Не превращай требование перечислить экстремумы в требование доказать многократные визиты на этой фазе.",
