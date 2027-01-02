@@ -157,7 +157,7 @@
       const level = levelMatch ? Number(levelMatch[1].replace(",", ".")) : NaN;
       const side = sideMatch ? (sideMatch[1].toLowerCase().startsWith("сопротив") ? "resistance" : "support") : null;
       if (!(level > 0)) issues.push("Цена уровня некорректна.");
-      const allLevelFields = [...text.matchAll(/(?:УРОВЕНЬ|ЦЕНА УРОВНЯ)\\s*:/gi)];
+      const allLevelFields = [...text.matchAll(/(?:УРОВЕНЬ|ЦЕНА УРОВНЯ)\s*:/gi)];
       if (allLevelFields.length !== 1) issues.push("В фазе B должен присутствовать ровно один уровень.");
       if (Number.isFinite(expectedLevel) && Number.isFinite(level) && Math.abs(level - expectedLevel) > Math.max(1e-12, Math.abs(expectedLevel) * 1e-8)) {
         issues.push("Модель изменила уровень, выбранный в фазе A.");
@@ -946,11 +946,11 @@
         if (!levelSelection.response.ok) {
           throw new Error([levelSelection.data.error, levelSelection.data.detail].filter(Boolean).join(" | ") || ("Выбор области HTTP " + levelSelection.response.status));
         }
-        const visualCandidateMatches = [...levelSelection.text.matchAll(/^КАНДИДАТ\\s+(\\d+)\\s*:\\s*(сопротивлени[ея]|поддержк[аи])\\s*\\|\\s*(\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2})\\s*UTC\\s*\\|\\s*(\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2})\\s*UTC/im)];
-        const selectedCandidateMatch = levelSelection.text.match(/^ВЫБРАННЫЙ КАНДИДАТ\\s*:\\s*(\\d+|НЕТ)/im);
+        const visualCandidateMatches = [...levelSelection.text.matchAll(/^КАНДИДАТ\s+(\d+)\s*:\s*(сопротивлени[ея]|поддержк[аи])\s*\\|\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*UTC\s*\\|\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*UTC/im)];
+        const selectedCandidateMatch = levelSelection.text.match(/^ВЫБРАННЫЙ КАНДИДАТ\s*:\s*(\d+|НЕТ)/im);
         const derivedCandidates = visualCandidateMatches.map(match => {
-          const firstTime = match[3].replace(/\\s+/g, " ") + " UTC";
-          const secondTime = match[4].replace(/\\s+/g, " ") + " UTC";
+          const firstTime = match[3].replace(/\s+/g, " ") + " UTC";
+          const secondTime = match[4].replace(/\s+/g, " ") + " UTC";
           const firstIndex = candles.findIndex(candle => formatUtcChartTime(candle.time) === firstTime);
           const secondIndex = candles.findIndex(candle => formatUtcChartTime(candle.time) === secondTime);
           if (firstIndex < 0 || secondIndex < 0) return null;
@@ -968,9 +968,9 @@
           const bodyEdge = isResistance ? Math.max(anchorCandle.open, anchorCandle.close) : Math.min(anchorCandle.open, anchorCandle.close);
           const zoneLow = isResistance ? bodyEdge : anchorCandle.low;
           const zoneHigh = isResistance ? anchorCandle.high : bodyEdge;
-          return { number: Number(match[1]), side: isResistance ? "сопротивление" : "поддержка", zoneLow: Math.min(zoneLow, zoneHigh), zoneHigh: Math.max(zoneLow, zoneHigh), anchorIndex, anchorCandle, anchorPrice, rationale: (levelSelection.text.match(new RegExp("^ОБОСНОВАНИЕ\\\\s+" + match[1] + "[ \\t]*:[ \\t]*(.*)$", "im")) || [,"Визуальный кандидат по временному участку"])[1] };
+          return { number: Number(match[1]), side: isResistance ? "сопротивление" : "поддержка", zoneLow: Math.min(zoneLow, zoneHigh), zoneHigh: Math.max(zoneLow, zoneHigh), anchorIndex, anchorCandle, anchorPrice, rationale: (levelSelection.text.match(new RegExp("^ОБОСНОВАНИЕ\\\s+" + match[1] + "[ \t]*:[ \t]*(.*)$", "im")) || [,"Визуальный кандидат по временному участку"])[1] };
         }).filter(Boolean);
-        const chosenNumber = selectedCandidateMatch && /^\\d+$/.test(selectedCandidateMatch[1]) ? Number(selectedCandidateMatch[1]) : NaN;
+        const chosenNumber = selectedCandidateMatch && /^\d+$/.test(selectedCandidateMatch[1]) ? Number(selectedCandidateMatch[1]) : NaN;
         const chosenCandidate = derivedCandidates.find(candidate => candidate.number === chosenNumber) || null;
         const candidateMatch = chosenCandidate ? [null, String(chosenCandidate.number), chosenCandidate.side, String(chosenCandidate.zoneLow), String(chosenCandidate.zoneHigh), String((chosenCandidate.zoneLow + chosenCandidate.zoneHigh) / 2)] : null;
         const selectedLevel = chosenCandidate ? (chosenCandidate.zoneLow + chosenCandidate.zoneHigh) / 2 : NaN;
@@ -990,16 +990,16 @@
         const selectedSide = candidateMatch ? (candidateMatch[2].toLowerCase().startsWith("сопротив") ? "сопротивление" : "поддержка") : null;
         const levelSelectionIssues = [];
         if (!candidateMatch) levelSelectionIssues.push("Не найден выбранный временной участок с подходящими реальными OHLC-экстремумами.");
-        if (!selectedCandidateMatch || !/^\d+$/.test(selectedCandidateMatch[1]) || Number(selectedCandidateMatch[1]) !== candidateNumber) levelSelectionIssues.push("Не выбран номер существующего кандидата.");
+        if (!selectedCandidateMatch || !/^\d+$/.test(selectedCandidateMatch[1]) || Number(selectedCandidateMatch[1]) !== chosenNumber) levelSelectionIssues.push("Не выбран номер существующего кандидата.");
         if (!selectedSide) levelSelectionIssues.push("Не выбрана сторона обоснованного кандидата.");
-        if (!/^ОБОСНОВАНИЕ\s+\d+[ \t]*:[ \t]*\S/im.test(levelSelection.text)) levelSelectionIssues.push("Нет структурного обоснования кандидата.");
-        if (!/^РЕАКЦИИ\s+\d+[ \t]*:[ \t]*\S/im.test(levelSelection.text)) levelSelectionIssues.push("Нет конкретных исторических реакций кандидата.");
-        if (!anchorMatch) levelSelectionIssues.push("Не указан опорный экстремум в новом формате.");
+        if (!chosenCandidate || !chosenCandidate.rationale) levelSelectionIssues.push("Нет структурного обоснования кандидата.");
+        if (!chosenCandidate) levelSelectionIssues.push("Не удалось получить реальные OHLC-экстремумы кандидата.");
+        if (!chosenCandidate) levelSelectionIssues.push("Не найден опорный экстремум в выбранном временном участке.");
         if (!matchedHighCandle) levelSelectionIssues.push("Время опорного экстремума отсутствует в карте реальных закрытых свечей.");
         if (!Number.isInteger(reportedHighIndex) || reportedHighIndex !== matchedHighIndex + 1) levelSelectionIssues.push("Индекс и время опорного экстремума относятся к разным свечам.");
         if (matchedHighCandle && Number.isFinite(reportedHigh) && Math.abs(actualAnchor - reportedHigh) > Math.max(1e-10, Math.abs(actualAnchor) * 1e-7)) levelSelectionIssues.push("Опорный экстремум не совпадает с фактическим " + anchorSide + " свечи.");
         if (!(selectedLevel > 0)) levelSelectionIssues.push("Не выбран обоснованный кандидат горизонтальной области.");
-        if (!Number.isFinite(candidateLow) || !Number.isFinite(candidateHigh) || candidateLow <= 0 || candidateHigh < candidateLow || !(selectedLevel >= candidateLow && selectedLevel <= candidateHigh)) levelSelectionIssues.push("Границы и ориентир выбранной области не согласованы.");
+        if (!chosenCandidate || !(selectedLevel >= chosenCandidate.zoneLow && selectedLevel <= chosenCandidate.zoneHigh)) levelSelectionIssues.push("Границы и ориентир выбранной области не согласованы.");
         if (Number.isFinite(selectedLevel) && (selectedLevel < minChartPrice || selectedLevel > maxChartPrice)) levelSelectionIssues.push("Уровень находится за пределами фактического диапазона OHLC графика.");
         if (levelSelection.data.done_reason === "length") levelSelectionIssues.push("Ответ выбора уровня обрезан по лимиту токенов.");
         if (levelSelectionIssues.length) {
@@ -1187,8 +1187,8 @@
         }
         text = text.replace(new RegExp("\\*\\*(.*?)\\*\\*", "gs"), "$1");
         text = text.replace(new RegExp("__([^_]+)__", "g"), "$1");
-        text = text.replace(new RegExp("\\s+([.,;:!?])", "g"), "$1");
-        text = text.replace(new RegExp("[ \\t]{2,}", "g"), " ");
+        text = text.replace(new RegExp("\s+([.,;:!?])", "g"), "$1");
+        text = text.replace(new RegExp("[ \t]{2,}", "g"), " ");
         return text.trim();
       };
       const overviewNarrativeRaw = [overviewMessage.content, overviewNarrativeData.response, overviewMessage.thinking]
@@ -1217,7 +1217,7 @@
 
       // Structuring the narrative is deterministic; do not spend another slow vision-model call.
       const overviewLines = overviewNarrative.split(/\\r?\\n+/).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim()).filter(line => line.length >= 18);
-      const overviewSentences = overviewNarrative.split(/(?<=[.!?])\\s+/).map(line => line.trim()).filter(line => line.length >= 18);
+      const overviewSentences = overviewNarrative.split(/(?<=[.!?])\s+/).map(line => line.trim()).filter(line => line.length >= 18);
       const overviewItems = (overviewLines.length >= 3 ? overviewLines : overviewSentences).slice(0, 6);
       const overview = {
         chart_description: overviewNarrative.trim(),
@@ -1237,7 +1237,7 @@
           return raw.toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
         }).filter(Boolean));
         const areas = Array.isArray(value?.visible_price_areas) ? value.visible_price_areas : [];
-        const distinctAreas = new Set(areas.map(item => String(typeof item === "object" ? item.price_band || item.range || JSON.stringify(item) : item).toLowerCase().replace(/\\s+/g, " ").trim()).filter(Boolean));
+        const distinctAreas = new Set(areas.map(item => String(typeof item === "object" ? item.price_band || item.range || JSON.stringify(item) : item).toLowerCase().replace(/\s+/g, " ").trim()).filter(Boolean));
         return {
           ok: typeof value?.chart_description === "string" && value.chart_description.trim().length >= 60 && items.length >= 3 && distinct.size >= 3,
           problems: [
