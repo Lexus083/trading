@@ -790,7 +790,7 @@
             body: JSON.stringify({
               model, stream: false, think: false,
               options: { temperature: 0.1, top_k: 20, top_p: 0.9, repeat_penalty: 1.1, repeat_last_n: 64, num_predict: numPredict, num_ctx: 8192 },
-              messages: [{ role: "user", content, images: [imageBase64] }]
+              messages: withQwenSystem([{ role: "user", content, images: [imageBase64] }], model)
             })
           });
           const raw = await response.text();
@@ -1381,7 +1381,7 @@
               body: JSON.stringify({
                 model: model, stream: false, format: "json",
                 options: { temperature: 0, num_predict: 1800, num_ctx: 8192 },
-                messages: [{ role: "user", content: repairPrompt }]
+                messages: withQwenSystem([{ role: "user", content: repairPrompt }], model)
               })
             });
             const repairData = await repairResponse.json().catch(() => ({}));
