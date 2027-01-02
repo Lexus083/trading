@@ -1222,6 +1222,28 @@
         }, null, 2)
       }]);
 
+      const normalizeVisionAnalysis = value => {
+        if (!value || typeof value !== "object") return value;
+        if (Array.isArray(value.category_checks)) {
+          value.category_checks = value.category_checks.map(check => {
+            if (!check || typeof check !== "object") return check;
+            const raw = check.status ?? check.result ?? check.detected;
+            let status = String(raw ?? "").toLowerCase().replace(/[ -]+/g, "_");
+            if (raw === true || ["true","found","present"].includes(status)) status = "detected";
+            else if (raw === false || ["false","absent","not_found"].includes(status)) status = "not_detected";
+            else if (["unclear","uncertain"].includes(status)) status = "insufficient_data";
+            return { ...check, status };
+          });
+        }
+        if ((!Array.isArray(value.observations) || value.observations.length < 2) && Array.isArray(value.category_checks)) {
+          const evidence = value.category_checks
+            .filter(check => typeof check?.evidence === "string" && check.evidence.trim().length >= 25)
+            .map(check => (check.category ? String(check.category) + ": " : "") + check.evidence.trim());
+          if (evidence.length >= 2) value.observations = evidence.slice(0, 8);
+        }
+        return value;
+      };
+
       const detailedResults = [];
       const zoomImages = [];
       const zoomCandlesMeta = [];
@@ -1291,7 +1313,7 @@
           if (!detailResponse.ok) throw new Error([detailData.error, detailData.detail].filter(Boolean).join(" | ") || ("Stage 2B HTTP " + detailResponse.status));
           detailText = detailData.message?.content || detailData.response || "";
           if (!detailText) throw new Error("Пустой ответ Ollama.");
-          let parsedAnalysis = JSON.parse(detailText);
+          let parsedAnalysis = normalizeVisionAnalysis(JSON.parse(detailText));
           const hasUsefulObservations = value => {
             const observations = Array.isArray(value?.observations) ? value.observations : [];
             const distinct = new Set(observations.map(item => String(item || "").toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim()).filter(item => item.length >= 18));
@@ -1312,7 +1334,7 @@
             const focusedText = focusedData.message?.content || focusedData.response || "";
             if (focusedText) {
               try {
-                const focusedAnalysis = JSON.parse(focusedText);
+                const focusedAnalysis = normalizeVisionAnalysis(JSON.parse(focusedText));
                 if (hasUsefulObservations(focusedAnalysis)) {
                   await saveArchive(signal.symbol, archiveSessionId, [{
                     name: "region-" + String(windowInfo.index).padStart(2, "0") + "-retry.json",
