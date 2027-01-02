@@ -352,9 +352,35 @@
     if (!analysis || typeof analysis !== "object" || Array.isArray(analysis)) {
       return { ok: false, problems: ["Ответ второго этапа не является JSON-объектом."], analysis: null };
     }
+    // Preserve nested Qwen horizontal regions as unverified candidates.
+    const nestedRegions = analysis.observations && !Array.isArray(analysis.observations) && Array.isArray(analysis.observations.horizontal_regions)
+      ? analysis.observations.horizontal_regions : [];
+    const nestedNotes = analysis.observations && !Array.isArray(analysis.observations) && Array.isArray(analysis.observations.unclear_observations)
+      ? analysis.observations.unclear_observations : [];
+    if (nestedRegions.length) {
+      analysis.level_candidates = [
+        ...(Array.isArray(analysis.level_candidates) ? analysis.level_candidates : []),
+        ...nestedRegions.map(region => ({
+          description: String(region?.description || ""),
+          price_range: region?.price_range ?? region?.price_band ?? null,
+          start_candle: Number.isInteger(region?.start_candle) ? region.start_candle : null,
+          end_candle: Number.isInteger(region?.end_candle) ? region.end_candle : null,
+          verification_status: "unverified",
+          source: "Qwen observations.horizontal_regions"
+        }))
+      ];
+    }
+    if (nestedNotes.length) {
+      analysis.unclear_observations = [
+        ...(Array.isArray(analysis.unclear_observations) ? analysis.unclear_observations : []),
+        ...nestedNotes.map(String)
+      ];
+    }
     if (!Array.isArray(analysis.observations)) {
       if (typeof analysis.observations === "string" && analysis.observations.trim()) {
         analysis.observations = [analysis.observations.trim()];
+      } else if (nestedRegions.length) {
+        analysis.observations = nestedRegions.map(region => String(region?.description || "Кандидат горизонтального уровня без точных координат свечей."));
       } else {
         analysis.observations = [];
       }
@@ -372,7 +398,7 @@
       else analysis.formations = [];
     }
     if (!Array.isArray(analysis.line_annotations)) analysis.line_annotations = [];
-    const unverifiedLineCandidates = [];
+    const unverifiedLineCandidates = Array.isArray(analysis.level_candidates) ? analysis.level_candidates.slice() : [];
     analysis.line_annotations = analysis.line_annotations.flatMap((line, index) => {
       const rawPrice = line?.price ?? line?.price_level;
       const price = rawPrice == null || rawPrice === "" ? NaN : Number(rawPrice);
